@@ -1,0 +1,2 @@
+// History values can contain any JSON value, including scalars and arrays.
+replace historyValue any
