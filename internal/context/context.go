@@ -100,6 +100,25 @@ func (c *Context) ServerError() {
 	c.ResponseWriter().WriteHeader(http.StatusBadGateway)
 }
 
+// responseContext is the flamego.Context whose ResponseWriter is replaced.
+type responseContext struct {
+	flamego.Context
+	w flamego.ResponseWriter
+}
+
+func (c responseContext) ResponseWriter() flamego.ResponseWriter {
+	return c.w
+}
+
+// UseResponseWriter makes the handlers after write the response through w, whether they take Context, flamego.Context or http.ResponseWriter.
+// w must write through to the current ResponseWriter, which flamego checks to stop the chain once the response is written.
+func (c *Context) UseResponseWriter(w flamego.ResponseWriter) {
+	wrapped := responseContext{Context: c.Context, w: w}
+	c.MapTo(wrapped, (*flamego.Context)(nil))
+	c.MapTo(w, (*http.ResponseWriter)(nil))
+	c.Map(Context{Context: wrapped, locale: c.locale})
+}
+
 // IP returns the client IP from app.ip_header if configured, or the remote address without the port.
 func (c *Context) IP() string {
 	ip := c.Request().RemoteAddr
@@ -129,8 +148,8 @@ func Contexter(gormDB *gorm.DB) flamego.Handler {
 		c.ResponseWriter().Header().Set("Access-Control-Allow-Origin", "*")
 		c.ResponseWriter().Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		// X-API-Key lets browsers call the API-triggered workflows.
-		c.ResponseWriter().Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key")
-		c.ResponseWriter().Header().Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After")
+		c.ResponseWriter().Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, Idempotency-Key")
+		c.ResponseWriter().Header().Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After, Idempotent-Replayed")
 
 		if ctx.Request().Method == http.MethodOptions {
 			ctx.ResponseWriter().WriteHeader(http.StatusOK)

@@ -4554,7 +4554,7 @@ const docTemplate = `{
                         "description": "No Content"
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied or called with an access token",
                         "schema": {
                             "type": "string"
                         }
@@ -4739,7 +4739,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied or called with an access token",
                         "schema": {
                             "type": "string"
                         }
@@ -4802,7 +4802,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied or called with an access token",
                         "schema": {
                             "type": "string"
                         }
@@ -4928,7 +4928,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied or called with an access token",
                         "schema": {
                             "type": "string"
                         }
@@ -4978,7 +4978,7 @@ const docTemplate = `{
                         "description": "No Content"
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied or called with an access token",
                         "schema": {
                             "type": "string"
                         }
@@ -5792,7 +5792,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied or called with an access token",
                         "schema": {
                             "type": "string"
                         }
@@ -6952,6 +6952,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
                         "description": "Record to create",
                         "name": "data",
                         "in": "body",
@@ -6966,10 +6972,16 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/SLRecord"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
                         }
                     },
                     "400": {
-                        "description": "Field not found, value mismatches the field type, read-only field or user out of the project",
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
@@ -6982,6 +6994,24 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Project or table not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "A request with the same Idempotency-Key is in progress",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "413": {
+                        "description": "Request body too large for an Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key has been used for a different request",
                         "schema": {
                             "type": "string"
                         }
@@ -7025,6 +7055,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
                         "description": "Records to create",
                         "name": "data",
                         "in": "body",
@@ -7042,10 +7078,16 @@ const docTemplate = `{
                             "items": {
                                 "$ref": "#/definitions/SLRecord"
                             }
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
                         }
                     },
                     "400": {
-                        "description": "Field not found, value mismatches the field type, read-only field or user out of the project",
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
@@ -7058,6 +7100,24 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Project or table not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "A request with the same Idempotency-Key is in progress",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "413": {
+                        "description": "Request body too large for an Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key has been used for a different request",
                         "schema": {
                             "type": "string"
                         }
@@ -7315,6 +7375,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
                         "description": "Record data",
                         "name": "data",
                         "in": "body",
@@ -7326,10 +7392,16 @@ const docTemplate = `{
                 ],
                 "responses": {
                     "204": {
-                        "description": "No Content"
+                        "description": "No Content",
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
+                        }
                     },
                     "400": {
-                        "description": "Field not found, value mismatches the field type, read-only field or user out of the project",
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
@@ -7342,6 +7414,24 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Project, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "A request with the same Idempotency-Key is in progress",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "413": {
+                        "description": "Request body too large for an Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key has been used for a different request",
                         "schema": {
                             "type": "string"
                         }
@@ -7663,6 +7753,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
                         "description": "Comment",
                         "name": "data",
                         "in": "body",
@@ -7677,10 +7773,16 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/RecordComment"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
                         }
                     },
                     "400": {
-                        "description": "Empty or too long body, unsupported kind, deleted comment replied to or user mentioned out of the project",
+                        "description": "Empty or too long body, unsupported kind, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
@@ -7693,6 +7795,24 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Project, table, record or comment replied to not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "A request with the same Idempotency-Key is in progress",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "413": {
+                        "description": "Request body too large for an Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key has been used for a different request",
                         "schema": {
                             "type": "string"
                         }
@@ -8979,7 +9099,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied or called with an access token",
                         "schema": {
                             "type": "string"
                         }
@@ -9037,7 +9157,7 @@ const docTemplate = `{
                         "description": "No Content"
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied or called with an access token",
                         "schema": {
                             "type": "string"
                         }
@@ -17553,7 +17673,7 @@ const docTemplate = `{
     },
     "securityDefinitions": {
         "BearerAuth": {
-            "description": "A personal access token as ` + "`" + `Bearer sat_...` + "`" + `, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.\nTokens act as their user within the granted scopes: GET and HEAD need ` + "`" + `read` + "`" + `, the other methods need ` + "`" + `write` + "`" + `, except the read-only POST of querying and fetching records and resolving field options.\nTokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.",
+            "description": "A personal access token as ` + "`" + `Bearer sat_...` + "`" + `, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.\nTokens act as their user within the granted scopes: GET and HEAD need ` + "`" + `read` + "`" + `, the other methods need ` + "`" + `write` + "`" + `, except the read-only POST of querying and fetching records and resolving field options.\nTokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.\nThey can not delete a project or transfer its ownership, create or delete the API keys of a workflow, or create, test, update or delete a credential either.\nThe record and comment creation and the record update accept an ` + "`" + `Idempotency-Key` + "`" + ` header: the retries with the same key of the same user within 24 hours get the first response with ` + "`" + `Idempotent-Replayed: true` + "`" + ` instead of writing again.",
             "type": "apiKey",
             "name": "Authorization",
             "in": "header"

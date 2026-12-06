@@ -11,6 +11,8 @@ import (
 
 	"github.com/wuhan005/sayrud/internal/collab"
 	"github.com/wuhan005/sayrud/internal/conf"
+	"github.com/wuhan005/sayrud/internal/db"
+	"github.com/wuhan005/sayrud/internal/middleware"
 	"github.com/wuhan005/sayrud/internal/shortcut"
 	"github.com/wuhan005/sayrud/internal/workflow"
 )
@@ -24,6 +26,9 @@ type Runtime struct {
 	db       *gorm.DB
 	redis    *redis.Client
 	draining atomic.Bool
+	// stopSweep stops deleting the expired idempotency keys, sweepDone is closed once it stops.
+	stopSweep context.CancelFunc
+	sweepDone chan struct{}
 }
 
 func NewRuntime(ctx context.Context, gormDB *gorm.DB, client *redis.Client) (*Runtime, error) {
@@ -39,7 +44,14 @@ func NewRuntime(ctx context.Context, gormDB *gorm.DB, client *redis.Client) (*Ru
 	hub.SetWorkflowHooks(workflowEngine)
 	workflowEngine.Start(ctx)
 
-	return &Runtime{Hub: hub, Engine: engine, Workflow: workflowEngine, db: gormDB, redis: client}, nil
+	sweepCtx, stopSweep := context.WithCancel(ctx)
+	sweepDone := make(chan struct{})
+	go func() {
+		defer close(sweepDone)
+		middleware.SweepIdempotencyKeys(sweepCtx, db.NewIdempotencyKeysStore(gormDB))
+	}()
+
+	return &Runtime{Hub: hub, Engine: engine, Workflow: workflowEngine, db: gormDB, redis: client, stopSweep: stopSweep, sweepDone: sweepDone}, nil
 }
 
 func (r *Runtime) Ready(ctx context.Context) error {
@@ -70,6 +82,7 @@ func (r *Runtime) Ready(ctx context.Context) error {
 
 func (r *Runtime) BeginDrain() {
 	r.draining.Store(true)
+	r.stopSweep()
 	r.Engine.Stop()
 	r.Workflow.Stop()
 	r.Hub.BeginDrain()
@@ -88,6 +101,10 @@ func (r *Runtime) Shutdown(grace, cleanup context.Context) error {
 	backgroundErr := r.Hub.WaitBackground(cleanup)
 	r.Hub.CancelBackground()
 	r.Hub.StopCluster()
+	select {
+	case <-r.sweepDone:
+	case <-cleanup.Done():
+	}
 
 	for _, err := range []error{workerErr, workflowWorkerErr, socketCleanupErr, backgroundErr} {
 		if err != nil {

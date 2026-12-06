@@ -8,7 +8,7 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 import type { RecordComment } from '../src/api/comments.ts'
 import * as comments from '../src/utils/comments.ts'
 
-const { applyCommentChange, mentionedIds, plainText, toBody, toEditorText, trackMentions } = comments
+const { applyCommentChange, mentionedIds, nextCommentSubmission, plainText, toBody, toEditorText, trackMentions } = comments
 
 const names: Record<number, string> = { 1: 'Ann', 2: 'Ann Lee', 3: 'Bot', 10: 'Sam', 20: 'Sam' }
 const nameOf = (id: number) => names[id] ?? ''
@@ -27,15 +27,24 @@ test('comment saves respect the current editor, draft version and account', asyn
   let fail!: (err: Error) => void
   const pending = () => new Promise<RecordComment>((resolve, reject) => { finish = resolve; fail = reject })
   const messages: string[] = []
+  const keys: string[] = []
+  let generated = 0
   const modules: Record<string, unknown> = {
     vue: { ...vue, onBeforeUnmount: () => {} },
     'vue-i18n': { useI18n: () => ({ t: (key: string) => key }) },
     '@arco-design/web-vue': { Message: { error: (message: string) => messages.push(message) } },
-    '@/api/comments': { commentsApi: { create: pending, update: pending, list: async () => ({ comments: [], nextCursor: 0 }) } },
+    '@/api/comments': {
+      commentsApi: {
+        create: (...args: unknown[]) => { keys.push(String(args[5])); return pending() },
+        update: pending,
+        list: async () => ({ comments: [], nextCursor: 0 }),
+      },
+    },
     '@/stores/auth': { useAuthStore: () => auth },
     '@/stores/base': { useBaseStore: () => ({ project: { uid: 'project' }, activeTableUID: 'table', resolveWriters: () => {}, onCommentChange: () => () => {} }) },
     '@/utils/directory': { userName: nameOf },
     '@/utils/comments': comments,
+    '@/utils/id': { uuid: () => `key-${++generated}` },
   }
   type Panel = {
     draft: vue.WritableComputedRef<comments.CommentDraft>
@@ -47,7 +56,7 @@ test('comment saves respect the current editor, draft version and account', asyn
   const module = { exports: {} as { default: { setup: (props: object, context: object) => Panel } } }
   new Function('require', 'module', 'exports', code)((id: string) => modules[id] ?? {}, module, module.exports)
   const scope = vue.effectScope()
-  t.after(() => { scope.stop(); comments.commentDrafts.clear() })
+  t.after(() => { scope.stop(); comments.commentDrafts.clear(); comments.commentSubmissions.clear() })
   const panel = scope.run(() => module.exports.default.setup(props, { expose: () => {} }))!
   const type = (text: string) => { panel.draft.value = { text, mentions: [] } }
 
@@ -77,6 +86,15 @@ test('comment saves respect the current editor, draft version and account', asyn
   await vue.nextTick()
   assert.equal(panel.draft.value.text, 'first account draft')
 
+  const retried = panel.submit()
+  fail(new Error('Failed to send'))
+  await retried
+  type('first account draft, edited')
+  const edited = panel.submit()
+  fail(new Error('Failed to send'))
+  await edited
+  assert.deepEqual(keys, ['key-1', 'key-2', 'key-2', 'key-3'], 'sending the failed comment again reuses its key until it is edited')
+
   panel.startEdit(comment(1))
   const savedEdit = panel.submit()
   panel.startEdit(comment(2))
@@ -92,6 +110,18 @@ test('comment saves respect the current editor, draft version and account', asyn
   finish(comment(3))
   await sentEarlier
   assert.equal(panel.draft.value.text, 'newer unsent draft')
+  assert.deepEqual(keys.slice(4), ['key-3'])
+  assert.equal(comments.commentSubmissions.size, 0, 'the key is forgotten once the comment is created')
+})
+
+test('a comment sent again keeps its Idempotency-Key until the body or the comment replied to changes', () => {
+  let n = 0
+  const newKey = () => `k${++n}`
+  const first = nextCommentSubmission(undefined, 'hi', undefined, newKey)
+  assert.deepEqual(first, { body: 'hi', replyToId: undefined, key: 'k1' })
+  assert.equal(nextCommentSubmission(first, 'hi', undefined, newKey), first)
+  assert.equal(nextCommentSubmission(first, 'hi!', undefined, newKey).key, 'k2')
+  assert.equal(nextCommentSubmission(first, 'hi', 7, newKey).key, 'k3')
 })
 
 test('mentions round-trip between the body and the editor text', () => {

@@ -8539,7 +8539,7 @@ paths:
         "204":
           description: No Content
         "403":
-          description: Permission denied
+          description: Permission denied or called with an access token
           schema:
             type: string
         "404":
@@ -8739,7 +8739,7 @@ paths:
           schema:
             type: string
         "403":
-          description: Permission denied
+          description: Permission denied or called with an access token
           schema:
             type: string
         "404":
@@ -8774,7 +8774,7 @@ paths:
         "204":
           description: No Content
         "403":
-          description: Permission denied
+          description: Permission denied or called with an access token
           schema:
             type: string
         "404":
@@ -8864,7 +8864,7 @@ paths:
           schema:
             type: string
         "403":
-          description: Permission denied
+          description: Permission denied or called with an access token
           schema:
             type: string
         "404":
@@ -8908,7 +8908,7 @@ paths:
           schema:
             type: string
         "403":
-          description: Permission denied
+          description: Permission denied or called with an access token
           schema:
             type: string
         "404":
@@ -9465,7 +9465,7 @@ paths:
           schema:
             type: string
         "403":
-          description: Permission denied
+          description: Permission denied or called with an access token
           schema:
             type: string
         "404":
@@ -10218,6 +10218,11 @@ paths:
         name: tableUID
         required: true
         type: string
+      - description: Replays the first response to the retries with the same key of
+          the user within 24 hours, 1–255 visible ASCII characters
+        in: header
+        name: Idempotency-Key
+        type: string
       - description: Record to create
         in: body
         name: data
@@ -10229,11 +10234,15 @@ paths:
       responses:
         "200":
           description: OK
+          headers:
+            Idempotent-Replayed:
+              description: true if the response is replayed for the Idempotency-Key
+              type: string
           schema:
             $ref: '#/definitions/SLRecord'
         "400":
           description: Field not found, value mismatches the field type, read-only
-            field or user out of the project
+            field, user out of the project or invalid Idempotency-Key
           schema:
             type: string
         "403":
@@ -10242,6 +10251,18 @@ paths:
             type: string
         "404":
           description: Project or table not found
+          schema:
+            type: string
+        "409":
+          description: A request with the same Idempotency-Key is in progress
+          schema:
+            type: string
+        "413":
+          description: Request body too large for an Idempotency-Key
+          schema:
+            type: string
+        "422":
+          description: The Idempotency-Key has been used for a different request
           schema:
             type: string
         "500":
@@ -10350,6 +10371,11 @@ paths:
         name: recordUID
         required: true
         type: string
+      - description: Replays the first response to the retries with the same key of
+          the user within 24 hours, 1–255 visible ASCII characters
+        in: header
+        name: Idempotency-Key
+        type: string
       - description: Record data
         in: body
         name: data
@@ -10361,9 +10387,13 @@ paths:
       responses:
         "204":
           description: No Content
+          headers:
+            Idempotent-Replayed:
+              description: true if the response is replayed for the Idempotency-Key
+              type: string
         "400":
           description: Field not found, value mismatches the field type, read-only
-            field or user out of the project
+            field, user out of the project or invalid Idempotency-Key
           schema:
             type: string
         "403":
@@ -10372,6 +10402,18 @@ paths:
             type: string
         "404":
           description: Project, table or record not found
+          schema:
+            type: string
+        "409":
+          description: A request with the same Idempotency-Key is in progress
+          schema:
+            type: string
+        "413":
+          description: Request body too large for an Idempotency-Key
+          schema:
+            type: string
+        "422":
+          description: The Idempotency-Key has been used for a different request
           schema:
             type: string
         "500":
@@ -10558,6 +10600,11 @@ paths:
         name: recordUID
         required: true
         type: string
+      - description: Replays the first response to the retries with the same key of
+          the user within 24 hours, 1–255 visible ASCII characters
+        in: header
+        name: Idempotency-Key
+        type: string
       - description: Comment
         in: body
         name: data
@@ -10569,11 +10616,15 @@ paths:
       responses:
         "200":
           description: OK
+          headers:
+            Idempotent-Replayed:
+              description: true if the response is replayed for the Idempotency-Key
+              type: string
           schema:
             $ref: '#/definitions/RecordComment'
         "400":
           description: Empty or too long body, unsupported kind, deleted comment replied
-            to or user mentioned out of the project
+            to, user mentioned out of the project or invalid Idempotency-Key
           schema:
             type: string
         "403":
@@ -10582,6 +10633,18 @@ paths:
             type: string
         "404":
           description: Project, table, record or comment replied to not found
+          schema:
+            type: string
+        "409":
+          description: A request with the same Idempotency-Key is in progress
+          schema:
+            type: string
+        "413":
+          description: Request body too large for an Idempotency-Key
+          schema:
+            type: string
+        "422":
+          description: The Idempotency-Key has been used for a different request
           schema:
             type: string
         "500":
@@ -10826,6 +10889,11 @@ paths:
         name: tableUID
         required: true
         type: string
+      - description: Replays the first response to the retries with the same key of
+          the user within 24 hours, 1–255 visible ASCII characters
+        in: header
+        name: Idempotency-Key
+        type: string
       - description: Records to create
         in: body
         name: data
@@ -10837,13 +10905,17 @@ paths:
       responses:
         "200":
           description: OK
+          headers:
+            Idempotent-Replayed:
+              description: true if the response is replayed for the Idempotency-Key
+              type: string
           schema:
             items:
               $ref: '#/definitions/SLRecord'
             type: array
         "400":
           description: Field not found, value mismatches the field type, read-only
-            field or user out of the project
+            field, user out of the project or invalid Idempotency-Key
           schema:
             type: string
         "403":
@@ -10852,6 +10924,18 @@ paths:
             type: string
         "404":
           description: Project or table not found
+          schema:
+            type: string
+        "409":
+          description: A request with the same Idempotency-Key is in progress
+          schema:
+            type: string
+        "413":
+          description: Request body too large for an Idempotency-Key
+          schema:
+            type: string
+        "422":
+          description: The Idempotency-Key has been used for a different request
           schema:
             type: string
         "500":
@@ -11655,7 +11739,7 @@ paths:
           schema:
             $ref: '#/definitions/CreateWorkflowKeyResp'
         "403":
-          description: Permission denied
+          description: Permission denied or called with an access token
           schema:
             type: string
         "404":
@@ -11694,7 +11778,7 @@ paths:
         "204":
           description: No Content
         "403":
-          description: Permission denied
+          description: Permission denied or called with an access token
           schema:
             type: string
         "404":
@@ -12509,6 +12593,8 @@ securityDefinitions:
       A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.
       Tokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options.
       Tokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.
+      They can not delete a project or transfer its ownership, create or delete the API keys of a workflow, or create, test, update or delete a credential either.
+      The record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.
     in: header
     name: Authorization
     type: apiKey

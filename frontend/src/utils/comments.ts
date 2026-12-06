@@ -31,6 +31,22 @@ export interface CommentDraft {
 /** The unsent comments keyed by user ID and record UID, kept while the page is open. */
 export const commentDrafts = shallowReactive(new Map<string, CommentDraft>())
 
+/** A comment being sent with its Idempotency-Key. */
+export interface CommentSubmission {
+  body: string
+  replyToId?: number
+  key: string
+}
+
+/** The comments sent without a confirmed result keyed by user ID and record UID, sending one again is a retry. */
+export const commentSubmissions = new Map<string, CommentSubmission>()
+
+/** Returns prev for sending the same body to the same comment again, so the retry reuses its key, or a submission with a new key. */
+export function nextCommentSubmission(prev: CommentSubmission | undefined, body: string, replyToId: number | undefined, newKey: () => string): CommentSubmission {
+  if (prev && prev.body === body && prev.replyToId === replyToId) return prev
+  return { body, replyToId, key: newKey() }
+}
+
 /** Converts the mentions of a body to `@name` for editing, the unknown users keep the token. */
 export function toEditorText(body: string, nameOf: (id: number) => string): { text: string; mentions: EditorMention[] } {
   const mentions: EditorMention[] = []

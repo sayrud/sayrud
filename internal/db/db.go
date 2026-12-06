@@ -42,7 +42,7 @@ func Init() (*gorm.DB, error) {
 	}
 
 	tables := []interface{}{
-		&User{}, &UserSession{}, &AccessToken{}, &Setting{}, &AuthProvider{}, &UserIdentity{},
+		&User{}, &UserSession{}, &AccessToken{}, &IdempotencyKey{}, &Setting{}, &AuthProvider{}, &UserIdentity{},
 		&Project{}, &ProjectMember{},
 
 		&SLTable{}, &SLField{}, &SLRecord{}, &SLView{}, &SLChangeset{}, &SLRecordChange{}, &SLRecordComment{},
@@ -104,6 +104,7 @@ func SetDatabaseStore(db *gorm.DB) {
 	Users = NewUsersStore(db)
 	UserSessions = NewUserSessionsStore(db)
 	AccessTokens = NewAccessTokensStore(db)
+	IdempotencyKeys = NewIdempotencyKeysStore(db)
 	Settings = NewSettingsStore(db)
 	AuthProviders = NewAuthProvidersStore(db)
 	UserIdentities = NewUserIdentitiesStore(db)

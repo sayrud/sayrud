@@ -11,7 +11,9 @@ import { useBaseStore } from '@/stores/base'
 import {
   applyCommentChange,
   commentDrafts,
+  commentSubmissions,
   mentionedIds,
+  nextCommentSubmission,
   toBody,
   toEditorText,
   trackMentions,
@@ -19,6 +21,7 @@ import {
   type CommentDraft,
 } from '@/utils/comments'
 import { userName, workflowName } from '@/utils/directory'
+import { uuid } from '@/utils/id'
 
 /** The same as collab.MaxCommentLength of the backend. */
 const MAX_COMMENT_LENGTH = 10000
@@ -202,7 +205,10 @@ async function submit() {
       if (editing.value === edit) cancel()
       return
     }
-    const created = await commentsApi.create(...ids(), recordUID, body, submitted.replyTo?.id)
+    const submission = nextCommentSubmission(commentSubmissions.get(key), body, submitted.replyTo?.id, uuid)
+    commentSubmissions.set(key, submission)
+    const created = await commentsApi.create(...ids(), recordUID, body, submitted.replyTo?.id, submission.key)
+    if (commentSubmissions.get(key) === submission) commentSubmissions.delete(key)
     if (commentDrafts.get(key) === submitted) commentDrafts.delete(key)
     if (!isCurrent()) return
     applyChange('created', created)

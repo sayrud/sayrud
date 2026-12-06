@@ -142,7 +142,7 @@ func respondCredentialError(ctx context.Context, err error) error {
 // @Param data body form.SaveCredential true "Credential"
 // @Success 200 {object} dto.Credential
 // @Failure 400 {string} string "Invalid credential"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied or called with an access token"
 // @Failure 404 {string} string "Project not found"
 // @Failure 500 {string} string "Internal server error"
 // @ID createCredential
@@ -180,7 +180,7 @@ func (credentialRoute) Create(ctx context.Context, user *db.User, project *db.Pr
 // @Param data body form.SaveCredential true "Credential"
 // @Success 200 {object} dto.Credential
 // @Failure 400 {string} string "Invalid credential or the saved secrets can not be decrypted"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied or called with an access token"
 // @Failure 404 {string} string "Project or credential not found"
 // @Failure 500 {string} string "Internal server error"
 // @ID updateCredential
@@ -219,7 +219,7 @@ func (credentialRoute) Update(ctx context.Context, user *db.User, c *db.Credenti
 // @Param projectUID path string true "Project UID"
 // @Param credentialUID path string true "Credential UID"
 // @Success 204 "No Content"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied or called with an access token"
 // @Failure 404 {string} string "Project or credential not found"
 // @Failure 409 {string} string "Used by a published workflow"
 // @Failure 500 {string} string "Internal server error"
@@ -250,7 +250,7 @@ func (credentialRoute) Delete(ctx context.Context, project *db.Project, c *db.Cr
 // @Param data body form.TestCredential true "Credential and the test input"
 // @Success 204 "No Content"
 // @Failure 400 {string} string "Invalid credential or the test failed"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied or called with an access token"
 // @Failure 404 {string} string "Project or credential not found"
 // @Failure 500 {string} string "Internal server error"
 // @ID testCredential

@@ -714,7 +714,7 @@ func (workflowRoute) ListKeys(ctx context.Context, wf *db.Workflow) error {
 // @Param workflowUID path string true "Workflow UID"
 // @Param data body form.CreateWorkflowKey true "Key"
 // @Success 200 {object} dto.CreateWorkflowKeyResp
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied or called with an access token"
 // @Failure 404 {string} string "Project or workflow not found"
 // @Failure 500 {string} string "Internal server error"
 // @ID createWorkflowKey
@@ -736,7 +736,7 @@ func (workflowRoute) CreateKey(ctx context.Context, user *db.User, wf *db.Workfl
 // @Param workflowUID path string true "Workflow UID"
 // @Param keyID path int true "Key ID"
 // @Success 204 "No Content"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied or called with an access token"
 // @Failure 404 {string} string "Project or workflow not found"
 // @Failure 500 {string} string "Internal server error"
 // @ID deleteWorkflowKey

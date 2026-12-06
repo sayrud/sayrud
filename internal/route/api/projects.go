@@ -283,7 +283,7 @@ func (projectRoute) UpdateProject(ctx context.Context, hub *collab.Hub, project 
 // @Produce json
 // @Param projectUID path string true "Project UID"
 // @Success 204 "No Content"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied or called with an access token"
 // @Failure 404 {string} string "Project not found"
 // @Failure 500 {string} string "Internal server error"
 // @ID deleteProject
@@ -318,7 +318,7 @@ func (projectRoute) DeleteProject(ctx context.Context, hub *collab.Hub, project 
 // @Param data body form.TransferProjectOwner true "New owner"
 // @Success 204 "No Content"
 // @Failure 400 {string} string "The user is not a collaborator or is disabled"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied or called with an access token"
 // @Failure 404 {string} string "Project not found"
 // @Failure 500 {string} string "Internal server error"
 // @ID transferProjectOwner

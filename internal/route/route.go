@@ -18,6 +18,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/form"
 	"github.com/wuhan005/sayrud/internal/i18n"
+	"github.com/wuhan005/sayrud/internal/middleware"
 	"github.com/wuhan005/sayrud/internal/observability/tracing"
 	"github.com/wuhan005/sayrud/internal/route/api"
 	"github.com/wuhan005/sayrud/internal/shortcut"
@@ -45,6 +46,8 @@ type Options struct {
 // @Description A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.
 // @Description Tokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options.
 // @Description Tokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.
+// @Description They can not delete a project or transfer its ownership, create or delete the API keys of a workflow, or create, test, update or delete a credential either.
+// @Description The record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.
 func New(opts Options) *flamego.Flame {
 	f := flamego.Classic()
 	frontendHandler := frontend.Handler()
@@ -260,8 +263,8 @@ func New(opts Options) *flamego.Flame {
 				f.Combo("").
 					Get(api.Project.GetProject).
 					Put(canEdit, form.Bind(form.UpdateProject{}), api.Project.UpdateProject).
-					Delete(isOwner, api.Project.DeleteProject)
-				f.Put("/owner", isOwner, form.Bind(form.TransferProjectOwner{}), api.Project.TransferOwner)
+					Delete(api.Auth.SessionOnly, isOwner, api.Project.DeleteProject)
+				f.Put("/owner", api.Auth.SessionOnly, isOwner, form.Bind(form.TransferProjectOwner{}), api.Project.TransferOwner)
 				f.Put("/navigation/move", canEdit, form.Bind(form.MoveProjectNavigation{}), api.Project.MoveNavigation)
 
 				f.Group("/members", func() {
@@ -296,21 +299,21 @@ func New(opts Options) *flamego.Flame {
 						f.Get("/runs", api.Workflow.ListRuns)
 						f.Get("/runs/{runUID}", api.Workflow.GetRun)
 						f.Post("/jobs/{jobID}/retry", canManage, api.Workflow.RetryJob)
-						f.Combo("/keys", canManage).
-							Get(api.Workflow.ListKeys).
-							Post(form.Bind(form.CreateWorkflowKey{}), api.Workflow.CreateKey)
-						f.Delete("/keys/{keyID}", canManage, api.Workflow.DeleteKey)
+						f.Combo("/keys").
+							Get(canManage, api.Workflow.ListKeys).
+							Post(api.Auth.SessionOnly, canManage, form.Bind(form.CreateWorkflowKey{}), api.Workflow.CreateKey)
+						f.Delete("/keys/{keyID}", api.Auth.SessionOnly, canManage, api.Workflow.DeleteKey)
 					}, api.Workflow.Workflower)
 				}, canEdit)
 				f.Get("/workflow-modules", canEdit, api.Workflow.Modules)
 				f.Group("/credentials", func() {
 					f.Combo("").
 						Get(api.Credential.List).
-						Post(canManage, form.Bind(form.SaveCredential{}), api.Credential.Create)
-					f.Post("/test", canManage, form.Bind(form.TestCredential{}), api.Credential.Test)
+						Post(api.Auth.SessionOnly, canManage, form.Bind(form.SaveCredential{}), api.Credential.Create)
+					f.Post("/test", api.Auth.SessionOnly, canManage, form.Bind(form.TestCredential{}), api.Credential.Test)
 					f.Group("/{credentialUID}", func() {
 						f.Get("", api.Credential.Get)
-						f.Combo("", canManage).
+						f.Combo("", api.Auth.SessionOnly, canManage).
 							Put(form.Bind(form.SaveCredential{}), api.Credential.Update).
 							Delete(api.Credential.Delete)
 					}, api.Credential.Credentialer)
@@ -366,20 +369,20 @@ func New(opts Options) *flamego.Flame {
 						f.Group("/records", func() {
 							f.Combo("").
 								Get(api.Schemaless.ListRecords).
-								Post(canEdit, form.Bind(form.CreateRecord{}), api.Schemaless.CreateRecord)
-							f.Post("/batch", canEdit, form.Bind(form.BatchCreateRecords{}), api.Schemaless.BatchCreateRecords)
+								Post(canEdit, middleware.Idempotency, form.Bind(form.CreateRecord{}), api.Schemaless.CreateRecord)
+							f.Post("/batch", canEdit, middleware.Idempotency, form.Bind(form.BatchCreateRecords{}), api.Schemaless.BatchCreateRecords)
 							f.Post("/query", form.Bind(form.QueryRecords{}), api.Schemaless.QueryRecords)
 							f.Post("/fetch", api.Collab.LimitFetchBody, form.Bind(form.FetchRecords{}), api.Collab.FetchRecords)
 							f.Group("/{recordUID}", func() {
 								f.Combo("").
 									Get(api.Schemaless.GetRecord).
-									Put(canEdit, form.Bind(form.UpdateRecord{}), api.Schemaless.UpdateRecord).
+									Put(canEdit, middleware.Idempotency, form.Bind(form.UpdateRecord{}), api.Schemaless.UpdateRecord).
 									Delete(canEdit, api.Schemaless.DeleteRecord)
 								// Any member may read and post comments, including the viewers.
 								f.Group("/comments", func() {
 									f.Combo("").
 										Get(api.Schemaless.ListComments).
-										Post(form.Bind(form.CreateRecordComment{}), api.Schemaless.CreateComment)
+										Post(middleware.Idempotency, form.Bind(form.CreateRecordComment{}), api.Schemaless.CreateComment)
 									f.Combo("/{commentID}", api.Schemaless.Commenter).
 										Get(api.Schemaless.GetComment).
 										Put(form.Bind(form.UpdateRecordComment{}), api.Schemaless.UpdateComment).

@@ -145,11 +145,16 @@ func (schemalessRoute) ListCommentCounts(ctx context.Context, table *db.SLTable)
 // @Param projectUID path string true "Project UID"
 // @Param tableUID path string true "Table UID"
 // @Param recordUID path string true "Record UID"
+// @Param Idempotency-Key header string false "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters"
 // @Param data body form.CreateRecordComment true "Comment"
 // @Success 200 {object} collab.Comment
-// @Failure 400 {string} string "Empty or too long body, unsupported kind, deleted comment replied to or user mentioned out of the project"
+// @Header 200 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
+// @Failure 400 {string} string "Empty or too long body, unsupported kind, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key"
 // @Failure 403 {string} string "Permission denied"
 // @Failure 404 {string} string "Project, table, record or comment replied to not found"
+// @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
+// @Failure 413 {string} string "Request body too large for an Idempotency-Key"
+// @Failure 422 {string} string "The Idempotency-Key has been used for a different request"
 // @Failure 500 {string} string "Internal server error"
 // @ID createRecordComment
 // @Router /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/comments [post]

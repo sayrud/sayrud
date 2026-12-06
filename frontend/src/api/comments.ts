@@ -12,8 +12,11 @@ export const commentsApi = {
   /** Lists the root comments older than the cursor, the newest first, each with its replies. */
   list: async (projectUID: string, tableUID: string, recordUID: string, cursor = 0) =>
     (await client.projects.listRecordComments(projectUID, tableUID, recordUID, { cursor, limit: COMMENT_PAGE })).data,
-  create: async (projectUID: string, tableUID: string, recordUID: string, body: string, replyToId?: number) =>
-    (await client.projects.createRecordComment(projectUID, tableUID, recordUID, { body, ...(replyToId && { replyToId }) })).data,
+  /** Posts a comment, the retries with the same idempotencyKey get the comment created first instead of another one. */
+  create: async (projectUID: string, tableUID: string, recordUID: string, body: string, replyToId: number | undefined, idempotencyKey: string) =>
+    (await client.projects.createRecordComment(projectUID, tableUID, recordUID, { body, ...(replyToId && { replyToId }) }, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    })).data,
   update: async (projectUID: string, tableUID: string, recordUID: string, commentID: number, body: string) =>
     (await client.projects.updateRecordComment(projectUID, tableUID, recordUID, commentID, { body })).data,
   remove: async (projectUID: string, tableUID: string, recordUID: string, commentID: number) => {

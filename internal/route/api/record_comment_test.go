@@ -27,6 +27,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/dto"
 	"github.com/wuhan005/sayrud/internal/form"
 	"github.com/wuhan005/sayrud/internal/i18n"
+	"github.com/wuhan005/sayrud/internal/middleware"
 )
 
 func commentTestDB(t *testing.T) *gorm.DB {
@@ -58,12 +59,14 @@ func commentTestDB(t *testing.T) *gorm.DB {
 		}
 	})
 	require.NoError(t, gormDB.AutoMigrate(&db.User{}, &db.Project{}, &db.ProjectMember{}, &db.SLTable{}, &db.SLField{}, &db.SLRecord{},
-		&db.SLRecordChange{}, &db.SLRecordComment{}, &db.SLView{}, &db.SLChangeset{}, &db.SLShortcutJob{}, &db.Workflow{}))
+		&db.SLRecordChange{}, &db.SLRecordComment{}, &db.SLView{}, &db.SLChangeset{}, &db.SLShortcutJob{}, &db.Workflow{}, &db.IdempotencyKey{}))
 	users, projects, members, tables, fields := db.Users, db.Projects, db.ProjectMembers, db.SLTables, db.SLFields
 	records, changes, comments, changesets, workflows := db.SLRecords, db.SLRecordChanges, db.SLRecordComments, db.SLChangesets, db.Workflows
+	idempotencyKeys := db.IdempotencyKeys
 	t.Cleanup(func() {
 		db.Users, db.Projects, db.ProjectMembers, db.SLTables, db.SLFields = users, projects, members, tables, fields
 		db.SLRecords, db.SLRecordChanges, db.SLRecordComments, db.SLChangesets, db.Workflows = records, changes, comments, changesets, workflows
+		db.IdempotencyKeys = idempotencyKeys
 	})
 	db.SetDatabaseStore(gormDB)
 	return gormDB
@@ -133,16 +136,16 @@ func newCommentFixture(t *testing.T) *commentFixture {
 		name := c.Request().Header.Get("X-Test-User")
 		c.Map(f.users[name], db.ProjectRole(lo.Ternary(name == "outsider", "", string(roles[name]))))
 	})
-	router.Post("/records", form.Bind(form.CreateRecord{}), Schemaless.CreateRecord)
-	router.Post("/records/batch", form.Bind(form.BatchCreateRecords{}), Schemaless.BatchCreateRecords)
+	router.Post("/records", middleware.Idempotency, form.Bind(form.CreateRecord{}), Schemaless.CreateRecord)
+	router.Post("/records/batch", middleware.Idempotency, form.Bind(form.BatchCreateRecords{}), Schemaless.BatchCreateRecords)
 	router.Group("/records/{recordUID}", func() {
 		router.Combo("").
-			Put(form.Bind(form.UpdateRecord{}), Schemaless.UpdateRecord).
+			Put(middleware.Idempotency, form.Bind(form.UpdateRecord{}), Schemaless.UpdateRecord).
 			Delete(Schemaless.DeleteRecord)
 		router.Group("/comments", func() {
 			router.Combo("").
 				Get(Schemaless.ListComments).
-				Post(form.Bind(form.CreateRecordComment{}), Schemaless.CreateComment)
+				Post(middleware.Idempotency, form.Bind(form.CreateRecordComment{}), Schemaless.CreateComment)
 			router.Combo("/{commentID}", Schemaless.Commenter).
 				Get(Schemaless.GetComment).
 				Put(form.Bind(form.UpdateRecordComment{}), Schemaless.UpdateComment).
