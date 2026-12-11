@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     -ldflags="-s -w -X github.com/wuhan005/sayrud/internal/appconst.BuildVersion=$BUILD_VERSION -X github.com/wuhan005/sayrud/internal/appconst.BuildCommit=$BUILD_COMMIT" \
     -o /out/sayrud-server ./cmd/sayrud-server
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S -g 10001 app \
