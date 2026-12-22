@@ -11,7 +11,10 @@ import (
 // BeginDrain refuses new WebSocket handshakes, including upgrades racing shutdown.
 func (h *Hub) BeginDrain() {
 	h.mu.Lock()
-	h.draining = true
+	if !h.draining {
+		h.draining = true
+		close(h.drained)
+	}
 	h.mu.Unlock()
 }
 

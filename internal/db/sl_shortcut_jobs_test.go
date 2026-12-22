@@ -18,7 +18,7 @@ import (
 )
 
 // newTestDB connects to the PostgreSQL of the PG* environment variables in a temporary schema, and skips the test if not configured.
-func newTestDB(t *testing.T, models ...interface{}) *gorm.DB {
+func newTestDB(t testing.TB, models ...interface{}) *gorm.DB {
 	t.Helper()
 	if os.Getenv("PGHOST") == "" {
 		t.Skip("PGHOST is not set")

@@ -39,6 +39,13 @@ var Shortcut struct {
 	Workers int `mapstructure:"workers"`
 }
 
+var Events struct {
+	// Retention is how long the events and the webhook deliveries are kept, it defaults to 30 days and is at least an hour.
+	Retention time.Duration `mapstructure:"retention"`
+	// WebhookWorkers is the number of the webhook deliveries sent concurrently by the server, it defaults to 4.
+	WebhookWorkers int `mapstructure:"webhook_workers"`
+}
+
 // StorageConfig is the storage of the uploaded files.
 type StorageConfig struct {
 	// Type is the storage medium, local or s3, it defaults to local.
@@ -99,6 +106,8 @@ func newViper() *viper.Viper {
 	v := viper.New()
 	v.SetDefault("app.drain_delay", "5s")
 	v.SetDefault("app.shutdown_timeout", "30s")
+	v.SetDefault("events.retention", "720h")
+	v.SetDefault("events.webhook_workers", 4)
 	return v
 }
 
@@ -152,6 +161,15 @@ func load(v *viper.Viper) error {
 	}
 	if Shortcut.Workers <= 0 {
 		Shortcut.Workers = 4
+	}
+
+	Events.Retention = v.GetDuration("events.retention")
+	if Events.Retention < time.Hour {
+		return errors.New("events.retention must be at least 1h")
+	}
+	Events.WebhookWorkers = v.GetInt("events.webhook_workers")
+	if Events.WebhookWorkers <= 0 {
+		Events.WebhookWorkers = 4
 	}
 
 	if err := v.UnmarshalKey("storage", &Storage); err != nil {

@@ -87,11 +87,13 @@ func (h *Hub) runsQueued(queued bool) {
 // mutate writes the records with origin.Writer().
 func (h *Hub) MutateRecords(ctx context.Context, project *db.Project, table *db.SLTable, origin Origin, mutate func(tx *gorm.DB) ([]RecordEvent, error), scope func() DirtyScope) error {
 	queued := false
-	err := h.mutate(ctx, project, table, origin.Writer(), func(tx *gorm.DB) error {
+	pending := newTxEvents(table.ProjectID)
+	err := h.mutate(ctx, project, table, origin.Writer(), pending, func(tx *gorm.DB) error {
 		events, err := mutate(tx)
 		if err != nil {
 			return err
 		}
+		pending.records(table, origin, events)
 		queued, err = h.recordsChanged(ctx, tx, project, table, origin, events)
 		return err
 	}, scope)

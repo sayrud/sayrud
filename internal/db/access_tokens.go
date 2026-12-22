@@ -81,6 +81,9 @@ type AccessTokensStore interface {
 	Rotate(ctx context.Context, id int64) (*AccessToken, string, error)
 	// DeleteOthers deletes the tokens of the user except keepID.
 	DeleteOthers(ctx context.Context, userID, keepID int64) error
+	// GetByID returns the token with the given ID.
+	// It returns ErrAccessTokenNotFound if there is no such token.
+	GetByID(ctx context.Context, id int64) (*AccessToken, error)
 }
 
 func NewAccessTokensStore(db *gorm.DB) AccessTokensStore {
@@ -286,4 +289,15 @@ func (db *accessTokens) Rotate(ctx context.Context, id int64) (*AccessToken, str
 
 func (db *accessTokens) DeleteOthers(ctx context.Context, userID, keepID int64) error {
 	return db.WithContext(ctx).Where("user_id = ? AND id <> ?", userID, keepID).Delete(&AccessToken{}).Error
+}
+
+func (db *accessTokens) GetByID(ctx context.Context, id int64) (*AccessToken, error) {
+	var token AccessToken
+	if err := db.WithContext(ctx).Where("id = ?", id).First(&token).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrAccessTokenNotFound
+		}
+		return nil, errors.Wrap(err, "get")
+	}
+	return &token, nil
 }

@@ -4996,6 +4996,175 @@
                 }
             }
         },
+        "/projects/{projectUID}/events": {
+            "get": {
+                "description": "Return the events after the cursor in commit order: the record and comment changes and the table deletions, for agents and integrations to follow the project.\nWithout after, the read starts from the current position and only returns newer events; every response carries next, pass it as after to continue. hasMore means read again at once.\nWith wait, the request waits up to that many seconds for new events when there are none (long polling), and returns an empty page on timeout.\nA token needs the events scope. An expired cursor responds 410 with the current and the earliest positions in data.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Read the event stream of a project",
+                "operationId": "listProjectEvents",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor to read after, from the current position if absent",
+                        "name": "after",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated event types, a prefix such as record.* matches the types of the records",
+                        "name": "types",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated table UIDs, up to 50, the deleted tables included",
+                        "name": "tables",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Exclude the events written by the caller",
+                        "name": "excludeSelf",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of events, 1 to 1000, 100 by default",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Seconds to wait for new events, 0 to 30, 0 by default",
+                        "name": "wait",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ProjectEventsResp"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid cursor, type, table, limit or wait",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "Not signed in",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a member, or the token lacks the events scope or the project",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "410": {
+                        "description": "The events after the cursor have been pruned",
+                        "schema": {
+                            "$ref": "#/definitions/ProjectEventCursorExpired"
+                        }
+                    },
+                    "429": {
+                        "description": "Too many waiting requests of the user",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/events/{eventID}": {
+            "get": {
+                "description": "Return a single event with the complete values of the changed fields, the ref of the record events in the stream.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "Read an event of a project",
+                "operationId": "getProjectEvent",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Event ID",
+                        "name": "eventID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ProjectEvent"
+                        }
+                    },
+                    "401": {
+                        "description": "Not signed in",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a member, or the token lacks the events scope or the project",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or event not found, or the event has been pruned",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/projects/{projectUID}/field-shortcuts": {
             "get": {
                 "description": "List the enabled custom shortcuts, with the forms to configure them.",
@@ -8442,6 +8611,672 @@
                     },
                     "404": {
                         "description": "Project or table not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/webhooks": {
+            "get": {
+                "description": "Only the managers can manage the webhooks, in the web app: an access token gets 403.\nA webhook posts each event of the stream as JSON in order, with the headers Sayrud-Event-Id, Sayrud-Event-Type, Sayrud-Delivery-Id and Sayrud-Signature: t=\u003cunix seconds\u003e,v1=\u003chex HMAC-SHA256 of t + \".\" + body with the secret\u003e.\nReceivers should compute the signature over the raw body, compare it in constant time, accept any v1 value, reject a t more than 5 minutes away from now, and deduplicate by Sayrud-Event-Id since a delivery may be repeated.\nA response other than 2xx is a failure, redirects are not followed; the event is retried after 10s, 1m, 5m, 15m, 30m, 1h, 2h, 4h, 8h, 12h, 24h and 24h (±10%), and the webhook is disabled after the 13th consecutive failure.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "List the webhooks of a project",
+                "operationId": "listWebhooks",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/Webhook"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "The webhook starts from the current position of the stream. The secret is returned only once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Create a webhook",
+                "operationId": "createWebhook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Webhook",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SaveWebhook"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WebhookWithSecret"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid URL, event type or table, too many webhooks, or no secret key configured",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/webhooks/{webhookUID}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Get a webhook",
+                "operationId": "getWebhook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Webhook UID",
+                        "name": "webhookUID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/Webhook"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or webhook not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Change the configuration, the pending events are delivered with it. enabled false pauses the webhook, true resumes it from where it stopped.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Update a webhook",
+                "operationId": "updateWebhook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Webhook UID",
+                        "name": "webhookUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Webhook",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SaveWebhook"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/Webhook"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid URL, event type or table",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or webhook not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "The deliveries of the webhook are deleted with it.",
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Delete a webhook",
+                "operationId": "deleteWebhook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Webhook UID",
+                        "name": "webhookUID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or webhook not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/webhooks/{webhookUID}/deliveries": {
+            "get": {
+                "description": "The deliveries are kept as long as the events, the newest first, without the response bodies.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "List the deliveries of a webhook",
+                "operationId": "listWebhookDeliveries",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Webhook UID",
+                        "name": "webhookUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "nextCursor of the previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of deliveries, 20 by default and at most 100",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WebhookDeliveriesResp"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or webhook not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/webhooks/{webhookUID}/deliveries/{deliveryID}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Get a delivery of a webhook",
+                "operationId": "getWebhookDelivery",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Webhook UID",
+                        "name": "webhookUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Delivery ID",
+                        "name": "deliveryID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WebhookDelivery"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, webhook or delivery not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/webhooks/{webhookUID}/deliveries/{deliveryID}/retry": {
+            "post": {
+                "description": "Send the event of the delivery again now as a new manual delivery, the position and the failures of the webhook stay the same.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Retry a delivery of a webhook",
+                "operationId": "retryWebhookDelivery",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Webhook UID",
+                        "name": "webhookUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Delivery ID",
+                        "name": "deliveryID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WebhookDelivery"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, webhook or delivery not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "410": {
+                        "description": "The event has been pruned",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/webhooks/{webhookUID}/resume": {
+            "post": {
+                "description": "Enable a paused, retrying or disabled webhook, clear its failures and deliver at once; skipBacklog continues from the current position.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Resume the deliveries of a webhook",
+                "operationId": "resumeWebhook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Webhook UID",
+                        "name": "webhookUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Options",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ResumeWebhook"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/Webhook"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or webhook not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/webhooks/{webhookUID}/secret": {
+            "post": {
+                "description": "The old secret stops working at once. The new secret is returned only once.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Regenerate the secret of a webhook",
+                "operationId": "regenerateWebhookSecret",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Webhook UID",
+                        "name": "webhookUID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WebhookWithSecret"
+                        }
+                    },
+                    "400": {
+                        "description": "No secret key configured",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or webhook not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/webhooks/{webhookUID}/test": {
+            "post": {
+                "description": "Post a signed {\"type\": \"ping\"} request now and return its delivery, the stream is not affected.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhooks"
+                ],
+                "summary": "Send a test request to a webhook",
+                "operationId": "testWebhook",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Webhook UID",
+                        "name": "webhookUID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WebhookDelivery"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager, or called with an access token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or webhook not found",
                         "schema": {
                             "type": "string"
                         }
@@ -13391,6 +14226,277 @@
                 }
             }
         },
+        "ProjectEvent": {
+            "type": "object",
+            "required": [
+                "actor",
+                "addressed",
+                "cursor",
+                "id",
+                "occurredAt",
+                "projectUID",
+                "summary",
+                "truncated",
+                "type"
+            ],
+            "properties": {
+                "actor": {
+                    "description": "Actor is the writer of the event.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProjectEventActor"
+                        }
+                    ]
+                },
+                "addressed": {
+                    "description": "Addressed are the bots explicitly requested: mentioned by a comment, or newly put in a member field.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "changes": {
+                    "description": "Changes are the fields of a record event: all the non-empty fields when created, the changed fields when updated.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ProjectEventChange"
+                    }
+                },
+                "comment": {
+                    "description": "Comment is the current structure of the comment of a comment event.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProjectEventComment"
+                        }
+                    ]
+                },
+                "cursor": {
+                    "description": "Cursor is the opaque position of the event, pass it as after to read the events after it.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID is unique and never changes, e.g. evt_prjXXXXXXXXXX_1042; receivers deduplicate by it.",
+                    "type": "string"
+                },
+                "occurredAt": {
+                    "description": "OccurredAt is the time the event is committed.",
+                    "type": "string"
+                },
+                "projectUID": {
+                    "description": "ProjectUID is the project of the event.",
+                    "type": "string"
+                },
+                "recordUID": {
+                    "description": "RecordUID is the record of the event, absent for table.deleted.",
+                    "type": "string"
+                },
+                "ref": {
+                    "description": "Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events.",
+                    "type": "string"
+                },
+                "summary": {
+                    "description": "Summary is the event as text in the language of the request, truncated to 500 characters.",
+                    "type": "string"
+                },
+                "table": {
+                    "description": "Table is the deleted table of table.deleted.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProjectEventTable"
+                        }
+                    ]
+                },
+                "tableUID": {
+                    "description": "TableUID is the table of the event.",
+                    "type": "string"
+                },
+                "truncated": {
+                    "description": "Truncated reports the summary or any value is shortened, the full content is read from Ref.",
+                    "type": "boolean"
+                },
+                "type": {
+                    "description": "Type is the event type, unknown types must be ignored.",
+                    "type": "string",
+                    "enum": [
+                        "record.created",
+                        "record.updated",
+                        "record.deleted",
+                        "comment.created",
+                        "comment.updated",
+                        "comment.deleted",
+                        "table.deleted",
+                        "attention.resolved",
+                        "record.action"
+                    ]
+                }
+            }
+        },
+        "ProjectEventActor": {
+            "type": "object",
+            "required": [
+                "kind"
+            ],
+            "properties": {
+                "kind": {
+                    "description": "Kind is human, bot, workflow, or system for the writes of the server itself.",
+                    "type": "string",
+                    "enum": [
+                        "human",
+                        "bot",
+                        "workflow",
+                        "system"
+                    ]
+                },
+                "userId": {
+                    "description": "UserID is the user of a human or bot writer.",
+                    "type": "integer"
+                },
+                "workflowId": {
+                    "description": "WorkflowID is the workflow of a workflow writer.",
+                    "type": "integer"
+                }
+            }
+        },
+        "ProjectEventChange": {
+            "type": "object",
+            "required": [
+                "fieldLabel",
+                "fieldType",
+                "fieldUID"
+            ],
+            "properties": {
+                "fieldLabel": {
+                    "type": "string"
+                },
+                "fieldType": {
+                    "type": "string"
+                },
+                "fieldUID": {
+                    "type": "string"
+                },
+                "newValue": {
+                    "description": "NewValue is absent if empty or larger than 1 KiB."
+                },
+                "oldValue": {
+                    "description": "OldValue is absent if empty or larger than 1 KiB."
+                },
+                "truncated": {
+                    "description": "Truncated reports a value larger than 1 KiB is omitted.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "ProjectEventComment": {
+            "type": "object",
+            "required": [
+                "deleted",
+                "editedAt",
+                "id",
+                "kind",
+                "mentions",
+                "replyToId",
+                "rootId"
+            ],
+            "properties": {
+                "deleted": {
+                    "description": "Deleted reports the comment has been deleted, its body is no longer available.",
+                    "type": "boolean"
+                },
+                "editedAt": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "comment",
+                        "report",
+                        "attention"
+                    ]
+                },
+                "mentions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ProjectEventMention"
+                    }
+                },
+                "replyToId": {
+                    "type": "integer"
+                },
+                "rootId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ProjectEventCursorExpired": {
+            "type": "object",
+            "required": [
+                "current",
+                "earliest"
+            ],
+            "properties": {
+                "current": {
+                    "description": "Current is the current position, reading from it skips the pending events.",
+                    "type": "string"
+                },
+                "earliest": {
+                    "description": "Earliest is the oldest position kept, reading from it skips only the pruned events.",
+                    "type": "string"
+                }
+            }
+        },
+        "ProjectEventMention": {
+            "type": "object",
+            "required": [
+                "userId"
+            ],
+            "properties": {
+                "isBot": {
+                    "type": "boolean"
+                },
+                "userId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ProjectEventTable": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "ProjectEventsResp": {
+            "type": "object",
+            "required": [
+                "events",
+                "hasMore",
+                "next"
+            ],
+            "properties": {
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ProjectEvent"
+                    }
+                },
+                "hasMore": {
+                    "description": "HasMore reports there are more events after Next, read again without waiting.",
+                    "type": "boolean"
+                },
+                "next": {
+                    "description": "Next is the cursor to read the following events from, always present.",
+                    "type": "string"
+                }
+            }
+        },
         "ProjectListItem": {
             "type": "object",
             "required": [
@@ -14025,6 +15131,18 @@
                 }
             }
         },
+        "ResumeWebhook": {
+            "type": "object",
+            "required": [
+                "skipBacklog"
+            ],
+            "properties": {
+                "skipBacklog": {
+                    "description": "SkipBacklog drops the pending events and continues from the current position.",
+                    "type": "boolean"
+                }
+            }
+        },
         "RollbackWorkflow": {
             "type": "object",
             "required": [
@@ -14464,6 +15582,43 @@
                 },
                 "version": {
                     "description": "Version is the version of the shortcut, e.g. 1.0.0.",
+                    "type": "string"
+                }
+            }
+        },
+        "SaveWebhook": {
+            "type": "object",
+            "required": [
+                "description",
+                "eventTypes",
+                "tableUIDs",
+                "url"
+            ],
+            "properties": {
+                "description": {
+                    "description": "Description is an optional note of at most 200 characters.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "description": "Enabled pauses the webhook when false and resumes it from where it stopped when true, it is ignored when creating.",
+                    "type": "boolean"
+                },
+                "eventTypes": {
+                    "description": "EventTypes are the event types delivered, empty for all; a prefix such as record.* is expanded.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tableUIDs": {
+                    "description": "TableUIDs are the tables delivered, empty for all.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "url": {
+                    "description": "URL is the http or https address receiving the events.",
                     "type": "string"
                 }
             }
@@ -16011,6 +17166,197 @@
                         "gallery",
                         "form"
                     ]
+                }
+            }
+        },
+        "Webhook": {
+            "type": "object",
+            "required": [
+                "createdAt",
+                "description",
+                "disabledAt",
+                "eventTypes",
+                "failingSince",
+                "failureCount",
+                "lastDeliveryAt",
+                "lastStatusCode",
+                "nextAttemptAt",
+                "secretPrefix",
+                "status",
+                "tableUIDs",
+                "uid",
+                "updatedAt",
+                "url"
+            ],
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "disabledAt": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "eventTypes": {
+                    "description": "EventTypes are the event types delivered, empty for all.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "failingSince": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "failureCount": {
+                    "description": "FailureCount is the number of the consecutive failures of the next event.",
+                    "type": "integer"
+                },
+                "lastDeliveryAt": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "lastStatusCode": {
+                    "type": "integer"
+                },
+                "nextAttemptAt": {
+                    "description": "NextAttemptAt is when a failing webhook retries.",
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "secretPrefix": {
+                    "description": "SecretPrefix tells the secret apart, e.g. whsec_AbCd.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is active, failing (retrying the next event), paused by a manager, or disabled after failing too many times.",
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "failing",
+                        "paused",
+                        "disabled"
+                    ]
+                },
+                "tableUIDs": {
+                    "description": "TableUIDs are the tables delivered, empty for all; the deleted tables are kept.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "uid": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "WebhookDeliveriesResp": {
+            "type": "object",
+            "required": [
+                "items",
+                "nextCursor"
+            ],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WebhookDelivery"
+                    }
+                },
+                "nextCursor": {
+                    "description": "NextCursor reads the older deliveries, 0 if there are none.",
+                    "type": "integer"
+                }
+            }
+        },
+        "WebhookDelivery": {
+            "type": "object",
+            "required": [
+                "attempt",
+                "createdAt",
+                "durationMs",
+                "error",
+                "eventId",
+                "eventType",
+                "id",
+                "status",
+                "statusCode",
+                "trigger",
+                "uid"
+            ],
+            "properties": {
+                "attempt": {
+                    "description": "Attempt is the number of the automatic attempt of the event, 0 for the others.",
+                    "type": "integer"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "durationMs": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "eventId": {
+                    "type": "string"
+                },
+                "eventType": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "responseBody": {
+                    "description": "ResponseBody is the first 4 KiB of the response, only in the single delivery.",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "succeeded",
+                        "failed",
+                        "skipped"
+                    ]
+                },
+                "statusCode": {
+                    "type": "integer"
+                },
+                "trigger": {
+                    "type": "string",
+                    "enum": [
+                        "auto",
+                        "manual",
+                        "test"
+                    ]
+                },
+                "uid": {
+                    "description": "UID is the Sayrud-Delivery-Id header.",
+                    "type": "string"
+                }
+            }
+        },
+        "WebhookWithSecret": {
+            "type": "object",
+            "required": [
+                "secret",
+                "webhook"
+            ],
+            "properties": {
+                "secret": {
+                    "description": "Secret signs the deliveries, it can not be read again.",
+                    "type": "string"
+                },
+                "webhook": {
+                    "$ref": "#/definitions/Webhook"
                 }
             }
         },
@@ -17665,7 +19011,7 @@
     },
     "securityDefinitions": {
         "BearerAuth": {
-            "description": "A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.\nTokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options.\nTokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.\nThey can not delete a project or transfer its ownership, create or delete the API keys of a workflow, or create, test, update or delete a credential either.\nThe record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.",
+            "description": "A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.\nTokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options. The event stream needs `events` only.\nTokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.\nThey can not delete a project or transfer its ownership, create or delete the API keys of a workflow, create, test, update or delete a credential, or manage the webhooks either.\nThe record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.",
             "type": "apiKey",
             "name": "Authorization",
             "in": "header"

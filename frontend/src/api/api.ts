@@ -1080,6 +1080,104 @@ export interface Project {
   updatedAt: string;
 }
 
+export interface ProjectEvent {
+  /** Actor is the writer of the event. */
+  actor: ProjectEventActor;
+  /** Addressed are the bots explicitly requested: mentioned by a comment, or newly put in a member field. */
+  addressed: number[];
+  /** Changes are the fields of a record event: all the non-empty fields when created, the changed fields when updated. */
+  changes?: ProjectEventChange[];
+  /** Comment is the current structure of the comment of a comment event. */
+  comment?: ProjectEventComment;
+  /** Cursor is the opaque position of the event, pass it as after to read the events after it. */
+  cursor: string;
+  /** ID is unique and never changes, e.g. evt_prjXXXXXXXXXX_1042; receivers deduplicate by it. */
+  id: string;
+  /** OccurredAt is the time the event is committed. */
+  occurredAt: string;
+  /** ProjectUID is the project of the event. */
+  projectUID: string;
+  /** RecordUID is the record of the event, absent for table.deleted. */
+  recordUID?: string;
+  /** Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events. */
+  ref?: string;
+  /** Summary is the event as text in the language of the request, truncated to 500 characters. */
+  summary: string;
+  /** Table is the deleted table of table.deleted. */
+  table?: ProjectEventTable;
+  /** TableUID is the table of the event. */
+  tableUID?: string;
+  /** Truncated reports the summary or any value is shortened, the full content is read from Ref. */
+  truncated: boolean;
+  /** Type is the event type, unknown types must be ignored. */
+  type:
+    | "record.created"
+    | "record.updated"
+    | "record.deleted"
+    | "comment.created"
+    | "comment.updated"
+    | "comment.deleted"
+    | "table.deleted"
+    | "attention.resolved"
+    | "record.action";
+}
+
+export interface ProjectEventActor {
+  /** Kind is human, bot, workflow, or system for the writes of the server itself. */
+  kind: "human" | "bot" | "workflow" | "system";
+  /** UserID is the user of a human or bot writer. */
+  userId?: number;
+  /** WorkflowID is the workflow of a workflow writer. */
+  workflowId?: number;
+}
+
+export interface ProjectEventChange {
+  fieldLabel: string;
+  fieldType: string;
+  fieldUID: string;
+  /** NewValue is absent if empty or larger than 1 KiB. */
+  newValue?: any;
+  /** OldValue is absent if empty or larger than 1 KiB. */
+  oldValue?: any;
+  /** Truncated reports a value larger than 1 KiB is omitted. */
+  truncated?: boolean;
+}
+
+export interface ProjectEventComment {
+  /** Deleted reports the comment has been deleted, its body is no longer available. */
+  deleted: boolean;
+  editedAt?: string | null;
+  id: number;
+  kind: "comment" | "report" | "attention";
+  mentions: ProjectEventMention[];
+  replyToId: number;
+  rootId: number;
+}
+
+export interface ProjectEventCursorExpired {
+  /** Current is the current position, reading from it skips the pending events. */
+  current: string;
+  /** Earliest is the oldest position kept, reading from it skips only the pruned events. */
+  earliest: string;
+}
+
+export interface ProjectEventMention {
+  isBot?: boolean;
+  userId: number;
+}
+
+export interface ProjectEventTable {
+  name: string;
+}
+
+export interface ProjectEventsResp {
+  events: ProjectEvent[];
+  /** HasMore reports there are more events after Next, read again without waiting. */
+  hasMore: boolean;
+  /** Next is the cursor to read the following events from, always present. */
+  next: string;
+}
+
 export interface ProjectListItem {
   /** AdminAccess reports whether the role is raised by the system admin, it is only returned when getting a single project. */
   adminAccess?: boolean;
@@ -1278,6 +1376,11 @@ export interface ResolvedUser {
   user: UserBrief;
 }
 
+export interface ResumeWebhook {
+  /** SkipBacklog drops the pending events and continues from the current position. */
+  skipBacklog: boolean;
+}
+
 export interface RollbackWorkflow {
   /** DraftVersion is the current draft version which the rollback overwrites, 409 is returned if the draft has changed. */
   draftVersion: number;
@@ -1419,6 +1522,19 @@ export interface SaveFieldShortcut {
   timeout?: number;
   /** Version is the version of the shortcut, e.g. 1.0.0. */
   version: string;
+}
+
+export interface SaveWebhook {
+  /** Description is an optional note of at most 200 characters. */
+  description: string;
+  /** Enabled pauses the webhook when false and resumes it from where it stopped when true, it is ignored when creating. */
+  enabled?: boolean;
+  /** EventTypes are the event types delivered, empty for all; a prefix such as record.* is expanded. */
+  eventTypes: string[];
+  /** TableUIDs are the tables delivered, empty for all. */
+  tableUIDs: string[];
+  /** URL is the http or https address receiving the events. */
+  url: string;
 }
 
 export interface SaveWorkflowDraft {
@@ -1965,6 +2081,60 @@ export interface ViewAttrs {
   config?: Record<string, any>;
   name?: string;
   type?: "grid" | "kanban" | "gallery" | "form";
+}
+
+export interface Webhook {
+  createdAt: string;
+  description: string;
+  disabledAt?: string | null;
+  /** EventTypes are the event types delivered, empty for all. */
+  eventTypes: string[];
+  failingSince?: string | null;
+  /** FailureCount is the number of the consecutive failures of the next event. */
+  failureCount: number;
+  lastDeliveryAt?: string | null;
+  lastStatusCode: number;
+  /** NextAttemptAt is when a failing webhook retries. */
+  nextAttemptAt?: string | null;
+  /** SecretPrefix tells the secret apart, e.g. whsec_AbCd. */
+  secretPrefix: string;
+  /** Status is active, failing (retrying the next event), paused by a manager, or disabled after failing too many times. */
+  status: "active" | "failing" | "paused" | "disabled";
+  /** TableUIDs are the tables delivered, empty for all; the deleted tables are kept. */
+  tableUIDs: string[];
+  uid: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface WebhookDeliveriesResp {
+  items: WebhookDelivery[];
+  /** NextCursor reads the older deliveries, 0 if there are none. */
+  nextCursor: number;
+}
+
+export interface WebhookDelivery {
+  /** Attempt is the number of the automatic attempt of the event, 0 for the others. */
+  attempt: number;
+  createdAt: string;
+  durationMs: number;
+  error: string;
+  eventId: string;
+  eventType: string;
+  id: number;
+  /** ResponseBody is the first 4 KiB of the response, only in the single delivery. */
+  responseBody?: string;
+  status: "succeeded" | "failed" | "skipped";
+  statusCode: number;
+  trigger: "auto" | "manual" | "test";
+  /** UID is the Sayrud-Delivery-Id header. */
+  uid: string;
+}
+
+export interface WebhookWithSecret {
+  /** Secret signs the deliveries, it can not be read again. */
+  secret: string;
+  webhook: Webhook;
 }
 
 export interface Workflow {
@@ -2724,6 +2894,10 @@ export type UpdateCredentialData = Credential;
 
 export type DeleteCredentialData = any;
 
+export type ListProjectEventsData = ProjectEventsResp;
+
+export type GetProjectEventData = ProjectEvent;
+
 export type ListFieldShortcutsData = FieldShortcutManifest[];
 
 export interface UploadImportPayload {
@@ -2835,6 +3009,28 @@ export type PreviewFieldShortcutData = ShortcutPreview[];
 export type GetTableSnapshotData = TableSnapshot;
 
 export type ListViewsData = SLView[];
+
+export type ListWebhooksData = Webhook[];
+
+export type CreateWebhookData = WebhookWithSecret;
+
+export type GetWebhookData = Webhook;
+
+export type UpdateWebhookData = Webhook;
+
+export type DeleteWebhookData = any;
+
+export type ListWebhookDeliveriesData = WebhookDeliveriesResp;
+
+export type GetWebhookDeliveryData = WebhookDelivery;
+
+export type RetryWebhookDeliveryData = WebhookDelivery;
+
+export type ResumeWebhookData = Webhook;
+
+export type RegenerateWebhookSecretData = WebhookWithSecret;
+
+export type TestWebhookData = WebhookDelivery;
 
 export type ListWorkflowModulesData = WorkflowModules;
 
@@ -5143,6 +5339,64 @@ export class Api<
       }),
 
     /**
+     * @description Return the events after the cursor in commit order: the record and comment changes and the table deletions, for agents and integrations to follow the project. Without after, the read starts from the current position and only returns newer events; every response carries next, pass it as after to continue. hasMore means read again at once. With wait, the request waits up to that many seconds for new events when there are none (long polling), and returns an empty page on timeout. A token needs the events scope. An expired cursor responds 410 with the current and the earliest positions in data.
+     *
+     * @tags Events
+     * @name ListProjectEvents
+     * @summary Read the event stream of a project
+     * @request GET:/projects/{projectUID}/events
+     * @secure
+     */
+    listProjectEvents: (
+      projectUid: string,
+      query?: {
+        /** Cursor to read after, from the current position if absent */
+        after?: string;
+        /** Comma-separated event types, a prefix such as record.* matches the types of the records */
+        types?: string;
+        /** Comma-separated table UIDs, up to 50, the deleted tables included */
+        tables?: string;
+        /** Exclude the events written by the caller */
+        excludeSelf?: boolean;
+        /** Number of events, 1 to 1000, 100 by default */
+        limit?: number;
+        /** Seconds to wait for new events, 0 to 30, 0 by default */
+        wait?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ListProjectEventsData, string | ProjectEventCursorExpired>({
+        path: `/projects/${projectUid}/events`,
+        method: "GET",
+        query: query,
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Return a single event with the complete values of the changed fields, the ref of the record events in the stream.
+     *
+     * @tags Events
+     * @name GetProjectEvent
+     * @summary Read an event of a project
+     * @request GET:/projects/{projectUID}/events/{eventID}
+     * @secure
+     */
+    getProjectEvent: (
+      projectUid: string,
+      eventId: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<GetProjectEventData, string>({
+        path: `/projects/${projectUid}/events/${eventId}`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
      * @description List the enabled custom shortcuts, with the forms to configure them.
      *
      * @tags Field shortcuts
@@ -6372,6 +6626,260 @@ export class Api<
       this.request<ListViewsData, string>({
         path: `/projects/${projectUid}/tables/${tableUid}/views`,
         method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Only the managers can manage the webhooks, in the web app: an access token gets 403. A webhook posts each event of the stream as JSON in order, with the headers Sayrud-Event-Id, Sayrud-Event-Type, Sayrud-Delivery-Id and Sayrud-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of t + "." + body with the secret>. Receivers should compute the signature over the raw body, compare it in constant time, accept any v1 value, reject a t more than 5 minutes away from now, and deduplicate by Sayrud-Event-Id since a delivery may be repeated. A response other than 2xx is a failure, redirects are not followed; the event is retried after 10s, 1m, 5m, 15m, 30m, 1h, 2h, 4h, 8h, 12h, 24h and 24h (±10%), and the webhook is disabled after the 13th consecutive failure.
+     *
+     * @tags Webhooks
+     * @name ListWebhooks
+     * @summary List the webhooks of a project
+     * @request GET:/projects/{projectUID}/webhooks
+     * @secure
+     */
+    listWebhooks: (projectUid: string, params: RequestParams = {}) =>
+      this.request<ListWebhooksData, string>({
+        path: `/projects/${projectUid}/webhooks`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description The webhook starts from the current position of the stream. The secret is returned only once.
+     *
+     * @tags Webhooks
+     * @name CreateWebhook
+     * @summary Create a webhook
+     * @request POST:/projects/{projectUID}/webhooks
+     * @secure
+     */
+    createWebhook: (
+      projectUid: string,
+      data: SaveWebhook,
+      params: RequestParams = {},
+    ) =>
+      this.request<CreateWebhookData, string>({
+        path: `/projects/${projectUid}/webhooks`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Webhooks
+     * @name GetWebhook
+     * @summary Get a webhook
+     * @request GET:/projects/{projectUID}/webhooks/{webhookUID}
+     * @secure
+     */
+    getWebhook: (
+      projectUid: string,
+      webhookUid: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<GetWebhookData, string>({
+        path: `/projects/${projectUid}/webhooks/${webhookUid}`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Change the configuration, the pending events are delivered with it. enabled false pauses the webhook, true resumes it from where it stopped.
+     *
+     * @tags Webhooks
+     * @name UpdateWebhook
+     * @summary Update a webhook
+     * @request PUT:/projects/{projectUID}/webhooks/{webhookUID}
+     * @secure
+     */
+    updateWebhook: (
+      projectUid: string,
+      webhookUid: string,
+      data: SaveWebhook,
+      params: RequestParams = {},
+    ) =>
+      this.request<UpdateWebhookData, string>({
+        path: `/projects/${projectUid}/webhooks/${webhookUid}`,
+        method: "PUT",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description The deliveries of the webhook are deleted with it.
+     *
+     * @tags Webhooks
+     * @name DeleteWebhook
+     * @summary Delete a webhook
+     * @request DELETE:/projects/{projectUID}/webhooks/{webhookUID}
+     * @secure
+     */
+    deleteWebhook: (
+      projectUid: string,
+      webhookUid: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<DeleteWebhookData, string>({
+        path: `/projects/${projectUid}/webhooks/${webhookUid}`,
+        method: "DELETE",
+        secure: true,
+        ...params,
+      }),
+
+    /**
+     * @description The deliveries are kept as long as the events, the newest first, without the response bodies.
+     *
+     * @tags Webhooks
+     * @name ListWebhookDeliveries
+     * @summary List the deliveries of a webhook
+     * @request GET:/projects/{projectUID}/webhooks/{webhookUID}/deliveries
+     * @secure
+     */
+    listWebhookDeliveries: (
+      projectUid: string,
+      webhookUid: string,
+      query?: {
+        /** nextCursor of the previous page */
+        cursor?: number;
+        /** Number of deliveries, 20 by default and at most 100 */
+        limit?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ListWebhookDeliveriesData, string>({
+        path: `/projects/${projectUid}/webhooks/${webhookUid}/deliveries`,
+        method: "GET",
+        query: query,
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Webhooks
+     * @name GetWebhookDelivery
+     * @summary Get a delivery of a webhook
+     * @request GET:/projects/{projectUID}/webhooks/{webhookUID}/deliveries/{deliveryID}
+     * @secure
+     */
+    getWebhookDelivery: (
+      projectUid: string,
+      webhookUid: string,
+      deliveryId: number,
+      params: RequestParams = {},
+    ) =>
+      this.request<GetWebhookDeliveryData, string>({
+        path: `/projects/${projectUid}/webhooks/${webhookUid}/deliveries/${deliveryId}`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Send the event of the delivery again now as a new manual delivery, the position and the failures of the webhook stay the same.
+     *
+     * @tags Webhooks
+     * @name RetryWebhookDelivery
+     * @summary Retry a delivery of a webhook
+     * @request POST:/projects/{projectUID}/webhooks/{webhookUID}/deliveries/{deliveryID}/retry
+     * @secure
+     */
+    retryWebhookDelivery: (
+      projectUid: string,
+      webhookUid: string,
+      deliveryId: number,
+      params: RequestParams = {},
+    ) =>
+      this.request<RetryWebhookDeliveryData, string>({
+        path: `/projects/${projectUid}/webhooks/${webhookUid}/deliveries/${deliveryId}/retry`,
+        method: "POST",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Enable a paused, retrying or disabled webhook, clear its failures and deliver at once; skipBacklog continues from the current position.
+     *
+     * @tags Webhooks
+     * @name ResumeWebhook
+     * @summary Resume the deliveries of a webhook
+     * @request POST:/projects/{projectUID}/webhooks/{webhookUID}/resume
+     * @secure
+     */
+    resumeWebhook: (
+      projectUid: string,
+      webhookUid: string,
+      data: ResumeWebhook,
+      params: RequestParams = {},
+    ) =>
+      this.request<ResumeWebhookData, string>({
+        path: `/projects/${projectUid}/webhooks/${webhookUid}/resume`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description The old secret stops working at once. The new secret is returned only once.
+     *
+     * @tags Webhooks
+     * @name RegenerateWebhookSecret
+     * @summary Regenerate the secret of a webhook
+     * @request POST:/projects/{projectUID}/webhooks/{webhookUID}/secret
+     * @secure
+     */
+    regenerateWebhookSecret: (
+      projectUid: string,
+      webhookUid: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<RegenerateWebhookSecretData, string>({
+        path: `/projects/${projectUid}/webhooks/${webhookUid}/secret`,
+        method: "POST",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Post a signed {"type": "ping"} request now and return its delivery, the stream is not affected.
+     *
+     * @tags Webhooks
+     * @name TestWebhook
+     * @summary Send a test request to a webhook
+     * @request POST:/projects/{projectUID}/webhooks/{webhookUID}/test
+     * @secure
+     */
+    testWebhook: (
+      projectUid: string,
+      webhookUid: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<TestWebhookData, string>({
+        path: `/projects/${projectUid}/webhooks/${webhookUid}/test`,
+        method: "POST",
         secure: true,
         format: "json",
         ...params,

@@ -65,7 +65,8 @@ func (h *Hub) Import(ctx context.Context, project *db.Project, table *db.SLTable
 	var change Change
 	queued := false
 	added := 0
-	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	events := newTxEvents(table.ProjectID)
+	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
 			return err
 		}
@@ -142,6 +143,7 @@ func (h *Hub) Import(ctx context.Context, project *db.Project, table *db.SLTable
 		if queued, err = h.recordsChanged(ctx, tx, project, table, opts.Origin, a.events); err != nil {
 			return err
 		}
+		events.records(table, opts.Origin, a.events)
 		if a.hasShortcuts() {
 			change = a.change
 		}

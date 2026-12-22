@@ -5,6 +5,7 @@
 package api
 
 import (
+	stdcontext "context"
 	"net/http"
 
 	"github.com/cockroachdb/errors"
@@ -47,25 +48,13 @@ func (projectRoute) Projecter(ctx context.Context, user *db.User, token *db.Acce
 		return ctx.ApiError(http.StatusForbidden, "auth::token_project_denied")
 	}
 
-	ownRole, err := ownProjectRole(ctx, project, user.ID)
+	role, ownRole, key, err := projectRole(ctx.Request().Context(), project, user, token)
 	if err != nil {
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to get project role")
 		return ctx.ApiServerError()
 	}
-	role := db.EffectiveRole(ownRole, user.IsAdmin && token == nil)
-	if role == "" {
-		return ctx.ApiError(http.StatusForbidden, "project::no_access")
-	}
-	if user.IsBot() {
-		ownerRole, err := ownProjectRole(ctx, project, user.OwnerID)
-		if err != nil {
-			logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to get project role of bot owner")
-			return ctx.ApiServerError()
-		}
-		if role = db.LowerRole(role, ownerRole); role == "" {
-			return ctx.ApiError(http.StatusForbidden, "project::bot_owner_no_access")
-		}
-		ownRole = role
+	if key != "" {
+		return ctx.ApiError(http.StatusForbidden, key)
 	}
 
 	ctx.Map(project)
@@ -74,12 +63,36 @@ func (projectRoute) Projecter(ctx context.Context, user *db.User, token *db.Acce
 	return nil
 }
 
+// projectRole returns the effective role of the user on the project and the role without the admin raise, or the message key of 403 if the user has no access.
+// A token request is never raised by the system admin, and a bot never exceeds the own role of its owner.
+func projectRole(ctx stdcontext.Context, project *db.Project, user *db.User, token *db.AccessToken) (role, ownRole db.ProjectRole, key string, err error) {
+	ownRole, err = ownProjectRole(ctx, project, user.ID)
+	if err != nil {
+		return "", "", "", err
+	}
+	role = db.EffectiveRole(ownRole, user.IsAdmin && token == nil)
+	if role == "" {
+		return "", "", "project::no_access", nil
+	}
+	if user.IsBot() {
+		ownerRole, err := ownProjectRole(ctx, project, user.OwnerID)
+		if err != nil {
+			return "", "", "", errors.Wrap(err, "get role of bot owner")
+		}
+		if role = db.LowerRole(role, ownerRole); role == "" {
+			return "", "", "project::bot_owner_no_access", nil
+		}
+		ownRole = role
+	}
+	return role, ownRole, "", nil
+}
+
 // ownProjectRole returns the role of the user as the owner or a collaborator of the project, empty if neither.
-func ownProjectRole(ctx context.Context, project *db.Project, userID int64) (db.ProjectRole, error) {
+func ownProjectRole(ctx stdcontext.Context, project *db.Project, userID int64) (db.ProjectRole, error) {
 	if project.OwnerUserID == userID {
 		return db.ProjectRoleOwner, nil
 	}
-	role, err := db.ProjectMembers.GetRole(ctx.Request().Context(), project.ID, userID)
+	role, err := db.ProjectMembers.GetRole(ctx, project.ID, userID)
 	if errors.Is(err, db.ErrProjectMemberNotFound) {
 		return "", nil
 	}

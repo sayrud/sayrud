@@ -18,14 +18,13 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/thanhpk/randstr"
 
 	"github.com/wuhan005/sayrud/internal/db"
-	"github.com/wuhan005/sayrud/internal/shortcut/script"
+	"github.com/wuhan005/sayrud/internal/netguard"
 )
 
 // ActionError is a failed external action; Message can be shown to the workflow author.
@@ -228,46 +227,15 @@ func (a *DefaultActions) SendEmail(ctx context.Context, server SMTPServer, m Mai
 
 // networkAllowlist returns the non-public networks allowed by the system settings; none are allowed if the settings can not be read.
 func networkAllowlist(ctx context.Context, settings db.SettingsStore) []netip.Prefix {
-	if settings == nil {
-		return nil
-	}
-	s, err := settings.GetSystem(ctx)
-	if err != nil {
-		return nil
-	}
-	networks, _ := db.ParseNetworkAllowlist(s.NetworkAllowlist)
-	return networks
+	return netguard.Allowlist(ctx, settings)
 }
 
 // blockedAddressError means the address is neither public nor in the network allowlist.
-type blockedAddressError struct{ addr netip.Addr }
-
-func (e *blockedAddressError) Error() string {
-	return fmt.Sprintf("the address %s is not public and is not in the network allowlist", e.addr)
-}
+type blockedAddressError = netguard.BlockedError
 
 // guardedDialer only connects to public addresses and the given networks; Control checks the resolved IP of every connection to block DNS rebinding.
 func guardedDialer(networks []netip.Prefix) *net.Dialer {
-	return &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return err
-		}
-		addr, err := netip.ParseAddr(host)
-		if err != nil {
-			return err
-		}
-		addr = addr.Unmap()
-		if script.IsPublicAddr(addr) {
-			return nil
-		}
-		for _, prefix := range networks {
-			if prefix.Contains(addr) {
-				return nil
-			}
-		}
-		return &blockedAddressError{addr: addr}
-	}}
+	return netguard.Dialer(networks)
 }
 
 // SMTP encryption modes.

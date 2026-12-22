@@ -34,6 +34,10 @@ type SLTablesStore interface {
 	Update(ctx context.Context, tableID int64, options UpdateSLTableOptions) error
 	// DeleteByID deletes the table with the given ID, its fields, records and views are kept.
 	DeleteByID(ctx context.Context, tableID int64) error
+	// ResolveUIDs returns the IDs of the tables of the project keyed by UID, including the deleted tables; the unknown UIDs are omitted.
+	ResolveUIDs(ctx context.Context, projectID int64, uids []string) (map[string]int64, error)
+	// UIDsByIDs returns the UIDs of the tables of the project keyed by ID, including the deleted tables.
+	UIDsByIDs(ctx context.Context, projectID int64, ids []int64) (map[int64]string, error)
 	// CountByProjectID returns the number of tables in the project.
 	CountByProjectID(ctx context.Context, projectID int64) (int64, error)
 	// CountByProjectIDs returns the number of tables keyed by project ID, the projects without tables are omitted.
@@ -266,4 +270,34 @@ func (db *slTables) Count(ctx context.Context) (int64, error) {
 		return 0, errors.Wrap(err, "count")
 	}
 	return count, nil
+}
+
+func (db *slTables) ResolveUIDs(ctx context.Context, projectID int64, uids []string) (map[string]int64, error) {
+	ids := map[string]int64{}
+	if len(uids) == 0 {
+		return ids, nil
+	}
+	var tables []*SLTable
+	if err := db.WithContext(ctx).Unscoped().Select("id", "uid").Where("project_id = ? AND uid IN ?", projectID, uids).Order("id ASC").Find(&tables).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	for _, t := range tables {
+		ids[t.UID] = t.ID
+	}
+	return ids, nil
+}
+
+func (db *slTables) UIDsByIDs(ctx context.Context, projectID int64, ids []int64) (map[int64]string, error) {
+	uids := map[int64]string{}
+	if len(ids) == 0 {
+		return uids, nil
+	}
+	var tables []*SLTable
+	if err := db.WithContext(ctx).Unscoped().Select("id", "uid").Where("project_id = ? AND id IN ?", projectID, ids).Find(&tables).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	for _, t := range tables {
+		uids[t.ID] = t.UID
+	}
+	return uids, nil
 }

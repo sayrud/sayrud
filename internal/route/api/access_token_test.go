@@ -361,6 +361,11 @@ func TestRequiredScope(t *testing.T) {
 		{http.MethodPost, "/_/projects/prj/tables/tbl/records/rec/comments", db.AccessTokenScopeWrite},
 		{http.MethodPut, "/_/projects/prj/tables/tbl/records/rec/comments/1", db.AccessTokenScopeWrite},
 		{http.MethodDelete, "/_/projects/prj/tables/tbl/records/rec/comments/1", db.AccessTokenScopeWrite},
+		{http.MethodGet, "/_/projects/prj/events", db.AccessTokenScopeEvents},
+		{http.MethodHead, "/_/projects/prj/events/evt_prj_1", db.AccessTokenScopeEvents},
+		{http.MethodPost, "/_/projects/prj/events", db.AccessTokenScopeWrite},
+		{http.MethodGet, "/_/projects/prj/events/evt_prj_1/x", db.AccessTokenScopeRead},
+		{http.MethodGet, "/_/projects/prj/webhooks", db.AccessTokenScopeRead},
 	} {
 		assert.Equal(t, tc.want, requiredScope(httptest.NewRequest(tc.method, tc.path, nil)), tc.method+" "+tc.path)
 	}

@@ -234,7 +234,7 @@ type CommentOptions struct {
 
 // createComment creates the comment in the transaction and enqueues the workflows it triggers.
 // It returns db.ErrSLRecordCommentNotFound if the comment replied to does not belong to the record, and ErrCommentDeleted if it is deleted.
-func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, opts CommentOptions) (*commentNotice, bool, error) {
+func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, events *txEvents, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, opts CommentOptions) (*commentNotice, bool, error) {
 	if err := checkCommentBody(opts.Body); err != nil {
 		return nil, false, err
 	}
@@ -287,6 +287,7 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, project *db.Projec
 		}
 		queued = n > 0
 	}
+	events.comment(db.EventCommentCreated, table, record.UID, origin, comment, nil)
 	return newCommentNotice(project, table, latest, CommentCreated, comment, newlyMentioned(mentions, nil, author)), queued, nil
 }
 
@@ -296,9 +297,10 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, project *db.Projec
 func (h *Hub) CreateComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, opts CommentOptions) (*Comment, error) {
 	var notice *commentNotice
 	queued := false
-	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	events := newTxEvents(table.ProjectID)
+	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		var err error
-		notice, queued, err = h.createComment(ctx, tx, project, table, record, origin, opts)
+		notice, queued, err = h.createComment(ctx, tx, events, project, table, record, origin, opts)
 		return err
 	}); err != nil {
 		return nil, err
@@ -308,11 +310,12 @@ func (h *Hub) CreateComment(ctx context.Context, project *db.Project, table *db.
 	return NewComment(record.UID, notice.comment), nil
 }
 
-// UpdateComment replaces the body of the live comment and parses its mentions again, the users newly mentioned are told.
+// UpdateComment replaces the body of the live comment by origin and parses its mentions again, the users newly mentioned are told.
 // It returns ErrCommentDeleted if the comment has been deleted, and the same errors as CreateComment for the body.
-func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, commentID int64, body string) (*Comment, error) {
+func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, commentID int64, body string) (*Comment, error) {
 	var notice *commentNotice
-	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	events := newTxEvents(table.ProjectID)
+	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		if err := checkCommentBody(body); err != nil {
 			return err
 		}
@@ -343,6 +346,7 @@ func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.
 			return err
 		}
 		notice = newCommentNotice(project, table, latest, CommentUpdated, comment, newlyMentioned(mentions, previous.Mentions, comment.Author()))
+		events.comment(db.EventCommentUpdated, table, record.UID, origin, comment, previous.Mentions)
 		return nil
 	}); err != nil {
 		return nil, err
@@ -351,14 +355,19 @@ func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.
 	return NewComment(record.UID, notice.comment), nil
 }
 
-// DeleteComment deletes the comment, a deleted root with live replies stays as a placeholder.
-func (h *Hub) DeleteComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, commentID int64) error {
+// DeleteComment deletes the comment by origin, a deleted root with live replies stays as a placeholder.
+func (h *Hub) DeleteComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, commentID int64) error {
 	var notice *commentNotice
-	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	events := newTxEvents(table.ProjectID)
+	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		comments := db.NewSLRecordCommentsStore(tx)
 		comment, err := comments.GetByID(ctx, commentID)
 		if err != nil {
 			return err
+		}
+		if comment.DeletedAt != nil {
+			// Deleted concurrently, there is nothing to announce again.
+			return nil
 		}
 		if err := comments.Delete(ctx, comment); err != nil {
 			return err
@@ -371,11 +380,14 @@ func (h *Hub) DeleteComment(ctx context.Context, project *db.Project, table *db.
 			return err
 		}
 		notice = newCommentNotice(project, table, latest, CommentDeleted, comment, nil)
+		events.comment(db.EventCommentDeleted, table, record.UID, origin, comment, nil)
 		return nil
 	}); err != nil {
 		return err
 	}
-	h.notifyComment(notice)
+	if notice != nil {
+		h.notifyComment(notice)
+	}
 	return nil
 }
 
@@ -389,7 +401,7 @@ func (b *Batch) CreateComment(table *db.SLTable, recordUID, body string) (*db.SL
 	if record.SLTableID != table.ID {
 		return nil, db.ErrSLRecordNotFound
 	}
-	notice, queued, err := b.hub.createComment(b.ctx, b.tx, b.project, table, record, b.origin, CommentOptions{Body: body})
+	notice, queued, err := b.hub.createComment(b.ctx, b.tx, b.events, b.project, table, record, b.origin, CommentOptions{Body: body})
 	if err != nil {
 		return nil, err
 	}

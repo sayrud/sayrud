@@ -171,11 +171,11 @@ func (schemalessRoute) UpdateTable(ctx context.Context, hub *collab.Hub, project
 // @Failure 500 {string} string "Internal server error"
 // @ID deleteTable
 // @Router /projects/{projectUID}/tables/{tableUID} [delete]
-func (schemalessRoute) DeleteTable(ctx context.Context, hub *collab.Hub, project *db.Project, table *db.SLTable) error {
+func (schemalessRoute) DeleteTable(ctx context.Context, hub *collab.Hub, user *db.User, project *db.Project, table *db.SLTable) error {
 	if err := checkWorkflowReference(ctx, db.Workflows, project, table.UID, "table::used_by_workflow"); err != nil {
 		return ctx.ApiErrorFrom(http.StatusBadRequest, err)
 	}
-	if err := db.SLTables.DeleteByID(ctx.Request().Context(), table.ID); err != nil {
+	if err := hub.DeleteTable(ctx.Request().Context(), table, collab.Origin{UserID: user.ID}); err != nil {
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to delete sl table")
 		return ctx.ApiServerError()
 	}

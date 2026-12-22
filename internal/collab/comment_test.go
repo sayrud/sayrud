@@ -95,20 +95,20 @@ func TestComments(t *testing.T) {
 
 	// Editing keeps a mentioned member who left and rejects a new outsider.
 	require.NoError(t, gormDB.Where("project_id = ? AND user_id = ?", project.ID, member.ID).Delete(&db.ProjectMember{}).Error)
-	edited, err := hub.UpdateComment(ctx, project, table, record, root.ID, "still "+mention(member))
+	edited, err := hub.UpdateComment(ctx, project, table, record, Origin{UserID: owner.ID}, root.ID, "still "+mention(member))
 	require.NoError(t, err)
 	assert.NotNil(t, edited.EditedAt)
 	assert.Equal(t, []db.CommentMention{db.NewCommentMention(member)}, edited.Mentions)
-	_, err = hub.UpdateComment(ctx, project, table, record, root.ID, mention(outsider))
+	_, err = hub.UpdateComment(ctx, project, table, record, Origin{UserID: owner.ID}, root.ID, mention(outsider))
 	assert.ErrorIs(t, err, ErrInvalidMention)
 
-	require.NoError(t, hub.DeleteComment(ctx, project, table, record, root.ID))
+	require.NoError(t, hub.DeleteComment(ctx, project, table, record, Origin{UserID: owner.ID}, root.ID))
 	latest, err := db.NewSLRecordsStore(gormDB).GetByID(ctx, record.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), latest.CommentCount)
 	_, err = comment(owner, "x", root.ID)
 	assert.ErrorIs(t, err, ErrCommentDeleted)
-	_, err = hub.UpdateComment(ctx, project, table, record, root.ID, "again")
+	_, err = hub.UpdateComment(ctx, project, table, record, Origin{UserID: owner.ID}, root.ID, "again")
 	assert.ErrorIs(t, err, ErrCommentDeleted)
 }
 

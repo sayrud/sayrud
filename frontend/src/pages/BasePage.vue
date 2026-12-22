@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Message } from '@arco-design/web-vue'
 import { IconLock } from '@arco-design/web-vue/es/icon'
-import { CloudOff, Eye, House, KeyRound, LoaderCircle, PanelLeftOpen, Share2, ShieldCheck } from '@lucide/vue'
+import { CloudOff, Eye, House, KeyRound, LoaderCircle, PanelLeftOpen, Share2, ShieldCheck, Webhook } from '@lucide/vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -33,6 +33,7 @@ import type { Appearance } from '@/utils/appearance'
 
 const WorkflowEditor = defineAsyncComponent(() => import('@/components/workflow/WorkflowEditor.vue'))
 const ProjectCredentialsPage = defineAsyncComponent(() => import('@/components/base/ProjectCredentialsPage.vue'))
+const ProjectWebhooksPage = defineAsyncComponent(() => import('@/components/base/ProjectWebhooksPage.vue'))
 
 const { t } = useI18n()
 
@@ -60,7 +61,8 @@ const publicError = ref('')
 const projectUID = computed(() => String(route.params.projectUID ?? ''))
 const workflowUID = computed(() => String(route.params.workflowUID ?? ''))
 const credentialsPage = computed(() => route.name === 'base-credentials')
-const projectPage = computed(() => !!workflowUID.value || credentialsPage.value)
+const webhooksPage = computed(() => route.name === 'base-webhooks')
+const projectPage = computed(() => !!workflowUID.value || credentialsPage.value || webhooksPage.value)
 const shareToken = ref('')
 const publicPage = computed(() => store.isPublic || !!shareToken.value)
 const view = computed(() => store.activeView)
@@ -139,7 +141,7 @@ async function sync(reload = false) {
     if (store.isPublic && store.project) rememberShareToken(store.project.uid, shareToken.value)
     // Project tools are private and do not switch the active table.
     if (projectPage.value) {
-      if (store.isPublic || !store.canEdit) router.replace(pageLocation())
+      if (store.isPublic || !store.canEdit || (webhooksPage.value && !store.canManage)) router.replace(pageLocation())
       return
     }
     const tableUID = requestedTable || store.sharedRootTableUID || store.tables[0]?.uid
@@ -393,6 +395,18 @@ onBeforeUnmount(() => {
           <template #icon><KeyRound :size="14" /></template>
           <span class="credential-text">{{ t('credentialPage.title') }}</span>
         </a-button>
+        <a-button
+          v-if="store.canManage && !publicPage"
+          type="text"
+          size="small"
+          class="credential-trigger"
+          :aria-label="t('webhookPage.title')"
+          :aria-current="webhooksPage ? 'page' : undefined"
+          @click="router.push({ name: 'base-webhooks', params: { projectUID: store.project?.uid } })"
+        >
+          <template #icon><Webhook :size="14" /></template>
+          <span class="credential-text">{{ t('webhookPage.title') }}</span>
+        </a-button>
         <a-button v-if="!publicPage" size="small" type="primary" :disabled="!store.project" @click="shareVisible = true">
           <template #icon><Share2 :size="14" /></template>{{ t('share.share') }}
         </a-button>
@@ -430,8 +444,14 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else class="base-body">
-      <TableSidebar v-if="!sidebarCollapsed" v-model:width="sidebarWidth" :active-workflow-uid="workflowUID" :credentials-active="credentialsPage" @select="selectTable" @select-workflow="selectWorkflow" @collapse="sidebarCollapsed = true" />
-      <main v-if="credentialsPage && store.project && store.canEdit && !publicPage" class="main">
+      <TableSidebar v-if="!sidebarCollapsed" v-model:width="sidebarWidth" :active-workflow-uid="workflowUID" :credentials-active="credentialsPage || webhooksPage" @select="selectTable" @select-workflow="selectWorkflow" @collapse="sidebarCollapsed = true" />
+      <main v-if="webhooksPage && store.project && store.canManage && !publicPage" class="main">
+        <Suspense>
+          <ProjectWebhooksPage :key="store.project.uid" :project-uid="store.project.uid" :tables="store.tables" :sidebar-collapsed="sidebarCollapsed" @expand-sidebar="sidebarCollapsed = false" />
+          <template #fallback><div class="loading"><a-spin :size="28" /></div></template>
+        </Suspense>
+      </main>
+      <main v-else-if="credentialsPage && store.project && store.canEdit && !publicPage" class="main">
         <Suspense>
           <ProjectCredentialsPage :key="store.project.uid" :project-uid="store.project.uid" :can-manage="store.canManage" :sidebar-collapsed="sidebarCollapsed" @expand-sidebar="sidebarCollapsed = false" />
           <template #fallback><div class="loading"><a-spin :size="28" /></div></template>

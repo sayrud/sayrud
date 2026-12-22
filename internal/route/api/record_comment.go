@@ -217,7 +217,7 @@ func (schemalessRoute) UpdateComment(ctx context.Context, hub *collab.Hub, user 
 	if comment.AuthorWorkflowID != 0 || comment.AuthorID != user.ID {
 		return ctx.ApiError(http.StatusForbidden, "comment::edit_own_only")
 	}
-	updated, err := hub.UpdateComment(ctx.Request().Context(), project, table, record, comment.ID, f.Body)
+	updated, err := hub.UpdateComment(ctx.Request().Context(), project, table, record, collab.Origin{UserID: user.ID}, comment.ID, f.Body)
 	if err != nil {
 		if resp, ok := commentErrorResponse(ctx, err); ok {
 			return resp
@@ -249,7 +249,7 @@ func (schemalessRoute) DeleteComment(ctx context.Context, hub *collab.Hub, user 
 		return ctx.ApiError(http.StatusForbidden, "comment::delete_denied")
 	}
 	if comment.DeletedAt == nil {
-		if err := hub.DeleteComment(ctx.Request().Context(), project, table, record, comment.ID); err != nil {
+		if err := hub.DeleteComment(ctx.Request().Context(), project, table, record, collab.Origin{UserID: user.ID}, comment.ID); err != nil {
 			logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to delete record comment")
 			return ctx.ApiServerError()
 		}

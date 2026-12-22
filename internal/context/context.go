@@ -70,6 +70,20 @@ func (c *Context) ApiError(statusCode int, key string, args ...interface{}) erro
 	return c.writeError(statusCode, c.Tr(key, args...))
 }
 
+// ApiErrorData responds the message of the key with the data, for the errors the clients act on, e.g. the current position of an expired cursor.
+func (c *Context) ApiErrorData(statusCode int, data interface{}, key string, args ...interface{}) error {
+	c.ResponseWriter().Header().Set("Content-Type", "application/json; charset=utf-8")
+	c.ResponseWriter().WriteHeader(statusCode)
+	err := json.NewEncoder(c.ResponseWriter()).Encode(map[string]interface{}{
+		"msg":  c.Tr(key, args...),
+		"data": data,
+	})
+	if err != nil {
+		logrus.WithContext(c.Request().Context()).WithError(err).Error("Failed to encode error JSON")
+	}
+	return nil
+}
+
 // ApiErrorMessage responds the message already translated, e.g. the validation errors.
 func (c *Context) ApiErrorMessage(statusCode int, message string) error {
 	return c.writeError(statusCode, message)

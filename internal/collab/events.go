@@ -1,0 +1,338 @@
+package collab
+
+import (
+	"context"
+	"encoding/json"
+	"sort"
+	"sync"
+
+	"github.com/cockroachdb/errors"
+	"github.com/samber/lo"
+	"gorm.io/datatypes"
+	"gorm.io/gorm"
+
+	"github.com/wuhan005/sayrud/internal/db"
+	"github.com/wuhan005/sayrud/internal/dbutil"
+	"github.com/wuhan005/sayrud/internal/routeutil"
+)
+
+// pendingEvent is an event of a write transaction before it is saved.
+type pendingEvent struct {
+	typ    string
+	table  *db.SLTable
+	origin Origin
+	// record is the record change of a record event.
+	record *RecordEvent
+	// recordUID is the record of a comment event.
+	recordUID string
+	// comment is the comment after the change, previous are its mentions before an update.
+	comment  *db.SLRecordComment
+	previous []db.CommentMention
+}
+
+// txEvents collects the events of a write transaction in order. They are saved by flush, which must be the last statement of the
+// transaction: it takes the next sequence numbers of the project and keeps the counter row locked until the transaction ends.
+type txEvents struct {
+	projectID int64
+	pending   []*pendingEvent
+	// flushed reports whether any events are saved, the waiters are woken after committing.
+	flushed bool
+}
+
+func newTxEvents(projectID int64) *txEvents {
+	return &txEvents{projectID: projectID}
+}
+
+// records adds the record changes, the updates without changed fields are dropped.
+func (e *txEvents) records(table *db.SLTable, origin Origin, events []RecordEvent) {
+	for i := range events {
+		ev := events[i]
+		var typ string
+		switch ev.Kind {
+		case RecordCreated:
+			typ = db.EventRecordCreated
+		case RecordUpdated:
+			if len(ev.Fields) == 0 {
+				continue
+			}
+			typ = db.EventRecordUpdated
+		case RecordDeleted:
+			typ = db.EventRecordDeleted
+		default:
+			continue
+		}
+		e.pending = append(e.pending, &pendingEvent{typ: typ, table: table, origin: origin, record: &ev})
+	}
+}
+
+// comment adds the comment change, previous are the mentions before an update.
+func (e *txEvents) comment(typ string, table *db.SLTable, recordUID string, origin Origin, comment *db.SLRecordComment, previous []db.CommentMention) {
+	e.pending = append(e.pending, &pendingEvent{typ: typ, table: table, origin: origin, recordUID: recordUID, comment: comment, previous: previous})
+}
+
+// tableDeleted adds the deletion of the table.
+func (e *txEvents) tableDeleted(table *db.SLTable, origin Origin) {
+	e.pending = append(e.pending, &pendingEvent{typ: db.EventTableDeleted, table: table, origin: origin})
+}
+
+// flush builds and saves the events, it does nothing if there are none.
+func (e *txEvents) flush(ctx context.Context, tx *gorm.DB) error {
+	if e == nil || len(e.pending) == 0 {
+		return nil
+	}
+	fields := map[int64]db.SLFieldList{}
+	userIDs := []int64{}
+	for _, p := range e.pending {
+		if p.origin.WorkflowID == 0 && p.origin.UserID != 0 {
+			userIDs = append(userIDs, p.origin.UserID)
+		}
+		if p.record == nil {
+			continue
+		}
+		list, ok := fields[p.table.ID]
+		if !ok {
+			var err error
+			if list, err = db.NewSLFieldsStore(tx).ListByTableID(ctx, p.table.ID); err != nil {
+				return errors.Wrap(err, "list fields")
+			}
+			fields[p.table.ID] = list
+		}
+		for _, f := range list {
+			if f.Type == db.MemberFieldType {
+				userIDs = append(userIDs, memberIDsOf(p.record.Record.Data, f.UID)...)
+			}
+		}
+	}
+	bots := map[int64]bool{}
+	if userIDs = lo.Uniq(userIDs); len(userIDs) > 0 {
+		users, err := db.NewUsersStore(tx).ListByIDs(ctx, userIDs)
+		if err != nil {
+			return errors.Wrap(err, "list users")
+		}
+		for _, u := range users {
+			bots[u.ID] = u.IsBot()
+		}
+	}
+
+	events := make([]*db.ProjectEvent, 0, len(e.pending))
+	for _, p := range e.pending {
+		event := &db.ProjectEvent{
+			Type:     p.typ,
+			TableID:  p.table.ID,
+			TableUID: p.table.UID,
+		}
+		switch {
+		case p.origin.WorkflowID != 0:
+			event.ActorKind, event.ActorWorkflowID = db.EventActorWorkflow, p.origin.WorkflowID
+		case p.origin.UserID != 0:
+			event.ActorKind, event.ActorUserID = db.EventActorHuman, p.origin.UserID
+			if bots[p.origin.UserID] {
+				event.ActorKind = db.EventActorBot
+			}
+		default:
+			event.ActorKind = db.EventActorSystem
+		}
+		var data db.ProjectEventData
+		var addressed []int64
+		switch {
+		case p.record != nil:
+			event.RecordUID = p.record.Record.UID
+			data.Changes, addressed = recordEventChanges(p.record, fields[p.table.ID], bots)
+		case p.comment != nil:
+			event.RecordUID, event.CommentID = p.recordUID, p.comment.ID
+			data.RootID, data.ReplyToID, data.Kind = p.comment.RootID, p.comment.ReplyToID, string(p.comment.Kind)
+			if p.typ != db.EventCommentDeleted {
+				for _, m := range p.comment.Mentions {
+					if m.IsBot && !lo.ContainsBy(p.previous, func(old db.CommentMention) bool { return old.UserID == m.UserID }) {
+						addressed = append(addressed, m.UserID)
+					}
+				}
+			}
+		default:
+			data.TableName = p.table.Name
+		}
+		// The writer never addresses itself.
+		addressed = lo.Without(lo.Uniq(addressed), event.ActorUserID)
+		event.Addressed = datatypes.JSONSlice[int64](addressed)
+		raw, err := json.Marshal(data)
+		if err != nil {
+			return errors.Wrap(err, "encode event")
+		}
+		event.Data = raw
+		events = append(events, event)
+	}
+	if _, err := db.NewProjectEventsStore(tx).Append(ctx, e.projectID, events); err != nil {
+		return errors.Wrap(err, "append events")
+	}
+	e.flushed = true
+	return nil
+}
+
+// recordEventChanges returns the changed fields of the record event in the order of the fields, and the bots newly put in its member fields.
+func recordEventChanges(ev *RecordEvent, fields db.SLFieldList, bots map[int64]bool) ([]*db.ProjectEventChange, []int64) {
+	if ev.Kind == RecordDeleted {
+		return nil, nil
+	}
+	current, previous := map[string]json.RawMessage{}, map[string]json.RawMessage{}
+	_ = json.Unmarshal(ev.Record.Data, &current)
+	if ev.Kind == RecordUpdated {
+		_ = json.Unmarshal(ev.Previous, &previous)
+	}
+	keys := ev.Fields
+	if ev.Kind == RecordCreated {
+		keys = lo.Keys(current)
+	}
+	byUID := lo.KeyBy(fields, func(f *db.SLField) string { return f.UID })
+	position := map[string]int{}
+	for i, f := range fields {
+		position[f.UID] = i
+	}
+	keys = lo.Uniq(keys)
+	sort.Slice(keys, func(i, j int) bool {
+		pi, iok := position[keys[i]]
+		pj, jok := position[keys[j]]
+		if iok != jok {
+			return iok
+		}
+		if pi != pj {
+			return pi < pj
+		}
+		return keys[i] < keys[j]
+	})
+
+	changes := make([]*db.ProjectEventChange, 0, len(keys))
+	var addressed []int64
+	for _, uid := range keys {
+		change := &db.ProjectEventChange{FieldUID: uid, FieldLabel: uid}
+		field := byUID[uid]
+		if field != nil {
+			change.FieldLabel, change.FieldType = field.Label, field.Type
+		}
+		if v := previous[uid]; len(v) > 0 && string(v) != "null" {
+			change.OldValue = datatypes.JSON(v)
+		}
+		if v := current[uid]; len(v) > 0 && string(v) != "null" {
+			change.NewValue = datatypes.JSON(v)
+		}
+		if change.OldValue == nil && change.NewValue == nil {
+			continue
+		}
+		if field != nil && field.Type == db.MemberFieldType {
+			before := memberIDsOf(ev.Previous, uid)
+			for _, id := range memberIDsOf(ev.Record.Data, uid) {
+				if bots[id] && !lo.Contains(before, id) {
+					addressed = append(addressed, id)
+				}
+			}
+		}
+		changes = append(changes, change)
+	}
+	return changes, addressed
+}
+
+// memberIDsOf returns the users in the member value of the field in the record data.
+func memberIDsOf(data []byte, fieldUID string) []int64 {
+	if len(data) == 0 {
+		return nil
+	}
+	values := map[string]interface{}{}
+	if err := json.Unmarshal(data, &values); err != nil {
+		return nil
+	}
+	return routeutil.MemberIDs(values[fieldUID])
+}
+
+// eventWaiters wakes the requests waiting for new events of a project.
+type eventWaiters struct {
+	mu sync.Mutex
+	// chans are closed when the project of the key has new events, the key 0 is closed for any project.
+	chans map[int64]chan struct{}
+}
+
+func (w *eventWaiters) wait(projectID int64) <-chan struct{} {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.chans == nil {
+		w.chans = map[int64]chan struct{}{}
+	}
+	ch, ok := w.chans[projectID]
+	if !ok {
+		ch = make(chan struct{})
+		w.chans[projectID] = ch
+	}
+	return ch
+}
+
+func (w *eventWaiters) notify(projectID int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, id := range []int64{projectID, 0} {
+		if ch, ok := w.chans[id]; ok {
+			close(ch)
+			delete(w.chans, id)
+		}
+	}
+}
+
+func (w *eventWaiters) notifyAll() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for id, ch := range w.chans {
+		close(ch)
+		delete(w.chans, id)
+	}
+}
+
+// WaitEvents returns a channel closed once the project has new events, or for any project if projectID is 0.
+// Register before reading the stream so that an event committed in between is not missed; wake-ups are hints and may be lost.
+func (h *Hub) WaitEvents(projectID int64) <-chan struct{} {
+	return h.eventWaiters.wait(projectID)
+}
+
+// WakeEventWaiters wakes the waiters of the project on this instance, e.g. the webhook workers after a webhook is resumed.
+func (h *Hub) WakeEventWaiters(projectID int64) {
+	h.eventWaiters.notify(projectID)
+}
+
+// eventsCommitted wakes the waiters of this instance and the other instances after a transaction saving events commits.
+func (h *Hub) eventsCommitted(e *txEvents) {
+	if e == nil || !e.flushed {
+		return
+	}
+	h.broadcastEvent(clusterEvent{Kind: clusterEventEvents, ProjectID: e.projectID})
+}
+
+// Draining returns a channel closed once the hub begins draining, the long polls return early.
+func (h *Hub) Draining() <-chan struct{} {
+	return h.drained
+}
+
+// transaction runs fn in a write transaction and saves the events it collects as the last statement before committing.
+func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gorm.DB) error) error {
+	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return events.flush(ctx, tx)
+	}); err != nil {
+		return err
+	}
+	h.eventsCommitted(events)
+	return nil
+}
+
+// DeleteTable deletes the table with a table.deleted event by origin; the records are not announced one by one.
+func (h *Hub) DeleteTable(ctx context.Context, table *db.SLTable, origin Origin) error {
+	events := newTxEvents(table.ProjectID)
+	return h.transaction(ctx, events, func(tx *gorm.DB) error {
+		// Lock the table so that the events of the writes in progress come first.
+		if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
+			return err
+		}
+		if err := db.NewSLTablesStore(tx).DeleteByID(ctx, table.ID); err != nil {
+			return err
+		}
+		events.tableDeleted(table, origin)
+		return nil
+	})
+}

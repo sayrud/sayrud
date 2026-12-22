@@ -37,11 +37,14 @@ type Batch struct {
 	comments []*commentNotice
 	// queued reports whether the comments enqueued workflow runs.
 	queued bool
+	// events are the events of the writes in order, saved last.
+	events *txEvents
 }
 
 // newBatch returns the batch of the transaction writing by origin, the tables are added after they are locked.
-func newBatch(ctx context.Context, tx *gorm.DB, hub *Hub, project *db.Project, origin Origin) *Batch {
+func newBatch(ctx context.Context, tx *gorm.DB, hub *Hub, project *db.Project, origin Origin, events *txEvents) *Batch {
 	return &Batch{
+		events:  events,
 		ctx:     ctx,
 		tx:      tx,
 		hub:     hub,
@@ -80,8 +83,15 @@ func (h *Hub) Batch(ctx context.Context, project *db.Project, tables []*db.SLTab
 	var touched []*batchTable
 	var comments []*commentNotice
 	queued := false
-	err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		b := newBatch(ctx, tx, h, project, opts.Origin)
+	var projectID int64
+	if project != nil {
+		projectID = project.ID
+	} else if len(tables) > 0 {
+		projectID = tables[0].ProjectID
+	}
+	events := newTxEvents(projectID)
+	err := h.transaction(ctx, events, func(tx *gorm.DB) error {
+		b := newBatch(ctx, tx, h, project, opts.Origin, events)
 		for _, table := range tables {
 			if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
 				return errors.Wrapf(err, "lock table %d", table.ID)
@@ -189,6 +199,7 @@ func (b *Batch) CreateRecord(table *db.SLTable, data map[string]interface{}) (*d
 	bt.change.AddRecord(record.UID, keysOf(raw))
 	bt.change.AddWritten(record.UID, true, b.writer)
 	bt.events = append(bt.events, RecordEvent{Kind: RecordCreated, Record: record})
+	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
 	return record, nil
 }
 
@@ -225,6 +236,7 @@ func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(cu
 	bt.change.AddRecord(record.UID, changed)
 	bt.change.AddWritten(record.UID, false, b.writer)
 	bt.events = append(bt.events, RecordEvent{Kind: RecordUpdated, Record: record, Previous: previous, Fields: changed})
+	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
 	return record, nil
 }
 

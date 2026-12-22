@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/middleware"
 	"github.com/wuhan005/sayrud/internal/shortcut"
+	"github.com/wuhan005/sayrud/internal/webhook"
 	"github.com/wuhan005/sayrud/internal/workflow"
 )
 
@@ -23,10 +25,12 @@ type Runtime struct {
 	Engine *shortcut.Engine
 	// Workflow handles the API requests and the record and schedule triggers of workflows, and runs the jobs in the background.
 	Workflow *workflow.Engine
+	// Webhooks delivers the events to the webhooks in the background.
+	Webhooks *webhook.Dispatcher
 	db       *gorm.DB
 	redis    *redis.Client
 	draining atomic.Bool
-	// stopSweep stops deleting the expired idempotency keys, sweepDone is closed once it stops.
+	// stopSweep stops deleting the expired idempotency keys, events and webhook deliveries, sweepDone is closed once they stop.
 	stopSweep context.CancelFunc
 	sweepDone chan struct{}
 }
@@ -44,14 +48,20 @@ func NewRuntime(ctx context.Context, gormDB *gorm.DB, client *redis.Client) (*Ru
 	hub.SetWorkflowHooks(workflowEngine)
 	workflowEngine.Start(ctx)
 
+	dispatcher := webhook.NewDispatcher(gormDB, hub, conf.Events.WebhookWorkers)
+	dispatcher.Start(ctx)
+
 	sweepCtx, stopSweep := context.WithCancel(ctx)
 	sweepDone := make(chan struct{})
 	go func() {
 		defer close(sweepDone)
-		middleware.SweepIdempotencyKeys(sweepCtx, db.NewIdempotencyKeysStore(gormDB))
+		var wg sync.WaitGroup
+		wg.Go(func() { middleware.SweepIdempotencyKeys(sweepCtx, db.NewIdempotencyKeysStore(gormDB)) })
+		wg.Go(func() { webhook.NewSweeper(gormDB, conf.Events.Retention).Run(sweepCtx) })
+		wg.Wait()
 	}()
 
-	return &Runtime{Hub: hub, Engine: engine, Workflow: workflowEngine, db: gormDB, redis: client, stopSweep: stopSweep, sweepDone: sweepDone}, nil
+	return &Runtime{Hub: hub, Engine: engine, Workflow: workflowEngine, Webhooks: dispatcher, db: gormDB, redis: client, stopSweep: stopSweep, sweepDone: sweepDone}, nil
 }
 
 func (r *Runtime) Ready(ctx context.Context) error {
@@ -85,6 +95,7 @@ func (r *Runtime) BeginDrain() {
 	r.stopSweep()
 	r.Engine.Stop()
 	r.Workflow.Stop()
+	r.Webhooks.Stop()
 	r.Hub.BeginDrain()
 }
 
@@ -95,6 +106,7 @@ func (r *Runtime) Shutdown(grace, cleanup context.Context) error {
 	_ = r.Hub.Shutdown(grace)
 	workerErr := r.Engine.Shutdown(grace, cleanup)
 	workflowWorkerErr := r.Workflow.Shutdown(grace, cleanup)
+	webhookErr := r.Webhooks.Shutdown(grace)
 
 	// Workers may have committed new follow-up tasks while draining.
 	socketCleanupErr := r.Hub.Shutdown(cleanup)
@@ -106,7 +118,7 @@ func (r *Runtime) Shutdown(grace, cleanup context.Context) error {
 	case <-cleanup.Done():
 	}
 
-	for _, err := range []error{workerErr, workflowWorkerErr, socketCleanupErr, backgroundErr} {
+	for _, err := range []error{workerErr, workflowWorkerErr, webhookErr, socketCleanupErr, backgroundErr} {
 		if err != nil {
 			return err
 		}

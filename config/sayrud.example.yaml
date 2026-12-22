@@ -23,6 +23,10 @@ auth:
 shortcut:
   workers: 4 # Concurrent field shortcut jobs per server instance.
 
+events:
+  retention: 720h # How long events and webhook deliveries are kept, at least 1h.
+  webhook_workers: 4 # Concurrent webhook deliveries per server instance.
+
 storage:
   type: local # local or s3
   url_expiry: 1h # S3 presigned URL lifetime.

@@ -22,6 +22,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/observability/tracing"
 	"github.com/wuhan005/sayrud/internal/route/api"
 	"github.com/wuhan005/sayrud/internal/shortcut"
+	"github.com/wuhan005/sayrud/internal/webhook"
 	"github.com/wuhan005/sayrud/internal/workflow"
 )
 
@@ -44,9 +45,9 @@ type Options struct {
 // @In header
 // @Name Authorization
 // @Description A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.
-// @Description Tokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options.
+// @Description Tokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options. The event stream needs `events` only.
 // @Description Tokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.
-// @Description They can not delete a project or transfer its ownership, create or delete the API keys of a workflow, or create, test, update or delete a credential either.
+// @Description They can not delete a project or transfer its ownership, create or delete the API keys of a workflow, create, test, update or delete a credential, or manage the webhooks either.
 // @Description The record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.
 func New(opts Options) *flamego.Flame {
 	f := flamego.Classic()
@@ -62,10 +63,12 @@ func New(opts Options) *flamego.Flame {
 	engine := shortcut.NewEngine(opts.DB, hub, conf.Shortcut.Workers)
 	workflowEngine := workflow.NewEngine(opts.DB, hub, nil, conf.Shortcut.Workers)
 	hub.SetWorkflowHooks(workflowEngine)
+	// Without the runtime the dispatcher only sends the retries and the tests of the webhooks.
+	dispatcher := webhook.NewDispatcher(opts.DB, hub, 1)
 	if opts.Runtime != nil {
-		hub, engine, workflowEngine = opts.Runtime.Hub, opts.Runtime.Engine, opts.Runtime.Workflow
+		hub, engine, workflowEngine, dispatcher = opts.Runtime.Hub, opts.Runtime.Engine, opts.Runtime.Workflow, opts.Runtime.Webhooks
 	}
-	f.Map(hub, engine, workflowEngine)
+	f.Map(hub, engine, workflowEngine, dispatcher)
 
 	canEdit := api.Project.RequireRole(db.ProjectRoleEditor)
 	canManage := api.Project.RequireRole(db.ProjectRoleManager)
@@ -281,6 +284,26 @@ func New(opts Options) *flamego.Flame {
 
 				f.Get("/ws", api.Auth.SessionOnly, api.Collab.Serve)
 				f.Get("/field-shortcuts", api.Shortcut.List)
+				f.Get("/events", api.Events.List)
+				f.Get("/events/{eventID}", api.Events.Get)
+				// The webhooks are credentials, managed in the web app only.
+				f.Group("/webhooks", func() {
+					f.Combo("").
+						Get(api.Webhook.List).
+						Post(form.Bind(form.SaveWebhook{}), api.Webhook.Create)
+					f.Group("/{webhookUID}", func() {
+						f.Combo("").
+							Get(api.Webhook.Get).
+							Put(form.Bind(form.SaveWebhook{}), api.Webhook.Update).
+							Delete(api.Webhook.Delete)
+						f.Post("/secret", api.Webhook.RegenerateSecret)
+						f.Post("/resume", form.Bind(form.ResumeWebhook{}), api.Webhook.Resume)
+						f.Post("/test", api.Webhook.Test)
+						f.Get("/deliveries", api.Webhook.ListDeliveries)
+						f.Get("/deliveries/{deliveryID}", api.Webhook.GetDelivery)
+						f.Post("/deliveries/{deliveryID}/retry", api.Webhook.RetryDelivery)
+					}, api.Webhook.Webhooker)
+				}, api.Auth.SessionOnly, canManage)
 
 				f.Group("/workflows", func() {
 					f.Combo("").

@@ -43,3 +43,23 @@ type TransferProjectOwner struct {
 type UpdateProjectMember struct {
 	Role string `json:"role" valid:"required" enums:"manager,editor,viewer"`
 } // @name UpdateProjectMember
+
+// SaveWebhook is the configuration of a webhook.
+type SaveWebhook struct {
+	// URL is the http or https address receiving the events.
+	URL string `json:"url" valid:"required"`
+	// Description is an optional note of at most 200 characters.
+	Description string `json:"description"`
+	// EventTypes are the event types delivered, empty for all; a prefix such as record.* is expanded.
+	EventTypes []string `json:"eventTypes"`
+	// TableUIDs are the tables delivered, empty for all.
+	TableUIDs []string `json:"tableUIDs"`
+	// Enabled pauses the webhook when false and resumes it from where it stopped when true, it is ignored when creating.
+	Enabled *bool `json:"enabled,omitempty"`
+} // @name SaveWebhook
+
+// ResumeWebhook resumes the deliveries of a webhook.
+type ResumeWebhook struct {
+	// SkipBacklog drops the pending events and continues from the current position.
+	SkipBacklog bool `json:"skipBacklog"`
+} // @name ResumeWebhook

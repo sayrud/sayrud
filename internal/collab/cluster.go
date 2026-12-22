@@ -33,6 +33,7 @@ const (
 	clusterEventTable           = "table"
 	clusterEventComment         = "comment"
 	clusterEventMention         = "mention"
+	clusterEventEvents          = "events"
 )
 
 // Events are hints. Changesets and permissions remain authoritative in PostgreSQL.
@@ -46,6 +47,7 @@ type clusterEvent struct {
 	MessageType string
 	UserID      int64
 	TableID     int64
+	ProjectID   int64
 	AvatarURL   string
 	UpdatedAt   time.Time
 	Members     []Member
@@ -153,6 +155,8 @@ func (c *cluster) failed() {
 	// A broken subscription may have missed permission changes as well as data.
 	// Reconnecting sockets reauthenticate and catch up using persistent revisions.
 	c.hub.closeConnections(websocket.CloseServiceRestart)
+	// The long polls read the stream again in case a wake-up was missed.
+	c.hub.eventWaiters.notifyAll()
 }
 
 func (c *cluster) receive() {
@@ -182,6 +186,7 @@ func (c *cluster) receive() {
 			// go-redis can reconnect internally; a subscribe acknowledgement means
 			// the old subscription had a gap even when no error reached us.
 			c.hub.closeConnections(websocket.CloseServiceRestart)
+			c.hub.eventWaiters.notifyAll()
 
 		case *redis.Message:
 			var event clusterEvent
@@ -340,6 +345,9 @@ func (h *Hub) receiveEvent(event clusterEvent) {
 
 	case clusterEventMention:
 		h.deliverMention(event.ProjectUID, event.UserID, event.Message)
+
+	case clusterEventEvents:
+		h.eventWaiters.notify(event.ProjectID)
 
 	case clusterEventTable:
 		for _, c := range h.clients(event.ProjectUID) {

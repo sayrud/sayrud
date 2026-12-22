@@ -74,3 +74,9 @@ func TestFieldLabelKey(t *testing.T) {
 	assert.Equal(t, "form_field::user_id", FieldLabelKey("UserID"))
 	assert.Equal(t, "form_field::field_uid", FieldLabelKey("FieldUID"))
 }
+
+func TestLocaleOf(t *testing.T) {
+	assert.Equal(t, "Yes", LocaleOf(LangEn).Translate("common::yes"))
+	assert.Equal(t, LangJa, LocaleOf(LangJa).Lang())
+	assert.Equal(t, LangZhCN, LocaleOf("xx").Lang(), "an unsupported language falls back to the default")
+}

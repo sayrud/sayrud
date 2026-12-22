@@ -27,12 +27,16 @@ type Hub struct {
 	mu       sync.Mutex
 	projects map[string]map[*Client]struct{}
 
-	shortcuts   ShortcutHooks
-	workflows   WorkflowHooks
-	cluster     *cluster
-	draining    bool
-	connections sync.WaitGroup
-	background  sync.WaitGroup
+	shortcuts ShortcutHooks
+	workflows WorkflowHooks
+	cluster   *cluster
+	draining  bool
+	// drained is closed when draining begins.
+	drained chan struct{}
+	// eventWaiters are the requests waiting for new events.
+	eventWaiters eventWaiters
+	connections  sync.WaitGroup
+	background   sync.WaitGroup
 }
 
 // SetShortcutHooks connects the field shortcuts, it must be called before serving.
@@ -47,6 +51,7 @@ func NewHub(gormDB *gorm.DB) *Hub {
 		backgroundContext: ctx,
 		cancelBackground:  cancel,
 		projects:          make(map[string]map[*Client]struct{}),
+		drained:           make(chan struct{}),
 	}
 }
 
@@ -201,7 +206,8 @@ func (h *Hub) commit(ctx context.Context, project *db.Project, table *db.SLTable
 	queued := false
 	errSkipped := errors.New("skipped by the guard")
 	var duplicate *db.SLChangeset
-	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	events := newTxEvents(table.ProjectID)
+	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
 			return err
 		}
@@ -257,6 +263,7 @@ func (h *Hub) commit(ctx context.Context, project *db.Project, table *db.SLTable
 		if queued, err = h.recordsChanged(ctx, tx, project, table, origin, a.events); err != nil {
 			return err
 		}
+		events.records(table, origin, a.events)
 
 		changeset, err := appendChangeset(ctx, tx, table, signature, clientID, origin.Writer(), applied)
 		if err != nil {
@@ -413,13 +420,13 @@ func (h *Hub) DisconnectUser(userID int64) {
 // Mutate commits a REST mutation and its invalidation in the same transaction.
 // It shares the PostgreSQL row lock with WebSocket and worker writes.
 func (h *Hub) Mutate(ctx context.Context, project *db.Project, table *db.SLTable, mutate func(*gorm.DB) error, scope func() DirtyScope) error {
-	return h.mutate(ctx, project, table, db.SLRecordWriter{}, mutate, scope)
+	return h.mutate(ctx, project, table, db.SLRecordWriter{}, nil, mutate, scope)
 }
 
-// mutate is Mutate with the writer of the records recorded on the changeset.
-func (h *Hub) mutate(ctx context.Context, project *db.Project, table *db.SLTable, actor db.SLRecordWriter, mutate func(*gorm.DB) error, scope func() DirtyScope) error {
+// mutate is Mutate with the writer of the records recorded on the changeset, and the events collected by mutate saved last.
+func (h *Hub) mutate(ctx context.Context, project *db.Project, table *db.SLTable, actor db.SLRecordWriter, events *txEvents, mutate func(*gorm.DB) error, scope func() DirtyScope) error {
 	var changeset *Changeset
-	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
 			return err
 		}

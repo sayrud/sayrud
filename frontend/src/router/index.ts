@@ -43,6 +43,11 @@ const router = createRouter({
       component: () => import('@/pages/BasePage.vue'),
     },
     {
+      path: '/base/:projectUID/webhooks',
+      name: 'base-webhooks',
+      component: () => import('@/pages/BasePage.vue'),
+    },
+    {
       path: '/base/:projectUID/:tableUID?/:viewUID?',
       name: 'base',
       component: () => import('@/pages/BasePage.vue'),

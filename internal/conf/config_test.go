@@ -309,10 +309,10 @@ func TestInitStorage(t *testing.T) {
 func restoreConfigAfterTest(t *testing.T) {
 	t.Helper()
 	previousApp, previousPostgres, previousRedis, previousObservability := App, Postgres, Redis, Observability
-	previousShortcut, previousStorage, previousAuth := Shortcut, Storage, Auth
+	previousShortcut, previousStorage, previousAuth, previousEvents := Shortcut, Storage, Auth, Events
 	t.Cleanup(func() {
 		App, Postgres, Redis, Observability = previousApp, previousPostgres, previousRedis, previousObservability
-		Shortcut, Storage = previousShortcut, previousStorage
+		Shortcut, Storage, Events = previousShortcut, previousStorage, previousEvents
 		Auth = previousAuth
 	})
 }
@@ -361,5 +361,24 @@ func TestShutdownConfiguration(t *testing.T) {
 				t.Fatalf("shutdown settings: %v / %v, want %v / %v", App.DrainDelay, App.ShutdownTimeout, tc.delay, tc.timeout)
 			}
 		})
+	}
+}
+
+func TestEventsConfiguration(t *testing.T) {
+	restoreConfigAfterTest(t)
+	if err := Init(writeTestConfig(t, "app:\n  drain_delay: 5s\n")); err != nil {
+		t.Fatal(err)
+	}
+	if Events.Retention != 720*time.Hour || Events.WebhookWorkers != 4 {
+		t.Fatalf("defaults: %v / %d", Events.Retention, Events.WebhookWorkers)
+	}
+	if err := Init(writeTestConfig(t, "events:\n  retention: 48h\n  webhook_workers: 2\n")); err != nil {
+		t.Fatal(err)
+	}
+	if Events.Retention != 48*time.Hour || Events.WebhookWorkers != 2 {
+		t.Fatalf("configured: %v / %d", Events.Retention, Events.WebhookWorkers)
+	}
+	if err := Init(writeTestConfig(t, "events:\n  retention: 30m\n")); err == nil {
+		t.Fatal("a retention shorter than an hour is accepted")
 	}
 }

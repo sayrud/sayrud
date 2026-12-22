@@ -15,10 +15,10 @@ import (
 	"github.com/samber/lo"
 	"github.com/sirupsen/logrus"
 
-	"github.com/wuhan005/sayrud/internal/collab"
 	"github.com/wuhan005/sayrud/internal/context"
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/dto"
+	"github.com/wuhan005/sayrud/internal/eventstream"
 	"github.com/wuhan005/sayrud/internal/routeutil"
 )
 
@@ -27,10 +27,6 @@ const (
 	changeMergeWindow = 5 * time.Minute
 	// changeScanBatch is the number of changes read at a time when merging the history.
 	changeScanBatch = 200
-	// timelineSummaryLength is the number of characters of a timeline summary.
-	timelineSummaryLength = 500
-	// timelineValueLimit is the largest JSON size of a value inlined in a timeline change.
-	timelineValueLimit = 1 << 10
 )
 
 // changeGroup is the history entry merged from the consecutive changes, read from the newest.
@@ -261,15 +257,6 @@ func (e timelineEntry) before(o timelineEntry, asc bool) bool {
 	return less == asc
 }
 
-// truncateText returns the first n characters of the text and whether it is shortened.
-func truncateText(s string, n int) (string, bool) {
-	runes := []rune(s)
-	if len(runes) <= n {
-		return s, false
-	}
-	return string(runes[:n]), true
-}
-
 // Timeline
 // @Summary Read the timeline of a record
 // @Tags Record history
@@ -359,7 +346,7 @@ func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table 
 	base := fmt.Sprintf("/projects/%s/tables/%s/records/%s", project.UID, table.UID, record.UID)
 	for _, e := range entries {
 		if cm := e.comment; cm != nil {
-			summary, truncated := truncateText(cm.Body, timelineSummaryLength)
+			summary, truncated := eventstream.TruncateText(cm.Body, eventstream.SummaryLength)
 			ref := base + "/comments/" + strconv.FormatInt(cm.ID, 10)
 			resp.Items = append(resp.Items, dto.NewCommentTimelineItem(ref, cm, summary, truncated))
 			continue
@@ -381,27 +368,12 @@ func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table 
 			if current, ok := byUID[ch.FieldUID]; ok && current.Type == ch.FieldType {
 				field = current
 			}
-			summary = fmt.Sprintf("%s: %s → %s", ch.FieldLabel, changeValueText(field, ch.OldValue, boolText, directory), changeValueText(field, ch.NewValue, boolText, directory))
-			withValues = len(ch.OldValue) <= timelineValueLimit && len(ch.NewValue) <= timelineValueLimit
+			summary = fmt.Sprintf("%s: %s → %s", ch.FieldLabel, eventstream.ValueText(field, ch.OldValue, boolText, directory), eventstream.ValueText(field, ch.NewValue, boolText, directory))
+			withValues = len(ch.OldValue) <= eventstream.ValueLimit && len(ch.NewValue) <= eventstream.ValueLimit
 		}
-		summary, cut := truncateText(summary, timelineSummaryLength)
+		summary, cut := eventstream.TruncateText(summary, eventstream.SummaryLength)
 		ref := base + "/changes/" + strconv.FormatInt(ch.ID, 10)
 		resp.Items = append(resp.Items, dto.NewChangeTimelineItem(ref, ch, summary, cut || !withValues, withValues))
 	}
 	return ctx.ApiSuccess(resp)
-}
-
-// changeValueText returns the display text of a changed value, the raw JSON if it has no text, e.g. the options of a deleted field.
-func changeValueText(field *db.SLField, raw []byte, boolText func(bool) string, directory *routeutil.Directory) string {
-	if len(raw) == 0 {
-		return "∅"
-	}
-	var value interface{}
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return string(raw)
-	}
-	if text := collab.ValueText(field, value, boolText, directory); text != "" {
-		return text
-	}
-	return string(raw)
 }

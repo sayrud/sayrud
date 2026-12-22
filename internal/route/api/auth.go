@@ -7,6 +7,7 @@ package api
 import (
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -77,12 +78,37 @@ func bearerToken(r *http.Request) (string, bool) {
 	return strings.TrimSpace(credential), true
 }
 
-// readOnlyPost matches the POST routes that only read, which need the read scope like GET.
-var readOnlyPost = regexp.MustCompile(`^/_/projects/[^/]+/tables/[^/]+/(records/(query|fetch)|fields/options/resolve)$`)
+// scopeRule is the scope an access token needs for the requests of the methods to the paths.
+type scopeRule struct {
+	methods []string
+	path    *regexp.Regexp
+	scope   db.AccessTokenScope
+}
+
+// scopeRules are checked in order, the first matching rule decides; the other GET and HEAD requests need read, and the other methods need write.
+var scopeRules = []scopeRule{
+	// The POST routes that only read need the read scope like GET.
+	{
+		methods: []string{http.MethodPost},
+		path:    regexp.MustCompile(`^/_/projects/[^/]+/tables/[^/]+/(records/(query|fetch)|fields/options/resolve)$`),
+		scope:   db.AccessTokenScopeRead,
+	},
+	// The event stream needs the events scope only.
+	{
+		methods: []string{http.MethodGet, http.MethodHead},
+		path:    regexp.MustCompile(`^/_/projects/[^/]+/events(/[^/]+)?$`),
+		scope:   db.AccessTokenScopeEvents,
+	},
+}
 
 // requiredScope returns the scope an access token needs for the request.
 func requiredScope(r *http.Request) db.AccessTokenScope {
-	if r.Method == http.MethodGet || r.Method == http.MethodHead || (r.Method == http.MethodPost && readOnlyPost.MatchString(r.URL.Path)) {
+	for _, rule := range scopeRules {
+		if slices.Contains(rule.methods, r.Method) && rule.path.MatchString(r.URL.Path) {
+			return rule.scope
+		}
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return db.AccessTokenScopeRead
 	}
 	return db.AccessTokenScopeWrite

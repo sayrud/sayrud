@@ -46,7 +46,7 @@ func Init() (*gorm.DB, error) {
 		&Project{}, &ProjectMember{},
 
 		&SLTable{}, &SLField{}, &SLRecord{}, &SLView{}, &SLChangeset{}, &SLRecordChange{}, &SLRecordComment{},
-		&CustomFieldShortcut{}, &SLShortcutJob{}, &SLImport{},
+		&CustomFieldShortcut{}, &SLShortcutJob{}, &SLImport{}, &ProjectEventStream{}, &ProjectEvent{}, &Webhook{}, &WebhookDelivery{},
 
 		&File{},
 
@@ -121,6 +121,8 @@ func SetDatabaseStore(db *gorm.DB) {
 	FieldShortcuts = NewFieldShortcutsStore(db)
 	SLShortcutJobs = NewSLShortcutJobsStore(db)
 	SLImports = NewSLImportsStore(db)
+	ProjectEvents = NewProjectEventsStore(db)
+	Webhooks = NewWebhooksStore(db)
 
 	Files = NewFilesStore(db)
 
