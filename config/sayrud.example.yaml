@@ -27,6 +27,9 @@ events:
   retention: 720h # How long events and webhook deliveries are kept, at least 1h.
   webhook_workers: 4 # Concurrent webhook deliveries per server instance.
 
+mcp:
+  calls_per_minute: 120 # MCP tool calls of a user per minute across the instances, 0 for no limit.
+
 storage:
   type: local # local or s3
   url_expiry: 1h # S3 presigned URL lifetime.

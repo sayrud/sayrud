@@ -1,0 +1,179 @@
+# MCP server
+
+[简体中文](mcp.zh-CN.md)
+
+Sayrud has a built-in [MCP](https://modelcontextprotocol.io) server. An agent such as Claude Code, Cursor or Codex can
+list bases and tables, query and update records, post comments, and follow what changes, without an adapter for the REST
+API.
+
+- Endpoint: `https://<your Sayrud host>/_/mcp`, Streamable HTTP. It is stateless and answers in JSON, so it needs no
+  sticky sessions and no special reverse proxy settings.
+- Authentication: a Sayrud access token as `Authorization: Bearer sat_…`. Browser sessions and OAuth are not accepted.
+
+A base in the web app is a *project* in the API and the tools.
+
+## 1. Get a token
+
+Use a bot, so that everything the agent does shows up under its own name.
+
+1. In the web app, open **Settings → My bots** and create a bot. Choose its scopes, and optionally the bases it is
+   limited to and an expiration date.
+2. Copy the token, it is shown only once.
+3. Open the base, click **Share**, and add the bot as a collaborator. "Can view" is enough to read and comment, writing
+   records takes "Can edit".
+
+A bot can never do more than its owner. To act as yourself, create a token under **Settings → Access tokens** instead.
+
+The scopes decide which tools the agent sees:
+
+| Scope | Tools |
+| --- | --- |
+| `read` | `list_projects`, `list_tables`, `list_members`, `get_table_schema`, `query_records`, `get_record`, `get_record_timeline`, `get_timeline_item` |
+| `write` | `create_record`, `update_record`, `add_comment` |
+| `events` | `read_events`, `get_event` |
+
+No scope includes another. Most agents need `read` and `write`.
+
+## 2. Configure the client
+
+The examples read the token from the environment variable `SAYRUD_TOKEN`, so that it stays out of shared files:
+
+```sh
+export SAYRUD_TOKEN=sat_...
+```
+
+Error messages and summaries follow the `Accept-Language` header and default to Simplified Chinese. The examples ask for
+English where the client can send headers.
+
+### Claude Code
+
+For yourself:
+
+```sh
+claude mcp add --transport http sayrud https://sayrud.example.com/_/mcp --header "Authorization: Bearer $SAYRUD_TOKEN" --header "Accept-Language: en"
+```
+
+Or for everyone working on a repository, in `.mcp.json` at its root:
+
+```json
+{
+  "mcpServers": {
+    "sayrud": {
+      "type": "http",
+      "url": "https://sayrud.example.com/_/mcp",
+      "headers": {
+        "Authorization": "Bearer ${SAYRUD_TOKEN}",
+        "Accept-Language": "en"
+      }
+    }
+  }
+}
+```
+
+`claude mcp list` shows whether it connects.
+
+### Cursor
+
+`.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for all projects:
+
+```json
+{
+  "mcpServers": {
+    "sayrud": {
+      "url": "https://sayrud.example.com/_/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:SAYRUD_TOKEN}",
+        "Accept-Language": "en"
+      }
+    }
+  }
+}
+```
+
+Start Cursor from an environment that has the variable.
+
+### Codex
+
+```sh
+codex mcp add sayrud --url https://sayrud.example.com/_/mcp --bearer-token-env-var SAYRUD_TOKEN
+```
+
+This writes to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.sayrud]
+url = "https://sayrud.example.com/_/mcp"
+bearer_token_env_var = "SAYRUD_TOKEN"
+```
+
+### VS Code
+
+GitHub Copilot in VS Code reads the same `.mcp.json` at the root of the workspace as Claude Code, see above.
+
+### Other clients
+
+Any client that speaks Streamable HTTP and can send a header works. Protocol versions 2024-11-05 to 2026-07-28 are
+supported.
+
+### Check with curl
+
+```sh
+curl https://sayrud.example.com/_/mcp \
+  -H "Authorization: Bearer $SAYRUD_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}'
+```
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `list_projects`, `list_tables`, `list_members` | Find the UIDs of projects and tables, and the IDs of users. |
+| `get_table_schema` | Fields of a table with their types and select options. Record data is keyed by field UID, and select values are option UIDs. |
+| `query_records` | Filter, sort and page through records. `@me` in a filter is the user of the token. |
+| `get_record` | One record with complete values. |
+| `get_record_timeline` | Comments and field changes of a record in one timeline. |
+| `get_timeline_item` | Full text of a comment, or the complete old and new values of a change. |
+| `read_events`, `get_event` | What happened in a project after a cursor. It does not wait for new events; to long-poll, use `GET /_/projects/{projectUID}/events`. |
+| `create_record`, `update_record` | Write records. An update changes only the fields it is given, and `null` clears one. |
+| `add_comment` | Comment on a record or reply. `<@ID>` mentions a member. |
+
+Writes go through the same path as the web app and the REST API: they appear in the history and the event stream under
+the user of the token, reach open browsers at once, and trigger workflows and field shortcuts. The tools do not delete
+anything, change fields or upload files; use the REST API for that.
+
+### Summaries first, details on demand
+
+Lists stay small so that they do not fill the context of the model. In `query_records` and in the results of the write
+tools, a value larger than 1 KiB is replaced by its first 500 characters and its size under `truncated`; `get_record`
+returns it in full. Timeline items and events are shortened in the same way and marked `"truncated": true`, read them
+with `get_timeline_item` and `get_event`. Pass `fields` to get only the fields you need.
+
+### Retrying writes
+
+Every write takes an `idempotencyKey`, a new random value for each write. Repeating a call with the same key and the same
+arguments within 24 hours returns the first result with `"replayed": true` and writes nothing. The same key with other
+arguments is an error. A call that fails frees its key, so it can be corrected and sent again.
+
+A write goes on when the client disconnects or times out. Until it is done, a retry is told that it is still being
+processed; try again a moment later.
+
+Models generate the key themselves, following the description of the tools.
+
+### Rate limit
+
+A user can make 120 tool calls per minute, all of its tokens together. Beyond that the tools answer with an error saying
+how long to wait. Administrators change the limit with `mcp.calls_per_minute` in the configuration file, `0` turns it off.
+
+## Troubleshooting
+
+| Symptom | Cause |
+| --- | --- |
+| HTTP 401 | The token is missing, wrong, expired or revoked, or the bot or its owner is disabled. The response says which. |
+| HTTP 429 | Too many invalid tokens from this address, wait 10 minutes. |
+| A tool is missing | The token lacks its scope. |
+| "The access token cannot access this base" | The token is limited to other bases. |
+| "You do not have access to this base" | The user or the bot is not a collaborator of the base. |
+| HTTP 400 about `Accept` | The client must accept both `application/json` and `text/event-stream`. |
+| HTTP 405 for `GET` | Expected: the server does not push messages. |

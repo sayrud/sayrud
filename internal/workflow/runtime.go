@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/redis/go-redis/v9"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/sirupsen/logrus"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -20,6 +20,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/collab"
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/dbutil"
+	"github.com/wuhan005/sayrud/internal/redis"
 )
 
 const (
@@ -33,7 +34,7 @@ const (
 type Engine struct {
 	db      *gorm.DB
 	hub     *collab.Hub
-	redis   *redis.Client
+	redis   *goredis.Client
 	actions Actions
 
 	specs     sync.Map
@@ -53,7 +54,7 @@ type Engine struct {
 }
 
 // NewEngine returns an engine whose background jobs and schedule triggers run after Start; rate limiting is disabled when redis is nil.
-func NewEngine(gormDB *gorm.DB, hub *collab.Hub, client *redis.Client, workers int) *Engine {
+func NewEngine(gormDB *gorm.DB, hub *collab.Hub, client *goredis.Client, workers int) *Engine {
 	workers = max(workers, 1)
 	return &Engine{
 		db:           gormDB,
@@ -433,20 +434,13 @@ func (e *Engine) AllowRate(ctx context.Context, apiID int64, ip string, rl RateL
 	if e.redis == nil || !rl.Enabled {
 		return true, 0
 	}
-	window := int64(rl.Window)
-	now := time.Now().Unix()
-	key := "api_rate:" + strconv.FormatInt(apiID, 10) + ":" + ip + ":" + strconv.FormatInt(now/window, 10)
-	// INCR and EXPIRE run in one transaction so that a counter never lives without a TTL.
-	var incr *redis.IntCmd
-	if _, err := e.redis.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-		incr = pipe.Incr(ctx, key)
-		pipe.Expire(ctx, key, time.Duration(window)*time.Second)
-		return nil
-	}); err != nil {
+	key := "api_rate:" + strconv.FormatInt(apiID, 10) + ":" + ip
+	count, reset, err := redis.CountInWindow(ctx, e.redis, key, time.Duration(rl.Window)*time.Second)
+	if err != nil {
 		logrus.WithContext(ctx).WithError(err).Warn("Failed to count api rate")
 		return true, 0
 	}
-	return incr.Val() <= int64(rl.Limit), int(window - now%window)
+	return count <= int64(rl.Limit), int(reset / time.Second)
 }
 
 // Serve handles requests to /api/{projectUID}/{path}, i.e. API-triggered workflows.

@@ -362,7 +362,7 @@ func (db *slRecords) getQueryFields(ctx context.Context, slTableID int64, option
 	// UIDs are embedded into the SQL text as literals, restrict the charset to rule out quotes, gorm placeholder `?`, etc.
 	for _, uid := range uids {
 		if !slFieldUIDPattern.MatchString(uid) {
-			return nil, ErrSLFieldNotFound
+			return nil, errors.Wrapf(ErrSLFieldNotFound, "field %q", uid)
 		}
 	}
 
@@ -375,7 +375,7 @@ func (db *slRecords) getQueryFields(ctx context.Context, slTableID int64, option
 	for _, uid := range uids {
 		field, ok := fields[uid]
 		if !ok {
-			return nil, ErrSLFieldNotFound
+			return nil, errors.Wrapf(ErrSLFieldNotFound, "field %q", uid)
 		}
 		// Formula field values are not stored in data, so they cannot be queried directly.
 		if field.Type == FormulaFieldType {

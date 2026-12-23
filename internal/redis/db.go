@@ -43,6 +43,7 @@ func Init() (*redis.Client, error) {
 func SetRedisStore(client *redis.Client) {
 	AuthAttempts = NewAuthAttemptsStore(client)
 	SSOStates = NewSSOStatesStore(client)
+	MCPCalls = NewMCPCallsStore(client)
 }
 
 func Get() *redis.Client {

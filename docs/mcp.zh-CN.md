@@ -1,0 +1,167 @@
+# MCP Server
+
+[English](mcp.md)
+
+Sayrud 内置 [MCP](https://modelcontextprotocol.io) Server。Claude Code、Cursor、Codex 等 Agent 可以直接列出多维表格和数据表、
+查询和更新记录、发表评论、跟进变化，不需要为 REST API 另写适配器。
+
+- 端点：`https://<你的 Sayrud 地址>/_/mcp`，Streamable HTTP。服务端无状态、只返回 JSON，不需要会话保持，反向代理也不用特别配置。
+- 鉴权：以 `Authorization: Bearer sat_…` 发送 Sayrud 访问令牌，不接受网页登录会话，也没有 OAuth。
+
+网页里的“多维表格”在 API 和工具中叫 project。
+
+## 1. 获取令牌
+
+建议使用 Bot，这样 Agent 做的事都会显示在它自己名下。
+
+1. 在网页中打开 **设置 → 我的 Bot**，新建 Bot，选择权限范围，也可以限定能访问的多维表格和过期时间。
+2. 复制令牌，它只显示这一次。
+3. 打开要用的多维表格，点击 **分享**，把 Bot 加为协作者。“可查看”就能读取和评论，写记录需要“可编辑”。
+
+Bot 的权限不会超过它的归属人。如果想让 Agent 以你自己的身份操作，改在 **设置 → 访问令牌** 新建令牌。
+
+权限范围决定 Agent 能看到哪些工具：
+
+| 权限范围 | 工具 |
+| --- | --- |
+| 读取 `read` | `list_projects`、`list_tables`、`list_members`、`get_table_schema`、`query_records`、`get_record`、`get_record_timeline`、`get_timeline_item` |
+| 写入 `write` | `create_record`、`update_record`、`add_comment` |
+| 事件 `events` | `read_events`、`get_event` |
+
+各范围互不包含，多数 Agent 需要 `read` 和 `write`。
+
+## 2. 配置客户端
+
+下面的例子都从环境变量 `SAYRUD_TOKEN` 读取令牌，避免写进共享的文件：
+
+```sh
+export SAYRUD_TOKEN=sat_...
+```
+
+错误信息和摘要的语言由 `Accept-Language` 请求头决定，默认是简体中文。
+
+### Claude Code
+
+只给自己用：
+
+```sh
+claude mcp add --transport http sayrud https://sayrud.example.com/_/mcp --header "Authorization: Bearer $SAYRUD_TOKEN"
+```
+
+给整个仓库的协作者用，写在仓库根目录的 `.mcp.json`：
+
+```json
+{
+  "mcpServers": {
+    "sayrud": {
+      "type": "http",
+      "url": "https://sayrud.example.com/_/mcp",
+      "headers": {
+        "Authorization": "Bearer ${SAYRUD_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+用 `claude mcp list` 查看是否连接成功。
+
+### Cursor
+
+写在项目的 `.cursor/mcp.json`，或对所有项目生效的 `~/.cursor/mcp.json`：
+
+```json
+{
+  "mcpServers": {
+    "sayrud": {
+      "url": "https://sayrud.example.com/_/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:SAYRUD_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+需要从已设置该环境变量的环境中启动 Cursor。
+
+### Codex
+
+```sh
+codex mcp add sayrud --url https://sayrud.example.com/_/mcp --bearer-token-env-var SAYRUD_TOKEN
+```
+
+它会写入 `~/.codex/config.toml`：
+
+```toml
+[mcp_servers.sayrud]
+url = "https://sayrud.example.com/_/mcp"
+bearer_token_env_var = "SAYRUD_TOKEN"
+```
+
+### VS Code
+
+VS Code 中的 GitHub Copilot 读取工作区根目录的 `.mcp.json`，与 Claude Code 用同一个文件，见上文。
+
+### 其他客户端
+
+支持 Streamable HTTP 并能设置请求头的客户端都可以使用，协议版本支持 2024-11-05 到 2026-07-28。
+
+### 用 curl 检查
+
+```sh
+curl https://sayrud.example.com/_/mcp \
+  -H "Authorization: Bearer $SAYRUD_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}'
+```
+
+## 工具
+
+| 工具 | 用途 |
+| --- | --- |
+| `list_projects`、`list_tables`、`list_members` | 查项目和数据表的 UID、用户的 ID。 |
+| `get_table_schema` | 数据表的字段、类型和选项。记录数据按字段 UID 作键，单选和多选的值是选项 UID。 |
+| `query_records` | 筛选、排序、分页查询记录。筛选值 `@me` 表示令牌的用户。 |
+| `get_record` | 单条记录，值完整返回。 |
+| `get_record_timeline` | 一条记录的评论和字段修改，合并在一条时间线里。 |
+| `get_timeline_item` | 一条评论的全文，或一次修改的完整新旧值。 |
+| `read_events`、`get_event` | 项目在某个游标之后发生的事。不会等待新事件，需要长轮询时用 `GET /_/projects/{projectUID}/events`。 |
+| `create_record`、`update_record` | 写记录。更新只改传入的字段，`null` 清空字段。 |
+| `add_comment` | 在记录下评论或回复，`<@ID>` 提及成员。 |
+
+写入与网页和 REST API 走同一条路径：以令牌的用户记入修改历史和事件流，立即推送到打开的网页，并触发工作流和字段捷径。
+工具不提供删除、修改字段和上传文件，需要时用 REST API。
+
+### 先摘要，按需展开
+
+列表保持简短，避免占满模型的上下文。`query_records` 和写工具的返回中，超过 1 KiB 的值换成前 500 个字符和完整大小，放在 `truncated`
+里，用 `get_record` 读取完整内容。时间线项和事件同样会截断并标记 `"truncated": true`，用 `get_timeline_item` 和 `get_event`
+展开。传入 `fields` 可以只取需要的字段。
+
+### 写入重试
+
+每次写入都要带 `idempotencyKey`，每次用新的随机值。24 小时内以相同的键和参数再次调用，会返回第一次的结果并标记
+`"replayed": true`，不会重复写入；相同的键用于不同的参数会报错。调用失败会释放键，改好参数后可以用同一个键再试。
+
+客户端断开或超时后，写入会继续完成。在它完成之前重试，会得到“仍在处理中”的提示，稍后再试即可。
+
+模型会按工具说明自己生成这个键。
+
+### 调用频率
+
+每个用户每分钟最多调用 120 次工具，名下所有令牌合计。超出后工具会返回错误，说明还要等多久。管理员可以在配置文件中用
+`mcp.calls_per_minute` 调整，`0` 表示不限制。
+
+## 排查问题
+
+| 现象 | 原因 |
+| --- | --- |
+| HTTP 401 | 没有令牌，或令牌错误、过期、被吊销，或 Bot、归属人已停用。响应里会说明是哪一种。 |
+| HTTP 429 | 这个地址提交的无效令牌太多，10 分钟后再试。 |
+| 看不到某个工具 | 令牌缺少对应的权限范围。 |
+| “该访问令牌不能访问这个多维表格” | 令牌限定了其他多维表格。 |
+| “你没有该多维表格的访问权限” | 用户或 Bot 不是协作者。 |
+| HTTP 400，提到 `Accept` | 客户端必须同时接受 `application/json` 和 `text/event-stream`。 |
+| `GET` 返回 HTTP 405 | 正常现象，服务端不主动推送消息。 |

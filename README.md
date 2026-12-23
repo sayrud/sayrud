@@ -38,6 +38,8 @@ Sayrud is a self-hosted collaborative spreadsheet database for organizing shared
 - Configurable OAuth2, OIDC, and SAML single sign-on, and LDAP authentication, with provider templates for GitHub,
   Google, Microsoft, Keycloak, and more.
 - REST API with an [OpenAPI specification](docs/swagger.yaml).
+- Built-in [MCP server](docs/mcp.md), so that agents such as Claude Code, Cursor, and Codex read and write your data as bots
+  with their own permissions.
 
 ## 🚀 Deployment
 

@@ -161,8 +161,8 @@ func Contexter(gormDB *gorm.DB) flamego.Handler {
 		c.ResponseWriter().Header().Set("Server", "Sayrud")
 		c.ResponseWriter().Header().Set("Access-Control-Allow-Origin", "*")
 		c.ResponseWriter().Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		// X-API-Key lets browsers call the API-triggered workflows.
-		c.ResponseWriter().Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, Idempotency-Key")
+		// X-API-Key lets browsers call the API-triggered workflows, and the Mcp- headers are sent by the MCP clients.
+		c.ResponseWriter().Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, Idempotency-Key, Mcp-Protocol-Version, Mcp-Session-Id, Mcp-Method, Mcp-Name")
 		c.ResponseWriter().Header().Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After, Idempotent-Replayed")
 
 		if ctx.Request().Method == http.MethodOptions {

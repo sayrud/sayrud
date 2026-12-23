@@ -46,6 +46,7 @@ type Options struct {
 // @Name Authorization
 // @Description A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.
 // @Description Tokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options. The event stream needs `events` only.
+// @Description The MCP server at `/_/mcp` accepts tokens only, and offers the tools of their scopes: `read` and `write` like the REST API, and `events` for the event stream. See docs/mcp.md.
 // @Description Tokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.
 // @Description They can not delete a project or transfer its ownership, create or delete the API keys of a workflow, create, test, update or delete a credential, or manage the webhooks either.
 // @Description The record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.
@@ -256,6 +257,9 @@ func New(opts Options) *flamego.Flame {
 				f.Get("/packages/{kind}/{id}", api.Admin.GetHubPackage)
 			})
 		}, api.Auth.Authenticator, api.Admin.RequireAdmin)
+
+		// The MCP server for the agents, the SDK responds 405 to the other methods than POST.
+		f.Any("/mcp", api.Auth.TokenOnly, api.MCP.Serve)
 
 		f.Group("/projects", func() {
 			f.Combo("").

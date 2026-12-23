@@ -306,6 +306,22 @@ func TestEventLongPoll(t *testing.T) {
 		start = <-done
 	})
 
+	t.Run("scope checked after waiting", func(t *testing.T) {
+		narrowed, secret, err := db.AccessTokens.Create(ctx, db.CreateAccessTokenOptions{UserID: f.bot.ID, Name: "narrowed", Scopes: []db.AccessTokenScope{db.AccessTokenScopeEvents}})
+		require.NoError(t, err)
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			done <- call(t, f.router, secret, http.MethodGet, f.base+"/events?wait=10&after="+url.QueryEscape(start.Data.Next), "")
+		}()
+		time.Sleep(300 * time.Millisecond)
+		require.NoError(t, db.AccessTokens.UpdateAccess(ctx, narrowed.ID, db.AccessTokenAccess{Scopes: []db.AccessTokenScope{db.AccessTokenScopeRead}}))
+		f.createRecord(f.token, "after narrowing")
+		response := <-done
+		assert.Equal(t, http.StatusForbidden, response.Code)
+		assert.JSONEq(t, `{"msg":"The access token lacks the events scope"}`, response.Body.String())
+		_, start = f.events(f.botEvents, "")
+	})
+
 	t.Run("membership checked after waiting", func(t *testing.T) {
 		session, err := db.UserSessions.Create(ctx, db.CreateUserSessionOptions{UserID: f.manager.ID, TTL: time.Hour})
 		require.NoError(t, err)

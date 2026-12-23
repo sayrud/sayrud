@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/spf13/cast"
 	"github.com/spf13/viper"
 )
 
@@ -44,6 +45,11 @@ var Events struct {
 	Retention time.Duration `mapstructure:"retention"`
 	// WebhookWorkers is the number of the webhook deliveries sent concurrently by the server, it defaults to 4.
 	WebhookWorkers int `mapstructure:"webhook_workers"`
+}
+
+var MCP struct {
+	// CallsPerMinute is the most MCP tool calls of a user per minute across the server instances, it defaults to 120 and 0 means no limit.
+	CallsPerMinute int `mapstructure:"calls_per_minute"`
 }
 
 // StorageConfig is the storage of the uploaded files.
@@ -108,6 +114,7 @@ func newViper() *viper.Viper {
 	v.SetDefault("app.shutdown_timeout", "30s")
 	v.SetDefault("events.retention", "720h")
 	v.SetDefault("events.webhook_workers", 4)
+	v.SetDefault("mcp.calls_per_minute", 120)
 	return v
 }
 
@@ -171,6 +178,13 @@ func load(v *viper.Viper) error {
 	if Events.WebhookWorkers <= 0 {
 		Events.WebhookWorkers = 4
 	}
+
+	// GetInt takes a malformed value as 0, which would turn the limit off.
+	callsPerMinute, err := cast.ToIntE(v.Get("mcp.calls_per_minute"))
+	if err != nil || callsPerMinute < 0 {
+		return errors.New("mcp.calls_per_minute must be a number of at least 0")
+	}
+	MCP.CallsPerMinute = callsPerMinute
 
 	if err := v.UnmarshalKey("storage", &Storage); err != nil {
 		return errors.Wrap(err, "parse storage")

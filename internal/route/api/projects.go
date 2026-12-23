@@ -99,6 +99,33 @@ func ownProjectRole(ctx stdcontext.Context, project *db.Project, userID int64) (
 	return role, err
 }
 
+// ownProjectRoles returns the roles of the user on the projects without the admin raise keyed by project ID, the same as projectRole does for one:
+// a bot never exceeds the own role of its owner.
+func ownProjectRoles(ctx stdcontext.Context, projects []*db.Project, user *db.User) (map[int64]db.ProjectRole, error) {
+	projectIDs := lo.Map(projects, func(p *db.Project, _ int) int64 { return p.ID })
+	rolesOf := func(userID int64) (map[int64]db.ProjectRole, error) {
+		roles, err := db.ProjectMembers.RolesByUserID(ctx, userID, projectIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range projects {
+			if p.OwnerUserID == userID {
+				roles[p.ID] = db.ProjectRoleOwner
+			}
+		}
+		return roles, nil
+	}
+	roles, err := rolesOf(user.ID)
+	if err != nil || !user.IsBot() {
+		return roles, err
+	}
+	ownerRoles, err := rolesOf(user.OwnerID)
+	if err != nil {
+		return nil, errors.Wrap(err, "get roles of bot owner")
+	}
+	return lo.MapValues(roles, func(role db.ProjectRole, id int64) db.ProjectRole { return db.LowerRole(role, ownerRoles[id]) }), nil
+}
+
 var roleDeniedKeys = map[db.ProjectRole]string{
 	db.ProjectRoleEditor:  "project::editor_required",
 	db.ProjectRoleManager: "project::manager_required",
@@ -115,6 +142,18 @@ func (projectRoute) RequireRole(min db.ProjectRole) flamego.Handler {
 	}
 }
 
+// projectListOptions restricts a list of projects to the ones the token allows, and for a bot to the ones its owner can access as well.
+func projectListOptions(user *db.User, token *db.AccessToken) db.ListByUserIDOptions {
+	var options db.ListByUserIDOptions
+	if token != nil && len(token.ProjectIDs) > 0 {
+		options.IDs = token.ProjectIDs
+	}
+	if user.IsBot() {
+		options.AlsoAccessibleBy = user.OwnerID
+	}
+	return options
+}
+
 // ListProjects
 // @Summary List projects
 // @Tags Projects
@@ -129,35 +168,23 @@ func (projectRoute) RequireRole(min db.ProjectRole) flamego.Handler {
 // @ID listProjects
 // @Router /projects [get]
 func (projectRoute) ListProjects(ctx context.Context, user *db.User, token *db.AccessToken) error {
-	var restrictTo []int64
-	if token != nil && len(token.ProjectIDs) > 0 {
-		restrictTo = token.ProjectIDs
+	options := projectListOptions(user, token)
+	options.Pagination = dbutil.Pagination{
+		Page:     ctx.QueryInt("page"),
+		PageSize: ctx.QueryInt("pageSize"),
 	}
-	var ownerID int64
-	if user.IsBot() {
-		ownerID = user.OwnerID
-	}
-	projects, total, err := db.Projects.ListByUserID(ctx.Request().Context(), user.ID, db.ListByUserIDOptions{
-		Pagination: dbutil.Pagination{
-			Page:     ctx.QueryInt("page"),
-			PageSize: ctx.QueryInt("pageSize"),
-		},
-		Scope:            db.ProjectScope(ctx.Query("scope")),
-		IDs:              restrictTo,
-		AlsoAccessibleBy: ownerID,
-	})
+	options.Scope = db.ProjectScope(ctx.Query("scope"))
+	projects, total, err := db.Projects.ListByUserID(ctx.Request().Context(), user.ID, options)
 	if err != nil {
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to list projects")
 		return ctx.ApiServerError()
 	}
 
-	projectIDs := make([]int64, 0, len(projects))
 	ownerIDs := make([]int64, 0, len(projects))
 	for _, project := range projects {
-		projectIDs = append(projectIDs, project.ID)
 		ownerIDs = append(ownerIDs, project.OwnerUserID)
 	}
-	roles, err := db.ProjectMembers.RolesByUserID(ctx.Request().Context(), user.ID, projectIDs)
+	roles, err := ownProjectRoles(ctx.Request().Context(), projects, user)
 	if err != nil {
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to get project roles")
 		return ctx.ApiServerError()
@@ -175,12 +202,8 @@ func (projectRoute) ListProjects(ctx context.Context, user *db.User, token *db.A
 			logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to count tables")
 			return ctx.ApiServerError()
 		}
-		role := roles[project.ID]
-		if project.OwnerUserID == user.ID {
-			role = db.ProjectRoleOwner
-		}
 		items = append(items, &dto.ProjectListItem{
-			Project:    *dto.ToProject(project, role, owners[project.OwnerUserID]),
+			Project:    *dto.ToProject(project, roles[project.ID], owners[project.OwnerUserID]),
 			TableCount: tableCount,
 		})
 	}

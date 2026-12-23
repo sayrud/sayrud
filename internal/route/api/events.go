@@ -1,6 +1,7 @@
 package api
 
 import (
+	stdcontext "context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/dbutil"
 	"github.com/wuhan005/sayrud/internal/dto"
 	"github.com/wuhan005/sayrud/internal/eventstream"
+	"github.com/wuhan005/sayrud/internal/i18n"
 )
 
 var Events eventsRoute
@@ -66,6 +68,31 @@ func gormOf(tx dbutil.Transactor) *gorm.DB {
 	return gormDB
 }
 
+// eventTableIDs returns the tables of the UIDs to filter the events by, the deleted ones included and the blank UIDs skipped.
+// It returns *i18n.Error if there are too many or any is not a table of the project.
+func eventTableIDs(ctx stdcontext.Context, project *db.Project, uids []string) ([]int64, error) {
+	uids = lo.Uniq(lo.Compact(lo.Map(uids, func(s string, _ int) string { return strings.TrimSpace(s) })))
+	if len(uids) == 0 {
+		return nil, nil
+	}
+	if len(uids) > eventstream.MaxTables {
+		return nil, i18n.Errorf("events::too_many_tables", eventstream.MaxTables)
+	}
+	ids, err := db.SLTables.ResolveUIDs(ctx, project.ID, uids)
+	if err != nil {
+		return nil, errors.Wrap(err, "resolve tables")
+	}
+	tableIDs := make([]int64, 0, len(uids))
+	for _, uid := range uids {
+		id, ok := ids[uid]
+		if !ok {
+			return nil, i18n.Errorf("events::table_not_found", uid)
+		}
+		tableIDs = append(tableIDs, id)
+	}
+	return tableIDs, nil
+}
+
 // eventsQuery parses the filters of the request, it writes the 400 response and returns false if any is invalid.
 func eventsQuery(ctx context.Context, project *db.Project, user *db.User) (eventstream.Query, int, bool) {
 	q := eventstream.Query{Limit: eventstream.DefaultLimit}
@@ -85,26 +112,9 @@ func eventsQuery(ctx context.Context, project *db.Project, user *db.User) (event
 		return q, 0, false
 	}
 	q.Types = types
-	if raw := ctx.Query("tables"); raw != "" {
-		uids := lo.Uniq(lo.Filter(lo.Map(strings.Split(raw, ","), func(s string, _ int) string { return strings.TrimSpace(s) }), func(s string, _ int) bool { return s != "" }))
-		if len(uids) > eventstream.MaxTables {
-			_ = ctx.ApiError(http.StatusBadRequest, "events::too_many_tables", eventstream.MaxTables)
-			return q, 0, false
-		}
-		ids, err := db.SLTables.ResolveUIDs(ctx.Request().Context(), project.ID, uids)
-		if err != nil {
-			logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to resolve tables")
-			_ = ctx.ApiServerError()
-			return q, 0, false
-		}
-		for _, uid := range uids {
-			id, ok := ids[uid]
-			if !ok {
-				_ = ctx.ApiError(http.StatusBadRequest, "events::table_not_found", uid)
-				return q, 0, false
-			}
-			q.TableIDs = append(q.TableIDs, id)
-		}
+	if q.TableIDs, err = eventTableIDs(ctx.Request().Context(), project, strings.Split(ctx.Query("tables"), ",")); err != nil {
+		_ = ctx.ApiErrorFrom(http.StatusBadRequest, err)
+		return q, 0, false
 	}
 	switch ctx.Query("excludeSelf") {
 	case "", "false":
@@ -134,57 +144,57 @@ func eventsQuery(ctx context.Context, project *db.Project, user *db.User) (event
 }
 
 // stillAllowed checks the user still reads the project after waiting: enabled, with a valid token allowing the project and the events scope, and a member.
-// It returns the status and the message key to respond, 0 if allowed.
-func stillAllowed(ctx context.Context, user *db.User, token *db.AccessToken, project *db.Project) (int, string, error) {
+// It returns the *i18n.Error to respond with its status if not, the status is 0 for the other errors.
+func stillAllowed(ctx context.Context, user *db.User, token *db.AccessToken, project *db.Project) (int, error) {
 	c := ctx.Request().Context()
 	latest, err := db.Users.GetByID(c, user.ID)
 	if err != nil {
 		if errors.Is(err, db.ErrUserNotFound) {
-			return http.StatusUnauthorized, "auth::account_not_found", nil
+			return http.StatusUnauthorized, i18n.Errorf("auth::account_not_found")
 		}
-		return 0, "", errors.Wrap(err, "get user")
+		return 0, errors.Wrap(err, "get user")
 	}
 	if latest.Disabled() {
-		return http.StatusUnauthorized, "auth::account_disabled", nil
+		return http.StatusUnauthorized, i18n.Errorf("auth::account_disabled")
 	}
 	if token != nil {
 		current, err := db.AccessTokens.GetByID(c, token.ID)
 		if err != nil {
 			if errors.Is(err, db.ErrAccessTokenNotFound) {
-				return http.StatusUnauthorized, "auth::token_invalid", nil
+				return http.StatusUnauthorized, i18n.Errorf("auth::token_invalid")
 			}
-			return 0, "", errors.Wrap(err, "get token")
+			return 0, errors.Wrap(err, "get token")
 		}
 		if current.Hash != token.Hash {
-			return http.StatusUnauthorized, "auth::token_invalid", nil
+			return http.StatusUnauthorized, i18n.Errorf("auth::token_invalid")
 		}
 		if current.Expired(dbutil.Now()) {
-			return http.StatusUnauthorized, "auth::token_expired", nil
+			return http.StatusUnauthorized, i18n.Errorf("auth::token_expired")
 		}
 		if !current.HasScope(db.AccessTokenScopeEvents) {
-			return http.StatusForbidden, "auth::token_scope_required", nil
+			return http.StatusForbidden, i18n.Errorf("auth::token_scope_required", string(db.AccessTokenScopeEvents))
 		}
 		if !current.AllowsProject(project.ID) {
-			return http.StatusForbidden, "auth::token_project_denied", nil
+			return http.StatusForbidden, i18n.Errorf("auth::token_project_denied")
 		}
 		if latest.IsBot() {
 			owner, err := db.Users.GetByID(c, latest.OwnerID)
 			if err != nil && !errors.Is(err, db.ErrUserNotFound) {
-				return 0, "", errors.Wrap(err, "get owner of bot")
+				return 0, errors.Wrap(err, "get owner of bot")
 			}
 			if owner == nil || owner.Disabled() {
-				return http.StatusUnauthorized, "auth::bot_owner_disabled", nil
+				return http.StatusUnauthorized, i18n.Errorf("auth::bot_owner_disabled")
 			}
 		}
 	}
 	_, _, key, err := projectRole(c, project, latest, token)
 	if err != nil {
-		return 0, "", err
+		return 0, err
 	}
 	if key != "" {
-		return http.StatusForbidden, key, nil
+		return http.StatusForbidden, i18n.Errorf(key)
 	}
-	return 0, "", nil
+	return 0, nil
 }
 
 // ListEvents
@@ -285,13 +295,13 @@ func (eventsRoute) List(ctx context.Context, hub *collab.Hub, tx dbutil.Transact
 	}
 
 	if waited {
-		status, key, err := stillAllowed(ctx, user, token, project)
+		status, err := stillAllowed(ctx, user, token, project)
+		if status != 0 {
+			return ctx.ApiErrorFrom(status, err)
+		}
 		if err != nil {
 			logrus.WithContext(c).WithError(err).Error("Failed to check access after waiting")
 			return ctx.ApiServerError()
-		}
-		if status != 0 {
-			return ctx.ApiError(status, key)
 		}
 	}
 	renderer := &eventstream.Renderer{DB: gormOf(tx), Project: project, Tr: ctx.Tr}

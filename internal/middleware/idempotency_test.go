@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/flamego/flamego"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,6 +111,10 @@ func newIdempotencyFixture(t *testing.T) *idempotencyFixture {
 		f.executed.Add(1)
 		f.started <- struct{}{}
 		<-f.release
+		// The same as a statement running into a canceled context.
+		if ctx.Request().Context().Err() != nil {
+			return ctx.ApiServerError()
+		}
 		return ctx.ApiSuccess("done")
 	})
 	router.Post("/panic", Idempotency, func() {
@@ -328,6 +333,75 @@ func TestIdempotencyConcurrentRequests(t *testing.T) {
 	counts[<-codes]++
 	assert.Equal(t, map[int]int{http.StatusOK: 1, http.StatusConflict: n - 1}, counts)
 	assert.Equal(t, int32(1), f.executed.Load())
+}
+
+// disconnectedWriter is the response to a client that is gone.
+type disconnectedWriter struct {
+	*httptest.ResponseRecorder
+}
+
+func (disconnectedWriter) Write([]byte) (int, error) {
+	return 0, errors.New("broken pipe")
+}
+
+func TestIdempotencyDisconnect(t *testing.T) {
+	f := newIdempotencyFixture(t)
+	ctx, disconnect := stdcontext.WithCancel(stdcontext.Background())
+	defer disconnect()
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/slow", strings.NewReader("{}"))
+	request.Header.Set("X-Test-User", "1")
+	request.Header.Set(IdempotencyKeyHeader, "lost")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.router.ServeHTTP(disconnectedWriter{httptest.NewRecorder()}, request)
+	}()
+	<-f.started
+	disconnect()
+	close(f.release)
+	<-done
+
+	retried := f.send(1, http.MethodPost, "/slow", "lost", "{}")
+	require.Equal(t, http.StatusOK, retried.Code, retried.Body.String())
+	assert.Equal(t, "true", retried.Header().Get(IdempotentReplayedHeader))
+	assert.JSONEq(t, `{"msg":"success","data":"done"}`, retried.Body.String(), "the saved response is complete although the client got nothing")
+	assert.Equal(t, int32(1), f.executed.Load())
+}
+
+func TestIdempotentWriteContext(t *testing.T) {
+	type key struct{}
+	request, disconnect := stdcontext.WithCancel(stdcontext.WithValue(stdcontext.Background(), key{}, "span"))
+	defer disconnect()
+	const timeout = 100 * time.Millisecond
+	ctx, stop := idempotentWriteContext(request, timeout)
+	defer stop()
+	assert.Equal(t, "span", ctx.Value(key{}))
+	time.Sleep(2 * timeout)
+	assert.NoError(t, ctx.Err(), "a client that waits is not limited")
+	disconnect()
+	ends := func(ctx stdcontext.Context) time.Duration {
+		begin := time.Now()
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+			t.Error("the write goes on without the client after its time is over")
+		}
+		return time.Since(begin)
+	}
+	ends(ctx)
+
+	ctx, stop = idempotentWriteContext(request, timeout)
+	defer stop()
+	assert.Greater(t, ends(ctx), timeout/2, "the write goes on without the client until its time is over")
+
+	ctx, stop = IdempotentWriteContext(request)
+	stop()
+	assert.ErrorIs(t, ctx.Err(), stdcontext.Canceled)
+
+	idempotencyTestDB(t)
+	claim, err := db.IdempotencyKeys.Claim(stdcontext.Background(), 1, "lock", "hash")
+	require.NoError(t, err)
+	assert.Greater(t, time.Until(claim.LockedUntil), idempotentWriteTimeout+5*time.Second, "the write ends before the lock of its key")
 }
 
 func TestIdempotencyRequestValidation(t *testing.T) {

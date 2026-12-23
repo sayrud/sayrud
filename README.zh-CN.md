@@ -36,6 +36,7 @@ Sayrud 是一款可以自己部署的协作式多维表格，用来整理项目�
 - 将 CSV、TSV 和 Excel（`.xlsx`/`.xlsm`）导入到新表或已有表，支持数据预览、字段类型自动识别与字段映射。
 - 可配置 OAuth2、OIDC、SAML 单点登录和 LDAP 身份验证，内置 GitHub、Google、Microsoft、Keycloak 等配置模板。
 - 提供 REST API 和 [OpenAPI 描述文件](docs/swagger.yaml)。
+- 内置 [MCP Server](docs/mcp.zh-CN.md)，Claude Code、Cursor、Codex 等 Agent 可以用 Bot 身份读写数据，权限单独控制。
 
 ## 🚀 部署方式
 

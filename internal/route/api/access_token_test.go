@@ -180,6 +180,7 @@ func TestTokenAuthenticator(t *testing.T) {
 
 	response = request(http.MethodGet, "/_/projects/prj", "Bearer sat_unknown")
 	require.Equal(t, http.StatusUnauthorized, response.Code)
+	assert.Equal(t, `Bearer realm="sayrud"`, response.Header().Get("WWW-Authenticate"))
 	assert.Equal(t, 2, attempts.failures)
 
 	attempts.blocked = true
@@ -366,6 +367,9 @@ func TestRequiredScope(t *testing.T) {
 		{http.MethodPost, "/_/projects/prj/events", db.AccessTokenScopeWrite},
 		{http.MethodGet, "/_/projects/prj/events/evt_prj_1/x", db.AccessTokenScopeRead},
 		{http.MethodGet, "/_/projects/prj/webhooks", db.AccessTokenScopeRead},
+		{http.MethodPost, "/_/mcp", ""},
+		{http.MethodDelete, "/_/mcp", ""},
+		{http.MethodPost, "/_/mcp/x", db.AccessTokenScopeWrite},
 	} {
 		assert.Equal(t, tc.want, requiredScope(httptest.NewRequest(tc.method, tc.path, nil)), tc.method+" "+tc.path)
 	}

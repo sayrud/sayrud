@@ -29,6 +29,9 @@ type authRoute struct{}
 
 const sessionCookieName = "sayrud_session"
 
+// bearerChallenge is the WWW-Authenticate header of the 401 responses about the access tokens.
+const bearerChallenge = `Bearer realm="sayrud"`
+
 // Authenticator maps the user of the session cookie as *db.User, the session as *db.UserSession and a nil *db.AccessToken, and responds 401 if not signed in or the user is disabled. Requests with an access token get 403.
 func (authRoute) Authenticator(ctx context.Context) error {
 	if _, ok := bearerToken(ctx.Request().Request); ok {
@@ -44,6 +47,16 @@ func (authRoute) TokenAuthenticator(ctx context.Context) error {
 		return authenticateToken(ctx, plaintext)
 	}
 	return authenticateSession(ctx)
+}
+
+// TokenOnly maps the user and the token like TokenAuthenticator but never reads the session cookie, for the endpoints called by agents only.
+func (authRoute) TokenOnly(ctx context.Context) error {
+	plaintext, ok := bearerToken(ctx.Request().Request)
+	if !ok {
+		ctx.ResponseWriter().Header().Set("WWW-Authenticate", bearerChallenge)
+		return ctx.ApiError(http.StatusUnauthorized, "auth::token_required")
+	}
+	return authenticateToken(ctx, plaintext)
 }
 
 // SessionOnly responds 403 to the requests with an access token, for the routes only the signed-in browser can use.
@@ -78,7 +91,8 @@ func bearerToken(r *http.Request) (string, bool) {
 	return strings.TrimSpace(credential), true
 }
 
-// scopeRule is the scope an access token needs for the requests of the methods to the paths.
+// scopeRule is the scope an access token needs for the requests of the methods to the paths, all the methods if there are none.
+// An empty scope leaves the check to the route.
 type scopeRule struct {
 	methods []string
 	path    *regexp.Regexp
@@ -99,12 +113,16 @@ var scopeRules = []scopeRule{
 		path:    regexp.MustCompile(`^/_/projects/[^/]+/events(/[^/]+)?$`),
 		scope:   db.AccessTokenScopeEvents,
 	},
+	// Each MCP tool has its own scope.
+	{
+		path: regexp.MustCompile(`^/_/mcp$`),
+	},
 }
 
-// requiredScope returns the scope an access token needs for the request.
+// requiredScope returns the scope an access token needs for the request, empty if the route checks the scopes itself.
 func requiredScope(r *http.Request) db.AccessTokenScope {
 	for _, rule := range scopeRules {
-		if slices.Contains(rule.methods, r.Method) && rule.path.MatchString(r.URL.Path) {
+		if (rule.methods == nil || slices.Contains(rule.methods, r.Method)) && rule.path.MatchString(r.URL.Path) {
 			return rule.scope
 		}
 	}
@@ -136,9 +154,10 @@ func authenticateToken(ctx context.Context, plaintext string) error {
 				logrus.WithContext(c).WithError(err).Warn("Failed to count access token failure")
 			}
 		}
+		ctx.ResponseWriter().Header().Set("WWW-Authenticate", bearerChallenge)
 		return ctx.ApiError(http.StatusUnauthorized, key)
 	}
-	if scope := requiredScope(ctx.Request().Request); !token.HasScope(scope) {
+	if scope := requiredScope(ctx.Request().Request); scope != "" && !token.HasScope(scope) {
 		return ctx.ApiError(http.StatusForbidden, "auth::token_scope_required", string(scope))
 	}
 	if err := db.AccessTokens.Touch(c, token, ip); err != nil {

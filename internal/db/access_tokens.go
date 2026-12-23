@@ -19,11 +19,11 @@ import (
 type AccessTokenScope string
 
 const (
-	// AccessTokenScopeRead allows the GET and HEAD requests, and the POST requests that only read.
+	// AccessTokenScopeRead allows the GET and HEAD requests, the POST requests that only read, and the MCP tools that only read.
 	AccessTokenScopeRead AccessTokenScope = "read"
-	// AccessTokenScopeWrite allows the other requests.
+	// AccessTokenScopeWrite allows the other requests and the MCP tools that write.
 	AccessTokenScopeWrite AccessTokenScope = "write"
-	// AccessTokenScopeEvents is reserved for subscribing to the event stream.
+	// AccessTokenScopeEvents allows reading the event stream, by the API and the MCP tools.
 	AccessTokenScopeEvents AccessTokenScope = "events"
 )
 

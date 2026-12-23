@@ -39,6 +39,8 @@ const (
 	idempotentClaimAttempts = 3
 	// idempotentSaveTimeout bounds saving the response after the client may have gone.
 	idempotentSaveTimeout = 5 * time.Second
+	// idempotentWriteTimeout is how long after claiming its key a write may go on without the client, less than the minute the key is locked.
+	idempotentWriteTimeout = 50 * time.Second
 )
 
 // Idempotency replays the first response to the retries with the same Idempotency-Key header of the user, so they do not write again.
@@ -67,44 +69,33 @@ func Idempotency(ctx context.Context, user *db.User) error {
 	hash := requestHash(r, body)
 
 	c := r.Context()
-	var claim *db.IdempotencyClaim
-	for attempt := 0; attempt < idempotentClaimAttempts && claim == nil; attempt++ {
-		claim, err = db.IdempotencyKeys.Claim(c, user.ID, key, hash)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, db.ErrIdempotencyKeyTaken) {
-			logrus.WithContext(c).WithError(err).Error("Failed to claim idempotency key")
-			return ctx.ApiServerError()
-		}
-		existing, err := db.IdempotencyKeys.Get(c, user.ID, key)
-		if errors.Is(err, db.ErrIdempotencyKeyNotFound) {
-			continue
-		}
-		if err != nil {
-			logrus.WithContext(c).WithError(err).Error("Failed to get idempotency key")
-			return ctx.ApiServerError()
-		}
-		switch {
-		case existing.RequestHash != hash:
-			return ctx.ApiError(http.StatusUnprocessableEntity, "idempotency::key_reused")
-		case existing.Status == db.IdempotencyKeyCompleted:
-			return replay(ctx, existing)
-		}
-		break
-	}
-	if claim == nil {
+	claim, completed, err := ClaimIdempotencyKey(c, user.ID, key, hash)
+	switch {
+	case errors.Is(err, ErrIdempotencyKeyReused):
+		return ctx.ApiError(http.StatusUnprocessableEntity, "idempotency::key_reused")
+	case errors.Is(err, ErrIdempotencyInProgress):
 		ctx.ResponseWriter().Header().Set("Retry-After", "1")
 		return ctx.ApiError(http.StatusConflict, "idempotency::in_progress")
+	case err != nil:
+		logrus.WithContext(c).WithError(err).Error("Failed to claim idempotency key")
+		return ctx.ApiServerError()
+	case completed != nil:
+		return replay(ctx, completed)
 	}
 
 	recorder := &responseRecorder{ResponseWriter: ctx.ResponseWriter()}
 	ctx.UseResponseWriter(recorder)
+	write, cancel := IdempotentWriteContext(c)
+	ctx.Request().Request = r.WithContext(write)
+	defer func() {
+		cancel()
+		ctx.Request().Request = r
+	}()
 	finished := false
 	defer func() {
 		// The handlers panicked, the key is released for the retries.
 		if !finished {
-			settle(c, claim, nil)
+			SettleIdempotencyKey(c, claim, nil)
 		}
 	}()
 	ctx.Next()
@@ -112,16 +103,75 @@ func Idempotency(ctx context.Context, user *db.User) error {
 
 	status := ctx.ResponseWriter().Status()
 	if !cacheable(status) {
-		settle(c, claim, nil)
+		SettleIdempotencyKey(c, claim, nil)
 		return nil
 	}
-	settle(c, claim, &db.IdempotentResponse{
+	SettleIdempotencyKey(c, claim, &db.IdempotentResponse{
 		Status:      status,
 		ContentType: ctx.ResponseWriter().Header().Get("Content-Type"),
 		Body:        recorder.body.Bytes(),
 		Omitted:     recorder.omitted,
 	})
 	return nil
+}
+
+var (
+	// ErrIdempotencyKeyReused means the key has been used for a different request.
+	ErrIdempotencyKeyReused = errors.New("idempotency key has been used for a different request")
+	// ErrIdempotencyInProgress means a request with the same key is still being processed.
+	ErrIdempotencyInProgress = errors.New("request with the same idempotency key is in progress")
+)
+
+// ClaimIdempotencyKey claims the key of the user for the request of the hash, the caller then executes the request and settles the claim.
+// Without a claim it returns the completed request of the key to replay, ErrIdempotencyKeyReused or ErrIdempotencyInProgress.
+func ClaimIdempotencyKey(ctx stdcontext.Context, userID int64, key, hash string) (*db.IdempotencyClaim, *db.IdempotencyKey, error) {
+	for attempt := 0; attempt < idempotentClaimAttempts; attempt++ {
+		claim, err := db.IdempotencyKeys.Claim(ctx, userID, key, hash)
+		if err == nil {
+			return claim, nil, nil
+		}
+		if !errors.Is(err, db.ErrIdempotencyKeyTaken) {
+			return nil, nil, errors.Wrap(err, "claim")
+		}
+		existing, err := db.IdempotencyKeys.Get(ctx, userID, key)
+		if errors.Is(err, db.ErrIdempotencyKeyNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, errors.Wrap(err, "get")
+		}
+		switch {
+		case existing.RequestHash != hash:
+			return nil, nil, ErrIdempotencyKeyReused
+		case existing.Status == db.IdempotencyKeyCompleted:
+			return nil, existing, nil
+		}
+		return nil, nil, ErrIdempotencyInProgress
+	}
+	return nil, nil, ErrIdempotencyInProgress
+}
+
+// IdempotentWriteContext returns the context for a write whose key has just been claimed by the request of the context.
+// It outlives the client: a write canceled while it commits may have taken effect, but its key would be released and a retry would write again.
+// Without the client it still ends before the lock of the key, after which a retry takes the key over and would write at the same time.
+func IdempotentWriteContext(request stdcontext.Context) (stdcontext.Context, stdcontext.CancelFunc) {
+	return idempotentWriteContext(request, idempotentWriteTimeout)
+}
+
+func idempotentWriteContext(request stdcontext.Context, timeout time.Duration) (stdcontext.Context, stdcontext.CancelFunc) {
+	end := time.Now().Add(timeout)
+	ctx, cancel := stdcontext.WithCancel(stdcontext.WithoutCancel(request))
+	stop := stdcontext.AfterFunc(request, func() {
+		select {
+		case <-time.After(time.Until(end)):
+			cancel()
+		case <-ctx.Done():
+		}
+	})
+	return ctx, func() {
+		stop()
+		cancel()
+	}
 }
 
 // validIdempotencyKey reports whether the key is 1–255 visible ASCII characters.
@@ -175,8 +225,8 @@ func replay(ctx context.Context, k *db.IdempotencyKey) error {
 	return nil
 }
 
-// settle saves the response of the claim, or releases the key if resp is nil; it outlives the request since the response may have been sent.
-func settle(c stdcontext.Context, claim *db.IdempotencyClaim, resp *db.IdempotentResponse) {
+// SettleIdempotencyKey saves the response of the claim, or releases the key if resp is nil; it outlives the request since the response may have been sent.
+func SettleIdempotencyKey(c stdcontext.Context, claim *db.IdempotencyClaim, resp *db.IdempotentResponse) {
 	c, cancel := stdcontext.WithTimeout(stdcontext.WithoutCancel(c), idempotentSaveTimeout)
 	defer cancel()
 	if resp == nil {
@@ -185,6 +235,7 @@ func settle(c stdcontext.Context, claim *db.IdempotencyClaim, resp *db.Idempoten
 		}
 		return
 	}
+	resp.Omitted = resp.Omitted || len(resp.Body) > idempotentResponseLimit
 	if err := db.IdempotencyKeys.Complete(c, claim, *resp); err != nil {
 		logrus.WithContext(c).WithError(err).Error("Failed to save idempotent response")
 	}
@@ -197,17 +248,17 @@ type responseRecorder struct {
 	omitted bool
 }
 
+// Write keeps all of b even if the client has gone and takes less, since the retries of the client get the copy.
 func (w *responseRecorder) Write(b []byte) (int, error) {
-	n, err := w.ResponseWriter.Write(b)
 	if !w.omitted {
-		if w.body.Len()+n > idempotentResponseLimit {
+		if w.body.Len()+len(b) > idempotentResponseLimit {
 			w.omitted = true
 			w.body = bytes.Buffer{}
 		} else {
-			w.body.Write(b[:n])
+			w.body.Write(b)
 		}
 	}
-	return n, err
+	return w.ResponseWriter.Write(b)
 }
 
 const (

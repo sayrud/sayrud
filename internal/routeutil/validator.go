@@ -7,7 +7,9 @@ package routeutil
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
+	"reflect"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -58,9 +60,16 @@ func Validate(ctx context.Context, tx *gorm.DB, tableID int64, data map[string]i
 	if _, err := validator.ValidateAttachments(ctx, tx, tableID, result); err != nil {
 		return nil, err
 	}
+	given := maps.Clone(result)
 	if changed, err := validator.NormalizeReferencedOptions(ctx, tx, result); err != nil {
 		return nil, err
 	} else if changed {
+		// The value may be an old one the caller has not touched, so tell which one it is.
+		for _, field := range validator.optionFields {
+			if !reflect.DeepEqual(given[field.UID], result[field.UID]) {
+				return nil, errors.Wrapf(ErrFieldTypeMismatch, "field %q: value out of the options allowed by the other fields", field.Label)
+			}
+		}
 		return nil, ErrFieldTypeMismatch
 	}
 

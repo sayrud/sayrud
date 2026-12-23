@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	stdcontext "context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -278,23 +279,42 @@ func (e timelineEntry) before(o timelineEntry, asc bool) bool {
 // @ID getRecordTimeline
 // @Router /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/timeline [get]
 func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord) error {
-	c := ctx.Request().Context()
 	cursor, err := decodeTimelineCursor(ctx.Query("cursor"))
 	if err != nil {
 		return ctx.ApiError(http.StatusBadRequest, "record::invalid_cursor")
 	}
-	asc := ctx.Query("order") == "asc"
-	limit := pageLimit(ctx)
-
-	comments, err := db.SLRecordComments.ListTimeline(c, record.ID, cursor, asc, limit+1)
+	reader := &timelineReader{
+		Project: project,
+		Table:   table,
+		Record:  record,
+		Tr:      ctx.Tr,
+	}
+	resp, err := reader.Read(ctx.Request().Context(), cursor, ctx.Query("order") == "asc", pageLimit(ctx))
 	if err != nil {
-		logrus.WithContext(c).WithError(err).Error("Failed to list timeline comments")
+		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to read record timeline")
 		return ctx.ApiServerError()
 	}
-	changes, err := db.SLRecordChanges.ListTimeline(c, record.ID, cursor, asc, limit+1)
+	return ctx.ApiSuccess(resp)
+}
+
+// timelineReader reads the timeline of a record for the API and the MCP tools.
+type timelineReader struct {
+	Project *db.Project
+	Table   *db.SLTable
+	Record  *db.SLRecord
+	// Tr translates the summaries.
+	Tr func(key string, args ...interface{}) string
+}
+
+// Read returns at most limit items after the cursor, a nil cursor starts from the newest, or the oldest if asc.
+func (r *timelineReader) Read(ctx stdcontext.Context, cursor *db.TimelineCursor, asc bool, limit int) (*dto.RecordTimelineResp, error) {
+	comments, err := db.SLRecordComments.ListTimeline(ctx, r.Record.ID, cursor, asc, limit+1)
 	if err != nil {
-		logrus.WithContext(c).WithError(err).Error("Failed to list timeline changes")
-		return ctx.ApiServerError()
+		return nil, errors.Wrap(err, "list comments")
+	}
+	changes, err := db.SLRecordChanges.ListTimeline(ctx, r.Record.ID, cursor, asc, limit+1)
+	if err != nil {
+		return nil, errors.Wrap(err, "list changes")
 	}
 	entries := make([]timelineEntry, 0, len(comments)+len(changes))
 	for _, cm := range comments {
@@ -311,16 +331,15 @@ func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table 
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].before(entries[j], asc) })
 
-	resp := dto.RecordTimelineResp{Items: []*dto.TimelineItem{}}
+	resp := &dto.RecordTimelineResp{Items: []*dto.TimelineItem{}}
 	if len(entries) > limit {
 		entries = entries[:limit]
 		resp.NextCursor = encodeTimelineCursor(entries[limit-1].cursor)
 	}
 
-	fields, err := db.SLFields.ListByTableID(c, table.ID)
+	fields, err := db.SLFields.ListByTableID(ctx, r.Table.ID)
 	if err != nil {
-		logrus.WithContext(c).WithError(err).Error("Failed to list fields")
-		return ctx.ApiServerError()
+		return nil, errors.Wrap(err, "list fields")
 	}
 	byUID := lo.KeyBy(fields, func(f *db.SLField) string { return f.UID })
 	var memberIDs []int64
@@ -335,15 +354,14 @@ func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table 
 	}
 	var users []*db.User
 	if memberIDs = lo.Uniq(memberIDs); len(memberIDs) > 0 {
-		if users, err = db.Users.ListByIDs(c, memberIDs); err != nil {
-			logrus.WithContext(c).WithError(err).Error("Failed to list member users")
-			return ctx.ApiServerError()
+		if users, err = db.Users.ListByIDs(ctx, memberIDs); err != nil {
+			return nil, errors.Wrap(err, "list member users")
 		}
 	}
 	directory := routeutil.NewDirectory(users, nil, nil)
-	boolText := func(v bool) string { return ctx.Tr(lo.Ternary(v, "common::yes", "common::no")) }
+	boolText := func(v bool) string { return r.Tr(lo.Ternary(v, "common::yes", "common::no")) }
 
-	base := fmt.Sprintf("/projects/%s/tables/%s/records/%s", project.UID, table.UID, record.UID)
+	base := fmt.Sprintf("/projects/%s/tables/%s/records/%s", r.Project.UID, r.Table.UID, r.Record.UID)
 	for _, e := range entries {
 		if cm := e.comment; cm != nil {
 			summary, truncated := eventstream.TruncateText(cm.Body, eventstream.SummaryLength)
@@ -356,9 +374,9 @@ func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table 
 		withValues := true
 		switch ch.Kind {
 		case db.SLRecordChangeCreated:
-			summary = ctx.Tr("record::timeline_created")
+			summary = r.Tr("record::timeline_created")
 		case db.SLRecordChangeDeleted:
-			summary = ctx.Tr("record::timeline_deleted")
+			summary = r.Tr("record::timeline_deleted")
 		default:
 			field := &db.SLField{
 				UID:   ch.FieldUID,
@@ -375,5 +393,5 @@ func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table 
 		ref := base + "/changes/" + strconv.FormatInt(ch.ID, 10)
 		resp.Items = append(resp.Items, dto.NewChangeTimelineItem(ref, ch, summary, cut || !withValues, withValues))
 	}
-	return ctx.ApiSuccess(resp)
+	return resp, nil
 }

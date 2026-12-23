@@ -47,24 +47,33 @@ func (schemalessRoute) Commenter(ctx context.Context, record *db.SLRecord) error
 	return nil
 }
 
-// commentErrorResponse returns the response of the comment validation errors, ok is false if the error is unexpected.
-func commentErrorResponse(ctx context.Context, err error) (error, bool) {
+// commentErrorKey returns the status and the message of the comment validation errors, ok is false if the error is unexpected.
+func commentErrorKey(err error) (statusCode int, key string, args []interface{}, ok bool) {
 	switch {
 	case errors.Is(err, collab.ErrCommentEmpty):
-		return ctx.ApiError(http.StatusBadRequest, "comment::body_required"), true
+		return http.StatusBadRequest, "comment::body_required", nil, true
 	case errors.Is(err, collab.ErrCommentTooLong):
-		return ctx.ApiError(http.StatusBadRequest, "comment::body_too_long", collab.MaxCommentLength), true
+		return http.StatusBadRequest, "comment::body_too_long", []interface{}{collab.MaxCommentLength}, true
 	case errors.Is(err, collab.ErrInvalidMention):
-		return ctx.ApiError(http.StatusBadRequest, "comment::invalid_mention"), true
+		return http.StatusBadRequest, "comment::invalid_mention", nil, true
 	case errors.Is(err, collab.ErrCommentDeleted):
-		return ctx.ApiError(http.StatusBadRequest, "comment::deleted"), true
+		return http.StatusBadRequest, "comment::deleted", nil, true
 	case errors.Is(err, db.ErrSLRecordCommentNotFound):
-		return ctx.ApiError(http.StatusNotFound, "comment::not_found"), true
+		return http.StatusNotFound, "comment::not_found", nil, true
 	case errors.Is(err, db.ErrSLRecordNotFound):
-		return ctx.ApiError(http.StatusNotFound, "record::not_found"), true
+		return http.StatusNotFound, "record::not_found", nil, true
 	default:
+		return 0, "", nil, false
+	}
+}
+
+// commentErrorResponse returns the response of the comment validation errors, ok is false if the error is unexpected.
+func commentErrorResponse(ctx context.Context, err error) (error, bool) {
+	statusCode, key, args, ok := commentErrorKey(err)
+	if !ok {
 		return nil, false
 	}
+	return ctx.ApiError(statusCode, key, args...), true
 }
 
 // ListComments

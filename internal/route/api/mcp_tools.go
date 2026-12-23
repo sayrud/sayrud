@@ -1,0 +1,622 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"strconv"
+	"strings"
+
+	"github.com/cockroachdb/errors"
+	"github.com/samber/lo"
+
+	"github.com/wuhan005/sayrud/internal/collab"
+	"github.com/wuhan005/sayrud/internal/db"
+	"github.com/wuhan005/sayrud/internal/dbutil"
+	"github.com/wuhan005/sayrud/internal/dto"
+	"github.com/wuhan005/sayrud/internal/eventstream"
+	"github.com/wuhan005/sayrud/internal/i18n"
+)
+
+// mcpTools are all the tools, the token of a request decides which are offered.
+var mcpTools = []mcpTool{
+	newMCPReadTool("list_projects", db.AccessTokenScopeRead,
+		"List the projects you can access with your role in each: a viewer reads and comments, an editor and above also writes records.",
+		(*mcpCaller).listProjects),
+	newMCPReadTool("list_tables", db.AccessTokenScopeRead,
+		"List the tables of a project in sidebar order.",
+		(*mcpCaller).listTables),
+	newMCPReadTool("list_members", db.AccessTokenScopeRead,
+		"List the members of a project, to name the user IDs in records, timelines and events, to fill the member fields, and to mention someone in a comment.",
+		(*mcpCaller).listMembers),
+	newMCPReadTool("get_table_schema", db.AccessTokenScopeRead,
+		"Get the fields of a table: UIDs, types and select options. Call it before reading or writing records.",
+		(*mcpCaller).getTableSchema),
+	newMCPReadTool("query_records", db.AccessTokenScopeRead,
+		"Query the records of a table, the newest first by default. A value over 1 KiB is replaced by a preview under truncated, read it with get_record. The values of formula fields are not returned.",
+		(*mcpCaller).queryRecords),
+	newMCPReadTool("get_record", db.AccessTokenScopeRead,
+		"Get a record with its complete values. Pass fields to read only the ones you need.",
+		(*mcpCaller).getRecord),
+	newMCPReadTool("get_record_timeline", db.AccessTokenScopeRead,
+		"Read the comments and the field changes of a record in one timeline, the newest first by default. Read an item with truncated: true in full with get_timeline_item.",
+		(*mcpCaller).getRecordTimeline),
+	newMCPReadTool("get_timeline_item", db.AccessTokenScopeRead,
+		"Get the full text of a comment, or the complete old and new values of a change, by its ID in the timeline.",
+		(*mcpCaller).getTimelineItem),
+	newMCPReadTool("read_events", db.AccessTokenScopeEvents,
+		"Read what happened in a project after a cursor, in order: records and comments created, updated and deleted, and tables deleted. "+
+			"Without after it returns no events but the current position as next: keep next and pass it as after to get what happened since. "+
+			"addressed lists the bots mentioned or newly assigned. Read an event with truncated: true in full with get_event, and a comment with get_timeline_item.",
+		(*mcpCaller).readEvents),
+	newMCPReadTool("get_event", db.AccessTokenScopeEvents,
+		"Get an event with the complete values of its changed fields.",
+		(*mcpCaller).getEvent),
+	newMCPWriteTool("create_record",
+		"Create a record. The result is a summary like in query_records.", false,
+		(*mcpCaller).createRecord),
+	newMCPWriteTool("update_record",
+		"Change some fields of a record, the fields not in data keep their values. The result is a summary like in query_records.", true,
+		(*mcpCaller).updateRecord),
+	newMCPWriteTool("add_comment",
+		"Comment on a record as yourself, or reply to a comment. The people and the bots you mention are told.", false,
+		(*mcpCaller).addComment),
+}
+
+// mcpPageSize is the number of the projects or the tables of a page.
+const mcpPageSize = 50
+
+type mcpProjectInput struct {
+	ProjectUID string `json:"projectUID" jsonschema:"UID of the project, from list_projects"`
+}
+
+type mcpTableInput struct {
+	mcpProjectInput
+	TableUID string `json:"tableUID" jsonschema:"UID of the table, from list_tables"`
+}
+
+type mcpRecordInput struct {
+	mcpTableInput
+	RecordUID string `json:"recordUID" jsonschema:"UID of the record, from query_records"`
+}
+
+type mcpPageInput struct {
+	Page int `json:"page,omitempty" jsonschema:"Page number from 1, a page has 50 items"`
+}
+
+// mcpProject is a project with the role that takes effect.
+type mcpProject struct {
+	UID        string `json:"uid"`
+	Name       string `json:"name"`
+	Role       string `json:"role"`
+	TableCount int64  `json:"tableCount"`
+}
+
+type mcpProjects struct {
+	Projects []mcpProject `json:"projects"`
+	Total    int64        `json:"total"`
+}
+
+func (c *mcpCaller) listProjects(in mcpPageInput) (interface{}, error) {
+	options := projectListOptions(c.user, c.token)
+	options.Pagination = dbutil.Pagination{Page: in.Page, PageSize: mcpPageSize}
+	projects, total, err := db.Projects.ListByUserID(c.ctx, c.user.ID, options)
+	if err != nil {
+		return nil, errors.Wrap(err, "list projects")
+	}
+	counts, err := db.SLTables.CountByProjectIDs(c.ctx, lo.Map(projects, func(p *db.Project, _ int) int64 { return p.ID }))
+	if err != nil {
+		return nil, errors.Wrap(err, "count tables")
+	}
+	// A token is not raised by the system admin, so the own role is the one that takes effect.
+	roles, err := ownProjectRoles(c.ctx, projects, c.user)
+	if err != nil {
+		return nil, errors.Wrap(err, "get project roles")
+	}
+	return mcpProjects{
+		Projects: lo.Map(projects, func(p *db.Project, _ int) mcpProject {
+			return mcpProject{
+				UID:        p.UID,
+				Name:       p.Name,
+				Role:       string(roles[p.ID]),
+				TableCount: counts[p.ID],
+			}
+		}),
+		Total: total,
+	}, nil
+}
+
+type mcpListTablesInput struct {
+	mcpProjectInput
+	mcpPageInput
+}
+
+type mcpTable struct {
+	UID  string `json:"uid"`
+	Name string `json:"name"`
+}
+
+type mcpTables struct {
+	Tables []mcpTable `json:"tables"`
+	Total  int64      `json:"total"`
+}
+
+func (c *mcpCaller) listTables(in mcpListTablesInput) (interface{}, error) {
+	project, err := c.project(in.ProjectUID, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	tables, total, err := db.SLTables.Query(c.ctx, db.QuerySLTableOptions{
+		ProjectID:  project.ID,
+		Pagination: dbutil.Pagination{Page: in.Page, PageSize: mcpPageSize},
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "list tables")
+	}
+	return mcpTables{
+		Tables: lo.Map(tables, func(t *db.SLTable, _ int) mcpTable { return mcpTable{UID: t.UID, Name: t.Name} }),
+		Total:  total,
+	}, nil
+}
+
+type mcpMember struct {
+	UserID int64  `json:"userId"`
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+	IsBot  bool   `json:"isBot"`
+}
+
+type mcpMembers struct {
+	Members []mcpMember `json:"members"`
+}
+
+func (c *mcpCaller) listMembers(in mcpProjectInput) (interface{}, error) {
+	project, err := c.project(in.ProjectUID, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	members, err := db.ProjectMembers.ListByProjectID(c.ctx, project.ID)
+	if err != nil {
+		return nil, errors.Wrap(err, "list members")
+	}
+	members = append([]*db.ProjectMember{{UserID: project.OwnerUserID, Role: db.ProjectRoleOwner}}, members...)
+	users, err := db.Users.ListByIDs(c.ctx, lo.Map(members, func(m *db.ProjectMember, _ int) int64 { return m.UserID }))
+	if err != nil {
+		return nil, errors.Wrap(err, "list users")
+	}
+	byID := lo.KeyBy(users, func(u *db.User) int64 { return u.ID })
+	resp := mcpMembers{Members: make([]mcpMember, 0, len(members))}
+	for _, m := range members {
+		if user, ok := byID[m.UserID]; ok {
+			resp.Members = append(resp.Members, mcpMember{
+				UserID: user.ID,
+				Name:   user.UserName,
+				Role:   string(m.Role),
+				IsBot:  user.IsBot(),
+			})
+		}
+	}
+	return resp, nil
+}
+
+type mcpOption struct {
+	UID  string `json:"uid"`
+	Name string `json:"name"`
+}
+
+type mcpField struct {
+	UID   string `json:"uid"`
+	Label string `json:"label"`
+	Type  string `json:"type"`
+	// ReadOnly marks the formula and system fields.
+	ReadOnly bool `json:"readOnly,omitempty"`
+	// Generated marks the fields whose values are written by a field shortcut.
+	Generated bool `json:"generated,omitempty"`
+	// Multiple allows more than one user in a member field.
+	Multiple bool `json:"multiple,omitempty"`
+	// Format is how the web app displays the numbers and the dates.
+	Format  string      `json:"format,omitempty"`
+	Options []mcpOption `json:"options,omitempty"`
+}
+
+type mcpTableSchema struct {
+	Table  mcpTable   `json:"table"`
+	Fields []mcpField `json:"fields"`
+}
+
+func (c *mcpCaller) getTableSchema(in mcpTableInput) (interface{}, error) {
+	_, table, err := c.table(in, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := db.SLFields.ListByTableID(c.ctx, table.ID)
+	if err != nil {
+		return nil, errors.Wrap(err, "list fields")
+	}
+	return mcpTableSchema{
+		Table:  mcpTable{UID: table.UID, Name: table.Name},
+		Fields: lo.Map(fields, func(f *db.SLField, _ int) mcpField { return toMCPField(f) }),
+	}, nil
+}
+
+func toMCPField(f *db.SLField) mcpField {
+	field := mcpField{
+		UID:       f.UID,
+		Label:     f.Label,
+		Type:      string(f.Type),
+		ReadOnly:  f.Type.IsSystem() || f.Type == db.FormulaFieldType,
+		Generated: f.Shortcut != nil,
+		Multiple:  f.Type == db.MemberFieldType && db.MemberMultiple(f),
+	}
+	metadata, _ := f.Metadata.Data().(map[string]interface{})
+	field.Format, _ = metadata["format"].(string)
+	options, _ := metadata["options"].([]interface{})
+	for _, raw := range options {
+		option, _ := raw.(map[string]interface{})
+		uid, _ := option["uid"].(string)
+		name, _ := option["name"].(string)
+		field.Options = append(field.Options, mcpOption{UID: uid, Name: name})
+	}
+	return field
+}
+
+// mcpRecord is a record in the format of the REST API, the large values are moved from its data to Truncated.
+type mcpRecord struct {
+	*dto.Record
+	Truncated map[string]mcpTruncated `json:"truncated,omitempty"`
+}
+
+type mcpTruncated struct {
+	// Preview is the beginning of the value as text.
+	Preview string `json:"preview"`
+	// Bytes is the size of the complete value as JSON.
+	Bytes int `json:"bytes"`
+}
+
+// summarizeRecord returns the record with the values of the fields, cut by the same limits as the timeline and the event stream.
+func (c *mcpCaller) summarizeRecord(table *db.SLTable, fields []*db.SLField, record *db.SLRecord) mcpRecord {
+	summary := mcpRecord{Record: dto.ToRecord(table, record)}
+	summary.Data = lo.PickByKeys(summary.Data, lo.Map(fields, func(f *db.SLField, _ int) string { return f.UID }))
+	raw := map[string]json.RawMessage{}
+	_ = json.Unmarshal(record.Data, &raw)
+	boolText := func(v bool) string { return c.tr(lo.Ternary(v, "common::yes", "common::no")) }
+	for _, field := range fields {
+		value := raw[field.UID]
+		if len(value) <= eventstream.ValueLimit {
+			continue
+		}
+		preview, _ := eventstream.TruncateText(eventstream.ValueText(field, value, boolText, nil), eventstream.SummaryLength)
+		if summary.Truncated == nil {
+			summary.Truncated = map[string]mcpTruncated{}
+		}
+		summary.Truncated[field.UID] = mcpTruncated{Preview: preview, Bytes: len(value)}
+		delete(summary.Data, field.UID)
+	}
+	return summary
+}
+
+// fields returns the fields of the UIDs, all the fields of the table if there are none.
+func (c *mcpCaller) fields(table *db.SLTable, uids []string) ([]*db.SLField, error) {
+	fields, err := db.SLFields.ListByTableID(c.ctx, table.ID)
+	if err != nil {
+		return nil, errors.Wrap(err, "list fields")
+	}
+	if len(uids) == 0 {
+		return fields, nil
+	}
+	byUID := lo.KeyBy(fields, func(f *db.SLField) string { return f.UID })
+	selected := make([]*db.SLField, 0, len(uids))
+	for _, uid := range uids {
+		field, ok := byUID[uid]
+		if !ok {
+			return nil, errors.Wrapf(db.ErrSLFieldNotFound, "field %q", uid)
+		}
+		selected = append(selected, field)
+	}
+	return selected, nil
+}
+
+type mcpQueryRecordsInput struct {
+	mcpTableInput
+	Filter []mcpFilter `json:"filter,omitempty" jsonschema:"Conditions a record must all match"`
+	Order  []mcpSort   `json:"order,omitempty" jsonschema:"Sort keys in order"`
+	Fields []string    `json:"fields,omitempty" jsonschema:"UIDs of the fields to return, all if absent"`
+	Limit  mcpLimit    `json:"limit,omitempty" jsonschema:"Number of records, 20 by default"`
+	Offset int         `json:"offset,omitempty" jsonschema:"Number of records to skip, nextOffset of the previous page"`
+}
+
+type mcpFilter struct {
+	FieldUID  string             `json:"fieldUID"`
+	Operation db.FilterOperation `json:"operation" jsonschema:"like finds a part of a text. For multi_select and member fields eq and in mean contains"`
+	Value     string             `json:"value,omitempty" jsonschema:"A single value, or for in and nin a JSON array such as [\"a\",\"b\"]. Dates are RFC 3339, users are IDs or @me for yourself. Leave it out for empty and not_empty"`
+}
+
+type mcpSort struct {
+	FieldUID string   `json:"fieldUID"`
+	Order    mcpOrder `json:"order,omitempty" jsonschema:"asc by default"`
+}
+
+type mcpRecords struct {
+	Records []mcpRecord `json:"records"`
+	Total   int64       `json:"total"`
+	// NextOffset reads the next page, absent on the last one.
+	NextOffset int `json:"nextOffset,omitempty"`
+}
+
+func (c *mcpCaller) queryRecords(in mcpQueryRecordsInput) (interface{}, error) {
+	_, table, err := c.table(in.mcpTableInput, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := c.fields(table, in.Fields)
+	if err != nil {
+		return nil, err
+	}
+	offset := max(in.Offset, 0)
+	records, total, err := db.SLRecords.Query(c.ctx, table.ID, db.QuerySLRecordsOptions{
+		Filter: lo.Map(in.Filter, func(f mcpFilter, _ int) db.QuerySLRecordsFilter {
+			return db.QuerySLRecordsFilter{FieldUID: f.FieldUID, Operation: f.Operation, Value: f.Value}
+		}),
+		Order: lo.Map(in.Order, func(s mcpSort, _ int) db.QuerySLRecordsSort {
+			return db.QuerySLRecordsSort{FieldUID: s.FieldUID, Order: string(s.Order)}
+		}),
+		Limit:         in.Limit.value(),
+		Offset:        offset,
+		CurrentUserID: c.user.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	resp := mcpRecords{
+		Records: lo.Map(records, func(r *db.SLRecord, _ int) mcpRecord { return c.summarizeRecord(table, fields, r) }),
+		Total:   total,
+	}
+	if next := offset + len(records); int64(next) < total {
+		resp.NextOffset = next
+	}
+	return resp, nil
+}
+
+type mcpGetRecordInput struct {
+	mcpRecordInput
+	Fields []string `json:"fields,omitempty" jsonschema:"UIDs of the fields to return, all if absent"`
+}
+
+func (c *mcpCaller) getRecord(in mcpGetRecordInput) (interface{}, error) {
+	_, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	resp := dto.ToRecord(table, record)
+	if len(in.Fields) > 0 {
+		if _, err := c.fields(table, in.Fields); err != nil {
+			return nil, err
+		}
+		resp.Data = lo.PickByKeys(resp.Data, in.Fields)
+	}
+	return resp, nil
+}
+
+type mcpTimelineInput struct {
+	mcpRecordInput
+	Cursor string   `json:"cursor,omitempty" jsonschema:"nextCursor of the previous page"`
+	Order  mcpOrder `json:"order,omitempty" jsonschema:"desc for the newest first, the default, or asc for the oldest first"`
+	Limit  mcpLimit `json:"limit,omitempty" jsonschema:"Number of items, 20 by default"`
+}
+
+func (c *mcpCaller) getRecordTimeline(in mcpTimelineInput) (interface{}, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	cursor, err := decodeTimelineCursor(in.Cursor)
+	if err != nil {
+		return nil, i18n.Errorf("record::invalid_cursor")
+	}
+	reader := &timelineReader{
+		Project: project,
+		Table:   table,
+		Record:  record,
+		Tr:      c.tr,
+	}
+	resp, err := reader.Read(c.ctx, cursor, in.Order == "asc", in.Limit.value())
+	if err != nil {
+		return nil, errors.Wrap(err, "read timeline")
+	}
+	return resp, nil
+}
+
+type mcpTimelineItemInput struct {
+	mcpRecordInput
+	ItemID mcpTimelineItemID `json:"itemId" jsonschema:"ID of the item in the timeline, e.g. comment:12 or change:34. For a comment of an event, comment: and its ID"`
+}
+
+func (c *mcpCaller) getTimelineItem(in mcpTimelineItemInput) (interface{}, error) {
+	_, _, record, err := c.record(in.mcpRecordInput, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	kind, rawID, _ := strings.Cut(string(in.ItemID), ":")
+	id, _ := strconv.ParseInt(rawID, 10, 64)
+	if kind == dto.TimelineChange {
+		change, err := db.SLRecordChanges.GetByID(c.ctx, record.ID, id)
+		if err != nil {
+			return nil, err
+		}
+		return dto.ToRecordChange(change), nil
+	}
+	comment, err := db.SLRecordComments.GetByID(c.ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if comment.SLRecordID != record.ID {
+		return nil, db.ErrSLRecordCommentNotFound
+	}
+	return collab.NewComment(record.UID, comment), nil
+}
+
+type mcpReadEventsInput struct {
+	mcpProjectInput
+	After       string   `json:"after,omitempty" jsonschema:"next of the previous read, or the cursor of an event"`
+	Types       []string `json:"types,omitempty" jsonschema:"Event types such as record.created, or record.* and comment.*, all if absent"`
+	Tables      []string `json:"tables,omitempty" jsonschema:"UIDs of the tables, all if absent"`
+	ExcludeSelf bool     `json:"excludeSelf,omitempty" jsonschema:"Leave out what you did yourself"`
+	Limit       mcpLimit `json:"limit,omitempty" jsonschema:"Number of events, 20 by default"`
+}
+
+func (c *mcpCaller) readEvents(in mcpReadEventsInput) (interface{}, error) {
+	project, err := c.project(in.ProjectUID, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	q := eventstream.Query{FromHead: in.After == "", Limit: in.Limit.value()}
+	if !q.FromHead {
+		if q.After, err = eventstream.DecodeCursor(project.ID, in.After); err != nil {
+			return nil, err
+		}
+	}
+	if q.Types, err = eventstream.ParseTypes(strings.Join(in.Types, ",")); err != nil {
+		return nil, err
+	}
+	if q.TableIDs, err = eventTableIDs(c.ctx, project, in.Tables); err != nil {
+		return nil, err
+	}
+	if in.ExcludeSelf {
+		q.ExcludeUserID = c.user.ID
+	}
+	page, err := eventstream.Read(c.ctx, db.ProjectEvents, project.ID, q)
+	if err != nil {
+		if errors.Is(err, eventstream.ErrCursorExpired) {
+			// The positions to continue from, the REST API responds them as data.
+			return nil, errors.Wrapf(err, "current: %s, earliest: %s",
+				eventstream.EncodeCursor(project.ID, page.Stream.LastSeq), eventstream.EncodeCursor(project.ID, page.Stream.PrunedSeq))
+		}
+		return nil, err
+	}
+	renderer := &eventstream.Renderer{DB: c.db, Project: project, Tr: c.tr}
+	events, err := renderer.Render(c.ctx, page.Events)
+	if err != nil {
+		return nil, errors.Wrap(err, "render events")
+	}
+	return dto.EventsResp{
+		Events:  events,
+		Next:    eventstream.EncodeCursor(project.ID, page.Next),
+		HasMore: page.HasMore,
+	}, nil
+}
+
+type mcpEventInput struct {
+	mcpProjectInput
+	EventID string `json:"eventId" jsonschema:"ID of the event, evt_ and so on"`
+}
+
+func (c *mcpCaller) getEvent(in mcpEventInput) (interface{}, error) {
+	project, err := c.project(in.ProjectUID, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	seq, ok := eventstream.ParseEventID(project.UID, in.EventID)
+	if !ok {
+		return nil, db.ErrProjectEventNotFound
+	}
+	event, err := db.ProjectEvents.Get(c.ctx, project.ID, seq)
+	if err != nil {
+		return nil, err
+	}
+	renderer := &eventstream.Renderer{DB: c.db, Project: project, Tr: c.tr, Full: true}
+	events, err := renderer.Render(c.ctx, []*db.ProjectEvent{event})
+	if err != nil {
+		return nil, errors.Wrap(err, "render event")
+	}
+	return events[0], nil
+}
+
+type mcpCreateRecordInput struct {
+	mcpTableInput
+	Data map[string]interface{} `json:"data" jsonschema:"Values by field UID: text is a string, number a number (0.5 is 50%), checkbox a boolean, datetime an RFC 3339 string, single_select an option UID, multi_select an array of option UIDs, member an array of user IDs, attachment an array of attachments already in the project. The fields left out are empty"`
+	mcpWriteKey
+}
+
+func (c *mcpCaller) createRecord(in mcpCreateRecordInput) (mcpWrite, error) {
+	project, table, err := c.table(in.mcpTableInput, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		return c.writeRecord(ctx, project, table, func(b *collab.Batch) (*db.SLRecord, error) {
+			return b.CreateRecord(table, in.Data)
+		})
+	}, nil
+}
+
+type mcpUpdateRecordInput struct {
+	mcpRecordInput
+	Data map[string]interface{} `json:"data" jsonschema:"The values to change by field UID, in the same format as create_record. null clears a field"`
+	mcpWriteKey
+}
+
+func (c *mcpCaller) updateRecord(in mcpUpdateRecordInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		return c.writeRecord(ctx, project, table, func(b *collab.Batch) (*db.SLRecord, error) {
+			return b.UpdateRecord(table, record.UID, func(current map[string]interface{}) map[string]interface{} {
+				maps.Copy(current, in.Data)
+				return current
+			})
+		})
+	}, nil
+}
+
+// writeRecord writes a record as the user by a batch, the same way as the workflow steps, and returns its summary.
+func (c *mcpCaller) writeRecord(ctx context.Context, project *db.Project, table *db.SLTable, write func(b *collab.Batch) (*db.SLRecord, error)) (interface{}, error) {
+	var summary mcpRecord
+	options := collab.BatchOptions{Origin: collab.Origin{UserID: c.user.ID}}
+	err := c.hub.Batch(ctx, project, []*db.SLTable{table}, options, func(b *collab.Batch) error {
+		record, err := write(b)
+		if err != nil {
+			return err
+		}
+		fields, err := b.Fields(table)
+		if err != nil {
+			return err
+		}
+		summary = c.summarizeRecord(table, fields, record)
+		return nil
+	})
+	return summary, err
+}
+
+type mcpAddCommentInput struct {
+	mcpRecordInput
+	Body      string `json:"body" jsonschema:"Markdown text of at most 10000 characters. Mention a member as <@ID>"`
+	ReplyToID int64  `json:"replyToId,omitempty" jsonschema:"ID of the comment to reply to, the number after comment: in the timeline"`
+	mcpWriteKey
+}
+
+// mcpComment is a comment whose body is cut like the summaries of the timeline.
+type mcpComment struct {
+	*collab.Comment
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+func (c *mcpCaller) addComment(in mcpAddCommentInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		comment, err := c.hub.CreateComment(ctx, project, table, record, collab.Origin{UserID: c.user.ID}, collab.CommentOptions{
+			Body:      in.Body,
+			ReplyToID: in.ReplyToID,
+		})
+		if err != nil {
+			return nil, err
+		}
+		summary := mcpComment{Comment: comment}
+		summary.Body, summary.Truncated = eventstream.TruncateText(comment.Body, eventstream.SummaryLength)
+		return summary, nil
+	}, nil
+}

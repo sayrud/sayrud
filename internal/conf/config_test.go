@@ -309,10 +309,10 @@ func TestInitStorage(t *testing.T) {
 func restoreConfigAfterTest(t *testing.T) {
 	t.Helper()
 	previousApp, previousPostgres, previousRedis, previousObservability := App, Postgres, Redis, Observability
-	previousShortcut, previousStorage, previousAuth, previousEvents := Shortcut, Storage, Auth, Events
+	previousShortcut, previousStorage, previousAuth, previousEvents, previousMCP := Shortcut, Storage, Auth, Events, MCP
 	t.Cleanup(func() {
 		App, Postgres, Redis, Observability = previousApp, previousPostgres, previousRedis, previousObservability
-		Shortcut, Storage, Events = previousShortcut, previousStorage, previousEvents
+		Shortcut, Storage, Events, MCP = previousShortcut, previousStorage, previousEvents, previousMCP
 		Auth = previousAuth
 	})
 }
@@ -380,5 +380,31 @@ func TestEventsConfiguration(t *testing.T) {
 	}
 	if err := Init(writeTestConfig(t, "events:\n  retention: 30m\n")); err == nil {
 		t.Fatal("a retention shorter than an hour is accepted")
+	}
+}
+
+func TestMCPConfiguration(t *testing.T) {
+	restoreConfigAfterTest(t)
+	for _, tc := range []struct {
+		name, config string
+		want         int
+		invalid      bool
+	}{
+		{"default", "app:\n  drain_delay: 5s\n", 120, false},
+		{"configured", "mcp:\n  calls_per_minute: 30\n", 30, false},
+		{"no limit", "mcp:\n  calls_per_minute: 0\n", 0, false},
+		{"section without the limit", "mcp:\n", 120, false},
+		{"negative", "mcp:\n  calls_per_minute: -1\n", 0, true},
+		{"not a number", "mcp:\n  calls_per_minute: 120/min\n", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := Init(writeTestConfig(t, tc.config))
+			if (err != nil) != tc.invalid {
+				t.Fatalf("Init() error = %v, invalid %v", err, tc.invalid)
+			}
+			if err == nil && MCP.CallsPerMinute != tc.want {
+				t.Fatalf("CallsPerMinute = %d, want %d", MCP.CallsPerMinute, tc.want)
+			}
+		})
 	}
 }

@@ -115,27 +115,35 @@ func (schemalessRoute) QueryRecords(ctx context.Context, user *db.User, table *d
 		CurrentUserID: user.ID,
 	})
 	if err != nil {
-		switch {
-		case errors.Is(err, db.ErrSLFieldNotFound):
-			return ctx.ApiError(http.StatusBadRequest, "record::field_not_found")
-		case errors.Is(err, db.ErrSLFieldNotQueryable):
-			return ctx.ApiError(http.StatusBadRequest, "record::formula_not_queryable")
-		case errors.Is(err, db.ErrUnsupportedFilterOperation):
-			return ctx.ApiError(http.StatusBadRequest, "record::unsupported_filter")
-		case errors.Is(err, db.ErrInvalidFilterValue):
-			return ctx.ApiError(http.StatusBadRequest, "record::invalid_filter_value")
-		case errors.Is(err, db.ErrInvalidSortOrder):
-			return ctx.ApiError(http.StatusBadRequest, "record::invalid_order")
-		default:
-			logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to query sl records")
-			return ctx.ApiServerError()
+		if msg, ok := queryErrorResponse(err); ok {
+			return ctx.ApiError(http.StatusBadRequest, msg)
 		}
+		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to query sl records")
+		return ctx.ApiServerError()
 	}
 
 	return ctx.ApiSuccess(dto.ListRecordsResp{
 		Records: dto.ToRecords(table, slRecords),
 		Total:   total,
 	})
+}
+
+// queryErrorResponse returns the message key of the invalid query options, ok is false if the error is unexpected.
+func queryErrorResponse(err error) (msg string, ok bool) {
+	switch {
+	case errors.Is(err, db.ErrSLFieldNotFound):
+		return "record::field_not_found", true
+	case errors.Is(err, db.ErrSLFieldNotQueryable):
+		return "record::formula_not_queryable", true
+	case errors.Is(err, db.ErrUnsupportedFilterOperation):
+		return "record::unsupported_filter", true
+	case errors.Is(err, db.ErrInvalidFilterValue):
+		return "record::invalid_filter_value", true
+	case errors.Is(err, db.ErrInvalidSortOrder):
+		return "record::invalid_order", true
+	default:
+		return "", false
+	}
 }
 
 // GetRecord
