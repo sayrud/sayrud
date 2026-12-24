@@ -19,6 +19,7 @@ export enum DbSLRecordChangeKind {
 export enum WorkflowRunStatus {
   WorkflowRunQueued = "queued",
   WorkflowRunRunning = "running",
+  WorkflowRunWaiting = "waiting",
   WorkflowRunSucceeded = "succeeded",
   WorkflowRunFailed = "failed",
   WorkflowRunRejected = "rejected",
@@ -2596,7 +2597,7 @@ export interface WorkflowFieldDef {
   /** ShowIf is another field of the same config; this field is hidden while that one is empty. */
   showIf?: string;
   suffix?: string;
-  /** Widget is value, number, select, text, email, password, credential, table, filters, sort, fieldMapping, conditions, headers, body, status or branches. */
+  /** Widget is value, number, select, text, email, password, credential, table, bot, filters, sort, fieldMapping, conditions, headers, body, status or branches. */
   widget: string;
 }
 
@@ -2632,7 +2633,7 @@ export interface WorkflowJob {
   finishedAt: string;
   flowID: string;
   id: number;
-  status: "pending" | "running" | "succeeded" | "failed";
+  status: "pending" | "running" | "waiting" | "succeeded" | "failed";
   trace: WorkflowTraceStep[];
   uncertain: boolean;
 }
@@ -2889,7 +2890,13 @@ export interface WorkflowRun {
   /** Request, Event, Response, Trace and Error are only returned in the detail, Event is the trigger data of a background trigger. */
   request?: object;
   response?: object;
-  status: "queued" | "running" | "succeeded" | "failed" | "rejected";
+  status:
+    | "queued"
+    | "running"
+    | "waiting"
+    | "succeeded"
+    | "failed"
+    | "rejected";
   statusCode: number;
   trace?: WorkflowTraceStep[];
   /** Trigger is the source of the run: http, debug, or the trigger type of a background trigger. */
@@ -2948,7 +2955,7 @@ export interface WorkflowStep {
   name?: string;
   /** Then is the branch of a branching module taken when it matches. */
   then?: WorkflowStep[];
-  /** Type is a built-in module (query, create, update, condition, response, email, http, comment) or an installed plugin (plugin:<id>). */
+  /** Type is a built-in module (query, create, update, condition, response, email, http, comment, agent, ask) or an installed plugin (plugin:<id>). */
   type: string;
 }
 
@@ -2974,9 +2981,11 @@ export interface WorkflowTraceStep {
   output?: object;
   /** Reused means an async retry reused the output of the previous successful attempt. */
   reused?: boolean;
-  status: "succeeded" | "failed" | "skipped" | "planned";
+  status: "succeeded" | "failed" | "skipped" | "planned" | "waiting";
   stepID: string;
   type: string;
+  /** WaitUntil is when a waiting step gives up. */
+  waitUntil?: string;
 }
 
 export interface WorkflowTrigger {

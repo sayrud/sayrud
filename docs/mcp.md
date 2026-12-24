@@ -166,6 +166,9 @@ the options are renamed: `optQueued`, `optWorking`, `optAnswer`, `optReview`, `o
 To find its work, an agent queries the tasks whose field with the role `agent` is `@me`, or reads the events with its ID in
 `addressed`. Use the token of a bot with the editor role: a personal token acts as a person, who can not write reports.
 
+Workflows give work to agents as well, on the records of any table: a comment mentions the bot, which gets it like any other
+mention, and the workflow goes on after the first report of `ready`, `failed` or `ended` on that record.
+
 ### Questions
 
 When an agent can not go on without a decision, it asks with `ask_question`: one question, 2 to 5 options, and optionally who

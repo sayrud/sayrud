@@ -362,6 +362,11 @@ type recordingWorkflows struct {
 	changes []string
 	// comments is the number of the comments handed to the workflows.
 	comments int
+	// ended is how the questions, the reports and the records which runs may be waiting for have ended, and err fails the runs to resume.
+	ended []string
+	err   error
+	// queued is how often the workers are woken.
+	queued int
 }
 
 func (w *recordingWorkflows) RecordsChanged(_ context.Context, _ *gorm.DB, _ *db.Project, table *db.SLTable, _ Origin, events []RecordEvent) (int, error) {
@@ -376,7 +381,21 @@ func (w *recordingWorkflows) CommentCreated(context.Context, *gorm.DB, *db.Proje
 	return 0, nil
 }
 
-func (w *recordingWorkflows) RunsQueued() {}
+func (w *recordingWorkflows) Resolved(_ context.Context, _ *gorm.DB, resolutions []Resolution) (int, error) {
+	for _, r := range resolutions {
+		end := "deleted"
+		if r.Comment != nil {
+			content := r.Comment.Content()
+			if end = string(lo.FromPtr(content.Attention).Status); content.Report != nil {
+				end = string(content.Report.Status)
+			}
+		}
+		w.ended = append(w.ended, end)
+	}
+	return len(resolutions), w.err
+}
+
+func (w *recordingWorkflows) RunsQueued() { w.queued++ }
 
 func (w *recordingWorkflows) take() []string {
 	changes := w.changes

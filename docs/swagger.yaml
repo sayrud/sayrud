@@ -5660,8 +5660,8 @@ definitions:
         type: string
       widget:
         description: Widget is value, number, select, text, email, password, credential,
-          table, filters, sort, fieldMapping, conditions, headers, body, status or
-          branches.
+          table, bot, filters, sort, fieldMapping, conditions, headers, body, status
+          or branches.
         type: string
     required:
     - widget
@@ -5726,6 +5726,7 @@ definitions:
         enum:
         - pending
         - running
+        - waiting
         - succeeded
         - failed
         type: string
@@ -6325,6 +6326,7 @@ definitions:
         enum:
         - queued
         - running
+        - waiting
         - succeeded
         - failed
         - rejected
@@ -6358,6 +6360,7 @@ definitions:
     enum:
     - queued
     - running
+    - waiting
     - succeeded
     - failed
     - rejected
@@ -6365,6 +6368,7 @@ definitions:
     x-enum-varnames:
     - WorkflowRunQueued
     - WorkflowRunRunning
+    - WorkflowRunWaiting
     - WorkflowRunSucceeded
     - WorkflowRunFailed
     - WorkflowRunRejected
@@ -6472,7 +6476,7 @@ definitions:
         type: array
       type:
         description: Type is a built-in module (query, create, update, condition,
-          response, email, http, comment) or an installed plugin (plugin:<id>).
+          response, email, http, comment, agent, ask) or an installed plugin (plugin:<id>).
         type: string
     required:
     - config
@@ -6528,10 +6532,14 @@ definitions:
         - failed
         - skipped
         - planned
+        - waiting
         type: string
       stepID:
         type: string
       type:
+        type: string
+      waitUntil:
+        description: WaitUntil is when a waiting step gives up.
         type: string
     required:
     - durationMs

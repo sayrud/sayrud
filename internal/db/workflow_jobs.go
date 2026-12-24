@@ -21,7 +21,7 @@ var WorkflowJobs WorkflowJobsStore
 type WorkflowJobsStore interface {
 	// Create inserts the pending jobs, usually called in the transaction that commits the event.
 	Create(ctx context.Context, jobs []*WorkflowJob) error
-	// Claim claims the next due pending job, it returns nil if there is none.
+	// Claim claims the next due job, either pending or waiting for longer than allowed, it returns nil if there is none.
 	Claim(ctx context.Context) (*WorkflowJob, error)
 	// Renew renews the lease only if the execution still holds the job.
 	Renew(ctx context.Context, job *WorkflowJob) (bool, error)
@@ -35,6 +35,12 @@ type WorkflowJobsStore interface {
 	Fail(ctx context.Context, job *WorkflowJob, message string, uncertain bool, trace []byte) (bool, error)
 	// Succeed marks the job as succeeded.
 	Succeed(ctx context.Context, job *WorkflowJob, trace []byte) (bool, error)
+	// Suspend parks the job until Resume, or until it is claimed again at opts.Until. The attempts start over.
+	Suspend(ctx context.Context, job *WorkflowJob, opts SuspendWorkflowJobOptions) (bool, error)
+	// ListWaiting locks and returns the jobs waiting for something on the records.
+	ListWaiting(ctx context.Context, recordIDs []int64) ([]*WorkflowJob, error)
+	// Resume puts the job back to pending if it still waits, with the outputs of the completed steps including the one it was waiting in.
+	Resume(ctx context.Context, jobID int64, state []byte) error
 	// Requeue reruns a failed job of the workflow with fresh attempts, skipping the completed steps; it returns nil if the job does not exist or has not failed.
 	Requeue(ctx context.Context, workflowID, jobID int64) (*WorkflowJob, error)
 	// ListByRunIDs returns the jobs of the runs in creation order.
@@ -53,8 +59,10 @@ func NewWorkflowJobsStore(db *gorm.DB) WorkflowJobsStore {
 type WorkflowJobStatus string
 
 const (
-	WorkflowJobPending   WorkflowJobStatus = "pending"
-	WorkflowJobRunning   WorkflowJobStatus = "running"
+	WorkflowJobPending WorkflowJobStatus = "pending"
+	WorkflowJobRunning WorkflowJobStatus = "running"
+	// WorkflowJobWaiting is parked until an answer or a report, nothing runs meanwhile.
+	WorkflowJobWaiting   WorkflowJobStatus = "waiting"
 	WorkflowJobSucceeded WorkflowJobStatus = "succeeded"
 	WorkflowJobFailed    WorkflowJobStatus = "failed"
 )
@@ -79,6 +87,11 @@ type WorkflowJob struct {
 	Attempts int       `gorm:"not null;default:0"`
 	RunAfter time.Time `gorm:"not null;index:idx_workflow_jobs_due,priority:2"`
 	LockedAt *time.Time
+
+	// Wait is what a suspended step waits for, NULL if none does. It is kept while the job goes on after waiting too long.
+	Wait datatypes.JSON `gorm:"type:jsonb"`
+	// WaitRecordID is the record of what it waits for, 0 if it does not wait.
+	WaitRecordID int64 `gorm:"not null;default:0;index:idx_workflow_jobs_waiting,where:status = 'waiting'"`
 
 	// Payload is the event snapshot read by the flow, such as the input, the triggering record, the step outputs and the response.
 	Payload datatypes.JSON `gorm:"type:jsonb;not null"`
@@ -123,10 +136,10 @@ func (db *workflowJobs) Claim(ctx context.Context) (*WorkflowJob, error) {
 	if err := db.WithContext(ctx).Raw(`
 UPDATE workflow_jobs SET status = ?, locked_at = CURRENT_TIMESTAMP, token = token + 1, attempts = attempts + 1, updated_at = CURRENT_TIMESTAMP
 WHERE id = (
-	SELECT id FROM workflow_jobs WHERE status = ? AND run_after <= CURRENT_TIMESTAMP
+	SELECT id FROM workflow_jobs WHERE status IN (?, ?) AND run_after <= CURRENT_TIMESTAMP
 	ORDER BY run_after ASC, id ASC LIMIT 1 FOR UPDATE SKIP LOCKED
 )
-RETURNING *`, WorkflowJobRunning, WorkflowJobPending).Scan(&jobs).Error; err != nil {
+RETURNING *`, WorkflowJobRunning, WorkflowJobPending, WorkflowJobWaiting).Scan(&jobs).Error; err != nil {
 		return nil, errors.Wrap(err, "claim")
 	}
 	if len(jobs) == 0 {
@@ -192,6 +205,55 @@ func (db *workflowJobs) Succeed(ctx context.Context, job *WorkflowJob, trace []b
 		"trace":       datatypes.JSON(trace),
 		"finished_at": dbutil.Now(),
 	})
+}
+
+// SuspendWorkflowJobOptions is what a job is suspended for.
+type SuspendWorkflowJobOptions struct {
+	// RecordID and Wait are what the job waits for, on the record.
+	RecordID int64
+	Wait     []byte
+	Until    time.Time
+	// State is the outputs of the completed steps, and Trace the results of the steps so far.
+	State []byte
+	Trace []byte
+}
+
+func (db *workflowJobs) Suspend(ctx context.Context, job *WorkflowJob, opts SuspendWorkflowJobOptions) (bool, error) {
+	return db.updateIfCurrent(ctx, job, map[string]interface{}{
+		"status":         WorkflowJobWaiting,
+		"locked_at":      nil,
+		"attempts":       0,
+		"run_after":      opts.Until,
+		"wait":           datatypes.JSON(opts.Wait),
+		"wait_record_id": opts.RecordID,
+		"error":          "",
+		"state":          datatypes.JSON(opts.State),
+		"trace":          datatypes.JSON(opts.Trace),
+	})
+}
+
+func (db *workflowJobs) ListWaiting(ctx context.Context, recordIDs []int64) ([]*WorkflowJob, error) {
+	var list []*WorkflowJob
+	if len(recordIDs) == 0 {
+		return list, nil
+	}
+	if err := db.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Omit("payload", "trace").
+		Where("status = ? AND wait_record_id IN ?", WorkflowJobWaiting, recordIDs).Order("id ASC").Find(&list).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	return list, nil
+}
+
+func (db *workflowJobs) Resume(ctx context.Context, jobID int64, state []byte) error {
+	return db.WithContext(ctx).Model(&WorkflowJob{}).Where("id = ? AND status = ?", jobID, WorkflowJobWaiting).Updates(map[string]interface{}{
+		"status":         WorkflowJobPending,
+		"token":          gorm.Expr("token + 1"),
+		"run_after":      gorm.Expr("CURRENT_TIMESTAMP"),
+		"wait":           nil,
+		"wait_record_id": 0,
+		"state":          datatypes.JSON(state),
+		"updated_at":     dbutil.Now(),
+	}).Error
 }
 
 func (db *workflowJobs) Requeue(ctx context.Context, workflowID, jobID int64) (*WorkflowJob, error) {

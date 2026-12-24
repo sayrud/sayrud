@@ -17,7 +17,7 @@ var defsFS embed.FS
 type FieldDef struct {
 	// Key is the property name in the config object, empty for display-only widgets such as branches.
 	Key string `json:"key,omitempty"`
-	// Widget is value, number, select, text, email, password, credential, table, filters, sort, fieldMapping, conditions, headers, body, status or branches.
+	// Widget is value, number, select, text, email, password, credential, table, bot, filters, sort, fieldMapping, conditions, headers, body, status or branches.
 	Widget      string `json:"widget"`
 	Label       string `json:"label,omitempty"`
 	Help        string `json:"help,omitempty"`
@@ -308,6 +308,18 @@ var moduleImpls = map[string]moduleImpl{
 		exec:      (*execution).comment,
 		ownTx:     true,
 	},
+	StepAgent: {
+		newConfig: func() interface{} { return &AgentConfig{} },
+		check:     (*checker).checkAgent,
+		exec:      (*execution).agent,
+		preview:   (*execution).previewAgent,
+	},
+	StepAsk: {
+		newConfig: func() interface{} { return &AskConfig{} },
+		check:     (*checker).checkAsk,
+		exec:      (*execution).ask,
+		preview:   (*execution).previewAsk,
+	},
 }
 
 // QueryConfig is the config of a query step.
@@ -417,6 +429,10 @@ func (s *Step) Table() string {
 	case *WriteConfig:
 		return c.TableUID
 	case *CommentConfig:
+		return c.TableUID
+	case *AgentConfig:
+		return c.TableUID
+	case *AskConfig:
 		return c.TableUID
 	}
 	return ""

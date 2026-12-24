@@ -85,7 +85,7 @@ const LITERAL_ALLOWLIST = {
 
 // The DSL of workflow modules and credential types lives in the backend; its text fields hold i18n keys translated at runtime by dslText().
 const DSL_DIR = join(ROOT, 'internal/workflow/defs')
-const DSL_TEXT_PROPERTIES = new Set(['label', 'description', 'help', 'placeholder', 'prefix', 'suffix', 'title', 'template', 'fallback', 'action', 'success'])
+const DSL_TEXT_PROPERTIES = new Set(['label', 'description', 'help', 'placeholder', 'prefix', 'suffix', 'title', 'template', 'fallback', 'action', 'success', 'then', 'else'])
 
 function dslKeys(dir = DSL_DIR) {
   const keys = []

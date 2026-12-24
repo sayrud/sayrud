@@ -148,15 +148,25 @@ func (c *checker) checkCommentTrigger() error {
 		c.add("trigger.invalid_condition", "trigger")
 	}
 	if t.MentionedBotID != 0 {
-		directory, err := routeutil.LoadDirectory(c.ctx, c.db, c.project.ID)
+		ok, err := c.isMemberBot(t.MentionedBotID)
 		if err != nil {
-			return errors.Wrap(err, "load members")
+			return err
 		}
-		if user := directory.User(t.MentionedBotID); user == nil || !user.IsBot() || !directory.IsMember(t.MentionedBotID) {
+		if !ok {
 			c.add("trigger.bot_missing", "trigger")
 		}
 	}
 	return nil
+}
+
+// isMemberBot reports whether the user is a bot in the project.
+func (c *checker) isMemberBot(id int64) (bool, error) {
+	directory, err := routeutil.LoadDirectory(c.ctx, c.db, c.project.ID)
+	if err != nil {
+		return false, errors.Wrap(err, "load members")
+	}
+	user := directory.User(id)
+	return user != nil && user.IsBot() && directory.IsMember(id), nil
 }
 
 // comment writes a comment on the record by the workflow.

@@ -6,6 +6,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -47,7 +48,7 @@ type WorkflowsStore interface {
 	// Publish freezes the spec into a new immutable revision and updates the published pointer in a transaction, it returns ErrWorkflowRouteConflict if a published API in the project already uses the same method and path.
 	// A rollback (RestoredFrom > 0) also overwrites the draft with the spec.
 	Publish(ctx context.Context, workflowID int64, opts PublishWorkflowOptions) (*WorkflowRevision, error)
-	// DeleteByID deletes the workflow, the revisions are kept for the running jobs.
+	// DeleteByID deletes the workflow, the revisions are kept for the running jobs. The runs waiting for an answer or a report fail, as nobody expects them to go on.
 	DeleteByID(ctx context.Context, workflowID int64) error
 	// FindReference returns a workflow of the project whose published spec contains the identifier (e.g. a field or table UID), it returns ErrWorkflowNotFound if there is no reference.
 	FindReference(ctx context.Context, projectID int64, identifier string) (*Workflow, error)
@@ -348,8 +349,27 @@ func (db *workflows) Publish(ctx context.Context, workflowID int64, opts Publish
 	return revision, nil
 }
 
+// WorkflowDeletedMessage is the error message of the runs waiting when their workflow is deleted.
+const WorkflowDeletedMessage = "the workflow has been deleted"
+
 func (db *workflows) DeleteByID(ctx context.Context, workflowID int64) error {
-	return db.WithContext(ctx).Where("id = ?", workflowID).Delete(&Workflow{}).Error
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("id = ?", workflowID).Delete(&Workflow{}).Error; err != nil {
+			return errors.Wrap(err, "delete")
+		}
+		now := dbutil.Now()
+		if err := tx.Model(&WorkflowJob{}).Where("workflow_id = ? AND status = ?", workflowID, WorkflowJobWaiting).Updates(map[string]interface{}{
+			"status": WorkflowJobFailed, "error": WorkflowDeletedMessage, "wait": nil, "wait_record_id": 0, "finished_at": now, "updated_at": now,
+		}).Error; err != nil {
+			return errors.Wrap(err, "fail waiting jobs")
+		}
+		raw, _ := json.Marshal(map[string]string{"message": WorkflowDeletedMessage})
+		if err := tx.Model(&WorkflowRun{}).Where("workflow_id = ? AND status = ?", workflowID, WorkflowRunWaiting).
+			Updates(map[string]interface{}{"status": WorkflowRunFailed, "error": datatypes.JSON(raw), "finished_at": now}).Error; err != nil {
+			return errors.Wrap(err, "fail waiting runs")
+		}
+		return nil
+	})
 }
 
 func (db *workflows) FindReference(ctx context.Context, projectID int64, identifier string) (*Workflow, error) {

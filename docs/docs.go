@@ -19145,7 +19145,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "widget": {
-                    "description": "Widget is value, number, select, text, email, password, credential, table, filters, sort, fieldMapping, conditions, headers, body, status or branches.",
+                    "description": "Widget is value, number, select, text, email, password, credential, table, bot, filters, sort, fieldMapping, conditions, headers, body, status or branches.",
                     "type": "string"
                 }
             }
@@ -19244,6 +19244,7 @@ const docTemplate = `{
                     "enum": [
                         "pending",
                         "running",
+                        "waiting",
                         "succeeded",
                         "failed"
                     ]
@@ -20025,6 +20026,7 @@ const docTemplate = `{
                     "enum": [
                         "queued",
                         "running",
+                        "waiting",
                         "succeeded",
                         "failed",
                         "rejected"
@@ -20056,6 +20058,7 @@ const docTemplate = `{
             "enum": [
                 "queued",
                 "running",
+                "waiting",
                 "succeeded",
                 "failed",
                 "rejected"
@@ -20063,6 +20066,7 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "WorkflowRunQueued",
                 "WorkflowRunRunning",
+                "WorkflowRunWaiting",
                 "WorkflowRunSucceeded",
                 "WorkflowRunFailed",
                 "WorkflowRunRejected"
@@ -20209,7 +20213,7 @@ const docTemplate = `{
                     }
                 },
                 "type": {
-                    "description": "Type is a built-in module (query, create, update, condition, response, email, http, comment) or an installed plugin (plugin:\u003cid\u003e).",
+                    "description": "Type is a built-in module (query, create, update, condition, response, email, http, comment, agent, ask) or an installed plugin (plugin:\u003cid\u003e).",
                     "type": "string"
                 }
             }
@@ -20287,13 +20291,18 @@ const docTemplate = `{
                         "succeeded",
                         "failed",
                         "skipped",
-                        "planned"
+                        "planned",
+                        "waiting"
                     ]
                 },
                 "stepID": {
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                },
+                "waitUntil": {
+                    "description": "WaitUntil is when a waiting step gives up.",
                     "type": "string"
                 }
             }

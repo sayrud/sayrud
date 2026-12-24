@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Message } from '@arco-design/web-vue'
-import { CircleCheck, CircleDashed, CircleX, MousePointerClick, RefreshCw, RotateCcw, TriangleAlert, Workflow, Zap } from '@lucide/vue'
+import { CircleCheck, CircleDashed, CircleX, Hourglass, MousePointerClick, RefreshCw, RotateCcw, TriangleAlert, Workflow, Zap } from '@lucide/vue'
 import dayjs from 'dayjs'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -11,7 +11,7 @@ import StateIllustration from '@/components/common/StateIllustration.vue'
 import { useWorkflowEditorStore } from '@/stores/workflowEditor'
 import type { AsyncEvent, JobStatus, RunStatus, TriggerType, WorkflowJob, WorkflowRun, WorkflowTraceStep } from '@/types/workflow'
 import { branchLabel } from '@/utils/modules'
-import { eventLabel, findStep, stepTitle, TRIGGER_META } from '@/utils/workflow'
+import { eventLabel, findStep, isUnfinished, stepTitle, TRIGGER_META } from '@/utils/workflow'
 
 const visible = defineModel<boolean>('visible', { required: true })
 const { t } = useI18n()
@@ -31,10 +31,11 @@ const RUN_STATUS: Record<RunStatus, { color: string; label: () => string }> = {
   failed: { color: 'red', label: () => t('workflow.runs.failed') },
   rejected: { color: 'orange', label: () => t('workflow.runs.rejected') },
   running: { color: 'arcoblue', label: () => t('workflow.runs.running') },
+  waiting: { color: 'orangered', label: () => t('workflow.runs.waiting') },
   queued: { color: 'gray', label: () => t('workflow.runs.queued') },
 }
 const statusOptions = computed(() =>
-  (['running', 'succeeded', 'failed', 'queued', 'rejected'] as RunStatus[])
+  (['running', 'waiting', 'succeeded', 'failed', 'queued', 'rejected'] as RunStatus[])
     .filter((s) => s !== 'rejected' || store.spec?.trigger.type === 'api')
     .map((s) => ({ value: s, label: RUN_STATUS[s].label() })),
 )
@@ -72,6 +73,7 @@ function query(): RunsQuery {
 const JOB_STATUS: Record<JobStatus, { color: string; label: () => string }> = {
   pending: { color: 'gray', label: () => t('workflow.runs.jobPending') },
   running: { color: 'arcoblue', label: () => t('workflow.runs.running') },
+  waiting: { color: 'orangered', label: () => t('workflow.runs.waiting') },
   succeeded: { color: 'green', label: () => t('workflow.runs.succeeded') },
   failed: { color: 'red', label: () => t('workflow.runs.failed') },
 }
@@ -145,13 +147,15 @@ watch([statuses, duration, dateRange], () => void load())
 
 const pretty = (v: unknown) => JSON.stringify(v ?? null, null, 2)
 const fmt = (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm:ss')
+const took = (run: WorkflowRun) => (isUnfinished(run.status) ? '' : t('workflow.debug.duration', { ms: run.durationMs }))
 const requestBody = computed(() => pretty(detail.value?.request?.body))
 const eventBody = computed(() => pretty(detail.value?.event))
 const responseBody = computed(() => pretty(detail.value?.response?.body))
 
 function traceIcon(s: WorkflowTraceStep) {
-  return s.status === 'failed' ? CircleX : s.status === 'succeeded' ? CircleCheck : CircleDashed
+  return s.status === 'failed' ? CircleX : s.status === 'succeeded' ? CircleCheck : s.status === 'waiting' ? Hourglass : CircleDashed
 }
+const timing = (s: WorkflowTraceStep) => (s.waitUntil ? t('workflow.runs.waitUntil', { time: dayjs(s.waitUntil).format('MM-DD HH:mm') }) : t('workflow.debug.duration', { ms: s.durationMs }))
 function traceTitle(s: WorkflowTraceStep) {
   const step = store.spec ? findStep(store.spec, s.stepID) : null
   return step ? stepTitle(step) : s.name || s.stepID
@@ -228,7 +232,7 @@ function flowName(job: WorkflowJob) {
                 <span class="run-trigger">{{ triggerLabel(run.trigger) }}</span>
                 <span v-if="run.version" class="run-version">{{ t('workflow.editor.version', { version: run.version }) }}</span>
               </div>
-              <div class="run-meta">{{ [fmt(run.createdAt), run.ip, t('workflow.debug.duration', { ms: run.durationMs })].filter(Boolean).join(' · ') }}</div>
+              <div class="run-meta">{{ [fmt(run.createdAt), run.ip, took(run)].filter(Boolean).join(' · ') }}</div>
             </div>
             <div class="run-jobs">
               <a-tooltip v-for="job in asyncJobs(run)" :key="job.id" :content="`${flowName(job)} · ${JOB_STATUS[job.status].label()}`">
@@ -254,9 +258,9 @@ function flowName(job: WorkflowJob) {
             <a-tag v-if="!isBackground(detail)" :color="detail.statusCode >= 500 ? 'red' : detail.statusCode >= 400 ? 'orange' : 'green'" class="code-tag">{{ detail.statusCode }}</a-tag>
             <a-tag :color="RUN_STATUS[detail.status].color">{{ RUN_STATUS[detail.status].label() }}</a-tag>
             <span class="run-trigger">{{ triggerLabel(detail.trigger) }}</span>
-            <span class="run-meta">{{ fmt(detail.createdAt) }} · {{ t('workflow.debug.duration', { ms: detail.durationMs }) }}</span>
+            <span class="run-meta">{{ [fmt(detail.createdAt), took(detail)].filter(Boolean).join(' · ') }}</span>
             <template v-if="isBackground(detail) && mainJob(detail)">
-              <span class="muted">{{ t('workflow.runs.attempts', { n: mainJob(detail)!.attempts }) }}</span>
+              <span v-if="mainJob(detail)!.attempts" class="muted">{{ t('workflow.runs.attempts', { n: mainJob(detail)!.attempts }) }}</span>
               <span class="spacer" />
               <a-button v-if="mainJob(detail)!.status === 'failed' && store.canManage" size="mini" @click="retry(mainJob(detail)!)">
                 <template #icon><RotateCcw :size="12" /></template>
@@ -273,7 +277,7 @@ function flowName(job: WorkflowJob) {
               <component :is="traceIcon(s)" :size="14" class="trace-icon" />
               <span class="ellipsis">{{ traceTitle(s) }}</span>
               <span v-if="s.branch" class="branch">{{ branchLabel(s.type, s.branch) }}</span>
-              <span class="trace-ms">{{ t('workflow.debug.duration', { ms: s.durationMs }) }}</span>
+              <span class="trace-ms">{{ timing(s) }}</span>
               <div v-if="s.error" class="trace-error">{{ s.error }}</div>
             </div>
             <div v-if="!detail.trace?.length" class="muted">{{ t('workflow.debug.noTrace') }}</div>
@@ -287,7 +291,7 @@ function flowName(job: WorkflowJob) {
               <span class="job-name">{{ flowName(job) }}</span>
               <span class="muted">{{ eventLabel(job.event as AsyncEvent) }}</span>
               <a-tag size="small" :color="JOB_STATUS[job.status].color">{{ JOB_STATUS[job.status].label() }}</a-tag>
-              <span class="muted">{{ t('workflow.runs.attempts', { n: job.attempts }) }}</span>
+              <span v-if="job.attempts" class="muted">{{ t('workflow.runs.attempts', { n: job.attempts }) }}</span>
               <span class="spacer" />
               <a-button v-if="job.status === 'failed' && store.canManage" size="mini" @click="retry(job)">
                 <template #icon><RotateCcw :size="12" /></template>
@@ -300,7 +304,7 @@ function flowName(job: WorkflowJob) {
               <component :is="traceIcon(s)" :size="13" class="trace-icon" />
               <span class="ellipsis">{{ traceTitle(s) }}</span>
               <span v-if="s.reused" class="branch">{{ t('workflow.runs.reused') }}</span>
-              <span class="trace-ms">{{ t('workflow.debug.duration', { ms: s.durationMs }) }}</span>
+              <span class="trace-ms">{{ timing(s) }}</span>
             </div>
           </div>
           <div v-if="!asyncJobs(detail).length" class="muted">{{ t('workflow.debug.noJobs') }}</div>
@@ -464,6 +468,7 @@ function flowName(job: WorkflowJob) {
   background: rgba(245, 74, 69, 0.1);
 }
 .run-code.bg.queued,
+.run-code.bg.waiting,
 .run-code.bg.running {
   color: var(--color-primary);
   background: var(--color-primary-light);
@@ -565,6 +570,9 @@ function flowName(job: WorkflowJob) {
 }
 .trace-row.failed .trace-icon {
   color: var(--color-danger);
+}
+.trace-row.waiting .trace-icon {
+  color: rgb(var(--orange-6));
 }
 .trace-row.planned .trace-icon {
   color: var(--text-placeholder);

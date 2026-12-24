@@ -418,7 +418,7 @@ func (h *Hub) Draining() <-chan struct{} {
 const maxTransactionAttempts = 5
 
 // transaction runs fn in a write transaction, checks the writers of the record changes it collects, lets the relations follow them, clears the requests they
-// answer, opens and closes the notifications of the people, and saves the events as the last statement before committing. It is restarted if lockTables, the first statement of fn, finds the relations of the tables changed.
+// answer, resumes the workflow runs waiting for them, opens and closes the notifications of the people, and saves the events as the last statement before committing. It is restarted if lockTables, the first statement of fn, finds the relations of the tables changed.
 func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gorm.DB) error) error {
 	var err error
 	for range maxTransactionAttempts {
@@ -434,6 +434,9 @@ func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gor
 			}
 			if err := h.answerRequests(ctx, tx, events); err != nil {
 				return errors.Wrap(err, "answer requests")
+			}
+			if err := h.resolveRuns(ctx, tx, events); err != nil {
+				return err
 			}
 			if err := h.notify(ctx, tx, events); err != nil {
 				return err

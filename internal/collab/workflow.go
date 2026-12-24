@@ -3,6 +3,7 @@ package collab
 import (
 	"context"
 
+	"github.com/cockroachdb/errors"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
@@ -49,8 +50,39 @@ type WorkflowHooks interface {
 	RecordsChanged(ctx context.Context, tx *gorm.DB, project *db.Project, table *db.SLTable, origin Origin, events []RecordEvent) (int, error)
 	// CommentCreated enqueues runs for the comment in its write transaction and returns the number enqueued; returning an error rolls back the comment.
 	CommentCreated(ctx context.Context, tx *gorm.DB, project *db.Project, table *db.SLTable, origin Origin, event CommentEvent) (int, error)
+	// Resolved resumes the runs waiting for the answers and the reports in their write transaction, and returns the number resumed; returning an error rolls back the write.
+	Resolved(ctx context.Context, tx *gorm.DB, resolutions []Resolution) (int, error)
 	// RunsQueued is called after a transaction that enqueued runs commits.
 	RunsQueued()
+}
+
+// Resolution is what a workflow run may be waiting for: the end of a question, a report of a bot, or the deletion of the record.
+type Resolution struct {
+	SLRecordID int64
+	// Comment is the question with how it ended, or the report; nil if the record is deleted.
+	Comment *db.SLRecordComment
+}
+
+// resolveRuns hands what the runs may be waiting for in the events of the transaction to the workflows.
+func (h *Hub) resolveRuns(ctx context.Context, tx *gorm.DB, e *txEvents) error {
+	if h.workflows == nil || e == nil {
+		return nil
+	}
+	var resolutions []Resolution
+	for _, p := range e.pending {
+		switch {
+		case p.typ == db.EventRecordDeleted:
+			resolutions = append(resolutions, Resolution{SLRecordID: p.record.Record.ID})
+		case p.typ == db.EventAttentionResolved, p.typ == db.EventCommentCreated && p.comment.Kind == db.SLRecordCommentKindReport:
+			resolutions = append(resolutions, Resolution{SLRecordID: p.comment.SLRecordID, Comment: p.comment})
+		}
+	}
+	if len(resolutions) == 0 {
+		return nil
+	}
+	n, err := h.workflows.Resolved(ctx, tx, resolutions)
+	e.queued = e.queued || n > 0
+	return errors.Wrap(err, "resume runs")
 }
 
 // SetWorkflowHooks connects the workflows, it must be called before serving.

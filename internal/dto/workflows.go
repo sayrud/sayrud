@@ -125,7 +125,7 @@ type WorkflowJob struct {
 	FlowID string `json:"flowID"`
 	// Event is the triggering event of the async flow, request_received or succeeded, or the trigger type for the main flow.
 	Event      string               `json:"event"`
-	Status     string               `json:"status" enums:"pending,running,succeeded,failed"`
+	Status     string               `json:"status" enums:"pending,running,waiting,succeeded,failed"`
 	Attempts   int                  `json:"attempts"`
 	Error      string               `json:"error"`
 	Uncertain  bool                 `json:"uncertain"`
@@ -149,7 +149,7 @@ type WorkflowRun struct {
 	Version int    `json:"version"`
 	// Trigger is the source of the run: http, debug, or the trigger type of a background trigger.
 	Trigger    string         `json:"trigger"`
-	Status     string         `json:"status" enums:"queued,running,succeeded,failed,rejected"`
+	Status     string         `json:"status" enums:"queued,running,waiting,succeeded,failed,rejected"`
 	StatusCode int            `json:"statusCode"`
 	DurationMs int64          `json:"durationMs"`
 	IP         string         `json:"ip"`

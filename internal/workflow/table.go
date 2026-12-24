@@ -11,6 +11,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/samber/lo"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
 	"github.com/wuhan005/sayrud/internal/db"
@@ -53,6 +54,11 @@ type FieldValueError struct {
 
 func (e *FieldValueError) Error() string {
 	return fmt.Sprintf("field %q: %s", e.Field, e.Message)
+}
+
+// newMemberField returns a field to convert the members of a variable with, which is not in any table.
+func newMemberField(label string) *db.SLField {
+	return &db.SLField{Label: label, Type: db.MemberFieldType, Metadata: datatypes.NewJSONType[db.SLFieldMetadata](map[string]interface{}{"multiple": true})}
 }
 
 type selectOption struct {

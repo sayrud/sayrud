@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { CircleCheck, CircleDashed, CircleX, GitBranch, ScrollText } from '@lucide/vue'
+import { CircleCheck, CircleDashed, CircleX, GitBranch, Hourglass, ScrollText } from '@lucide/vue'
+import dayjs from 'dayjs'
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -16,6 +17,7 @@ const expanded = ref<string | null>(null)
 function icon(s: WorkflowTraceStep) {
   if (s.status === 'failed') return CircleX
   if (s.status === 'succeeded') return CircleCheck
+  if (s.status === 'waiting') return Hourglass
   return CircleDashed
 }
 function title(s: WorkflowTraceStep) {
@@ -42,7 +44,7 @@ function locate(s: WorkflowTraceStep) {
         <span class="trace-name ellipsis">{{ title(s) }}</span>
         <span v-if="s.status === 'planned'" class="trace-chip">{{ t('workflow.debug.planned') }}</span>
         <span v-if="s.branch" class="trace-chip"><GitBranch :size="11" />{{ branchLabel(s.type, s.branch) }}</span>
-        <span class="trace-ms">{{ t('workflow.debug.duration', { ms: s.durationMs }) }}</span>
+        <span class="trace-ms">{{ s.waitUntil ? t('workflow.runs.waitUntil', { time: dayjs(s.waitUntil).format('MM-DD HH:mm') }) : t('workflow.debug.duration', { ms: s.durationMs }) }}</span>
       </div>
       <div v-if="s.error" class="trace-error">{{ s.error }}</div>
       <pre v-if="expanded === s.stepID && s.output !== undefined" class="trace-output">{{ JSON.stringify(s.output, null, 2) }}</pre>
@@ -77,6 +79,9 @@ function locate(s: WorkflowTraceStep) {
 }
 .trace-step.failed .trace-icon {
   color: var(--color-danger);
+}
+.trace-step.waiting .trace-icon {
+  color: rgb(var(--orange-6));
 }
 .trace-step.planned .trace-icon,
 .trace-step.skipped .trace-icon {

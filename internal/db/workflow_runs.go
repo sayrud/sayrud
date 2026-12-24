@@ -21,9 +21,11 @@ var WorkflowRuns WorkflowRunsStore
 type WorkflowRunsStore interface {
 	// Create inserts the runs.
 	Create(ctx context.Context, runs ...*WorkflowRun) error
-	// Start marks the queued run as running.
+	// Start marks the queued or waiting run as running.
 	Start(ctx context.Context, runID int64) error
-	// Requeue puts a background run being rerun back to queued.
+	// Wait marks the run as waiting for an answer or a report, with the results of its steps so far.
+	Wait(ctx context.Context, runID int64, trace []byte) error
+	// Requeue puts a background run being rerun or resumed back to queued.
 	Requeue(ctx context.Context, runID int64) error
 	// Finish records the result of the run.
 	Finish(ctx context.Context, runID int64, opts FinishWorkflowRunOptions) error
@@ -44,8 +46,10 @@ type WorkflowRunStatus string // @name WorkflowRunStatus
 
 const (
 	// WorkflowRunQueued is a run waiting for background execution.
-	WorkflowRunQueued    WorkflowRunStatus = "queued"
-	WorkflowRunRunning   WorkflowRunStatus = "running"
+	WorkflowRunQueued  WorkflowRunStatus = "queued"
+	WorkflowRunRunning WorkflowRunStatus = "running"
+	// WorkflowRunWaiting is a run whose main flow is suspended until an answer or a report.
+	WorkflowRunWaiting   WorkflowRunStatus = "waiting"
 	WorkflowRunSucceeded WorkflowRunStatus = "succeeded"
 	WorkflowRunFailed    WorkflowRunStatus = "failed"
 	WorkflowRunRejected  WorkflowRunStatus = "rejected"
@@ -106,6 +110,9 @@ func (run *WorkflowRun) BeforeCreate(_ *gorm.DB) error {
 	return nil
 }
 
+// unfinishedRuns are the statuses of the runs still in progress.
+var unfinishedRuns = []WorkflowRunStatus{WorkflowRunQueued, WorkflowRunRunning, WorkflowRunWaiting}
+
 type workflowRuns struct {
 	*gorm.DB
 }
@@ -120,7 +127,12 @@ func (db *workflowRuns) Create(ctx context.Context, runs ...*WorkflowRun) error 
 }
 
 func (db *workflowRuns) Start(ctx context.Context, runID int64) error {
-	return db.WithContext(ctx).Model(&WorkflowRun{}).Where("id = ? AND status = ?", runID, WorkflowRunQueued).Update("status", WorkflowRunRunning).Error
+	return db.WithContext(ctx).Model(&WorkflowRun{}).Where("id = ? AND status IN ?", runID, []WorkflowRunStatus{WorkflowRunQueued, WorkflowRunWaiting}).Update("status", WorkflowRunRunning).Error
+}
+
+func (db *workflowRuns) Wait(ctx context.Context, runID int64, trace []byte) error {
+	return db.WithContext(ctx).Model(&WorkflowRun{}).Where("id = ?", runID).
+		Updates(map[string]interface{}{"status": WorkflowRunWaiting, "trace": datatypes.JSON(trace)}).Error
 }
 
 func (db *workflowRuns) Requeue(ctx context.Context, runID int64) error {
@@ -217,12 +229,12 @@ func (db *workflowRuns) List(ctx context.Context, workflowID int64, opts ListWor
 func (db *workflowRuns) DeleteBefore(ctx context.Context, before time.Time) (int64, error) {
 	var deleted int64
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		stale := tx.Model(&WorkflowRun{}).Select("id").Where("created_at < ? AND status NOT IN ?", before, []WorkflowRunStatus{WorkflowRunQueued, WorkflowRunRunning})
+		stale := tx.Model(&WorkflowRun{}).Select("id").Where("created_at < ? AND status NOT IN ?", before, unfinishedRuns)
 		if err := tx.Where("run_id IN (?) AND status IN ?", stale, []WorkflowJobStatus{WorkflowJobSucceeded, WorkflowJobFailed}).Delete(&WorkflowJob{}).Error; err != nil {
 			return errors.Wrap(err, "delete jobs")
 		}
 		// Runs with unfinished jobs are kept until the jobs finish.
-		result := tx.Where("created_at < ? AND status NOT IN ? AND NOT EXISTS (SELECT 1 FROM workflow_jobs WHERE workflow_jobs.run_id = workflow_runs.id)", before, []WorkflowRunStatus{WorkflowRunQueued, WorkflowRunRunning}).Delete(&WorkflowRun{})
+		result := tx.Where("created_at < ? AND status NOT IN ? AND NOT EXISTS (SELECT 1 FROM workflow_jobs WHERE workflow_jobs.run_id = workflow_runs.id)", before, unfinishedRuns).Delete(&WorkflowRun{})
 		if result.Error != nil {
 			return errors.Wrap(result.Error, "delete runs")
 		}

@@ -1,0 +1,82 @@
+{
+  "type": "ask",
+  "order": 44,
+  "category": "logic",
+  "label": "workflow.step.ask",
+  "description": "workflow.step.askDesc",
+  "icon": "circle-help",
+  "color": "#ff8800",
+  "idBase": "ask",
+  "flows": ["async", "background"],
+  "branches": true,
+  "branchLabels": { "then": "workflow.ask.answered", "else": "workflow.ask.notAnswered" },
+  "tableKey": "tableUID",
+  "defaults": {
+    "recordUID": { "kind": "var", "var": "" },
+    "question": { "kind": "template", "template": "" },
+    "options": { "kind": "template", "template": "" },
+    "multiple": false,
+    "allowText": false,
+    "timeout": 1,
+    "unit": "days"
+  },
+  "outputs": [
+    { "key": "answered", "label": "workflow.vars.answered", "kind": "boolean" },
+    { "key": "option", "label": "workflow.vars.option", "kind": "string" },
+    { "key": "options", "label": "workflow.vars.options", "kind": "array", "items": "string" },
+    { "key": "text", "label": "workflow.vars.answerText", "kind": "string" },
+    { "key": "answer", "label": "workflow.vars.answer", "kind": "string" },
+    { "key": "by", "label": "workflow.vars.answeredBy", "kind": "object" },
+    { "key": "status", "label": "workflow.vars.result", "kind": "string" }
+  ],
+  "summary": { "template": "workflow.node.askSummary", "args": { "table": "table:tableUID" }, "requires": "tableUID", "fallback": "workflow.node.noTable" },
+  "sections": [
+    {
+      "title": "workflow.query.table",
+      "fields": [{ "key": "tableUID", "widget": "table", "required": true, "placeholder": "workflow.query.selectTable" }]
+    },
+    {
+      "title": "workflow.write.recordUID",
+      "description": "workflow.ask.recordHelp",
+      "showIf": "tableUID",
+      "fields": [{ "key": "recordUID", "widget": "value", "required": true }]
+    },
+    {
+      "title": "workflow.ask.question",
+      "showIf": "tableUID",
+      "fields": [
+        { "key": "question", "widget": "value", "label": "workflow.ask.text", "required": true, "multiline": true },
+        { "key": "options", "widget": "value", "label": "workflow.ask.options", "help": "workflow.ask.optionsHelp", "required": true, "multiline": true },
+        { "key": "asked", "widget": "value", "label": "workflow.ask.asked", "help": "workflow.ask.askedHelp" },
+        {
+          "key": "multiple",
+          "widget": "select",
+          "display": "radio",
+          "label": "workflow.ask.multiple",
+          "options": [{ "value": false, "label": "workflow.ask.one" }, { "value": true, "label": "workflow.ask.many" }]
+        },
+        {
+          "key": "allowText",
+          "widget": "select",
+          "display": "radio",
+          "label": "workflow.ask.allowText",
+          "options": [{ "value": false, "label": "common.no" }, { "value": true, "label": "common.yes" }]
+        }
+      ]
+    },
+    {
+      "title": "workflow.wait.timeout",
+      "description": "workflow.ask.timeoutHelp",
+      "extra": {
+        "key": "unit",
+        "widget": "select",
+        "options": [
+          { "value": "minutes", "label": "workflow.wait.minutes" },
+          { "value": "hours", "label": "workflow.wait.hours" },
+          { "value": "days", "label": "workflow.wait.days" }
+        ]
+      },
+      "fields": [{ "key": "timeout", "widget": "number", "min": 1, "max": 43200, "required": true }]
+    }
+  ]
+}

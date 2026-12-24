@@ -586,7 +586,7 @@ func (workflowRoute) ListRuns(ctx context.Context, wf *db.Workflow) error {
 	}
 	for _, s := range strings.Split(ctx.Query("status"), ",") {
 		switch status := db.WorkflowRunStatus(strings.TrimSpace(s)); status {
-		case db.WorkflowRunQueued, db.WorkflowRunRunning, db.WorkflowRunSucceeded, db.WorkflowRunFailed, db.WorkflowRunRejected:
+		case db.WorkflowRunQueued, db.WorkflowRunRunning, db.WorkflowRunWaiting, db.WorkflowRunSucceeded, db.WorkflowRunFailed, db.WorkflowRunRejected:
 			opts.Statuses = append(opts.Statuses, status)
 		}
 	}

@@ -306,3 +306,43 @@ func TestAskRejected(t *testing.T) {
 	_, err = f.answer(f.ann, question, "", "a")
 	assert.ErrorIs(t, err, db.ErrSLRecordCommentNotFound, "the question belongs to another record")
 }
+
+func TestEndsResumeRuns(t *testing.T) {
+	f := newAttentionFixture(t)
+	workflows := &recordingWorkflows{}
+	f.hub.SetWorkflowHooks(workflows)
+	take := func() []string {
+		ended := workflows.ended
+		workflows.ended = nil
+		return ended
+	}
+
+	question := f.ask("Which plan?", planInput())
+	_, err := f.hub.CreateComment(f.ctx, f.project, f.tasks, f.record("t1"), Origin{UserID: f.ann.ID}, CommentOptions{Body: "thinking"})
+	require.NoError(t, err)
+	assert.Empty(t, take(), "neither a question nor a comment ends the waiting")
+	assert.Zero(t, workflows.queued)
+
+	workflows.err = errors.New("out of order")
+	_, err = f.answer(f.ann, question, "", "a")
+	assert.ErrorIs(t, err, workflows.err)
+	assert.Equal(t, db.AttentionPending, f.state(question).Status, "the answer and the runs waiting for it stand or fall together")
+	workflows.err = nil
+	take()
+
+	_, err = f.answer(f.ann, question, "", "a")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"answered"}, take())
+	assert.Equal(t, 1, workflows.queued, "the workers are woken after committing")
+
+	f.ask("Now?", planInput())
+	question = f.ask("And now?", planInput())
+	assert.Equal(t, []string{"replaced"}, take())
+	require.NoError(t, f.hub.DeleteComment(f.ctx, f.project, f.tasks, f.record("t1"), Origin{UserID: f.bot.ID}, question.ID))
+	assert.Equal(t, []string{"withdrawn"}, take())
+	_, err = f.report(db.ReportReady, "done")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"ready"}, take())
+	f.commit(f.tasks, Action{Action: ActionDeleteRecords, RecordUIDs: []string{recordUID("t1"), recordUID("t2")}})
+	assert.Equal(t, []string{"deleted", "deleted"}, take())
+}

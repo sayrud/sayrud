@@ -17,6 +17,7 @@ import type {
   AsyncEvent,
   HttpMethod,
   ParamType,
+  RunStatus,
   ScheduleTrigger,
   StepConfig,
   StepType,
@@ -241,6 +242,11 @@ export function triggerSummary(spec: WorkflowSpec, tables: Map<string, TableMeta
   }
   if (tr.record?.filters?.length) parts.push(t('workflow.node.conditionSummary', { n: tr.record.filters.length }))
   return parts.join(' · ')
+}
+
+/** A run that is not over has no duration yet. */
+export function isUnfinished(status: RunStatus | null) {
+  return status === 'queued' || status === 'running' || status === 'waiting'
 }
 
 export function eventLabel(event: AsyncEvent) {
@@ -530,16 +536,18 @@ const COMMENT_VARS: Record<string, () => string> = {
   createdAt: () => t('workflow.vars.createdAt'),
 }
 
+/** Properties of a user variable, matching the backend writerOutput. */
+const USER_VARS: Record<string, () => string> = {
+  name: () => t('workflow.vars.name'),
+  email: () => t('workflow.vars.email'),
+  isBot: () => t('workflow.vars.isBot'),
+}
+const userNodes = (prefix: string) => Object.entries(USER_VARS).map(([key, label]): VarNode => ({ path: `${prefix}.${key}`, label: label(), kind: key === 'isBot' ? 'boolean' : 'string' }))
+
 function commentNodes(prefix: string): VarNode[] {
   return [
     { path: `${prefix}.body`, label: COMMENT_VARS.body!(), kind: 'string' },
-    {
-      path: `${prefix}.author`, label: COMMENT_VARS.author!(), kind: 'object', children: [
-        { path: `${prefix}.author.name`, label: t('workflow.vars.name'), kind: 'string' },
-        { path: `${prefix}.author.email`, label: t('workflow.vars.email'), kind: 'string' },
-        { path: `${prefix}.author.isBot`, label: t('workflow.vars.isBot'), kind: 'boolean' },
-      ],
-    },
+    { path: `${prefix}.author`, label: COMMENT_VARS.author!(), kind: 'object', children: userNodes(`${prefix}.author`) },
     { path: `${prefix}.mentions`, label: COMMENT_VARS.mentions!(), kind: 'array' },
     { path: `${prefix}.id`, label: COMMENT_VARS.id!(), kind: 'number' },
     { path: `${prefix}.replyToId`, label: COMMENT_VARS.replyToId!(), kind: 'number' },
@@ -559,7 +567,8 @@ function stepNodes(step: WorkflowStep, tables: Map<string, TableMeta>): VarNode[
   const table = tableUID ? tables.get(tableUID) : undefined
   return (moduleDef(step.type)?.outputs ?? []).map((o): VarNode => {
     const path = `${p}.${o.key}`
-    return o.kind === 'record' ? { path, label: dslText(o.label), kind: 'record', children: recordNodes(path, table) } : { path, label: dslText(o.label), kind: o.kind }
+    const children = o.kind === 'record' ? recordNodes(path, table) : step.type === 'ask' && o.key === 'by' ? userNodes(path) : undefined
+    return { path, label: dslText(o.label), kind: o.kind, ...(children && { children }) }
   })
 }
 
@@ -714,7 +723,7 @@ export function describeVar(spec: WorkflowSpec, path: string, tables: Map<string
       const key = parts[1] ?? ''
       const out = [t('workflow.vars.trigger'), names[key] ?? key]
       if (key === 'record' || key === 'previous') out.push(...recordPart(parts.slice(2), spec.trigger.record?.tableUID))
-      else if (key === 'comment') out.push(...parts.slice(2).map((p) => COMMENT_VARS[p]?.() ?? (p === 'name' ? t('workflow.vars.name') : p)))
+      else if (key === 'comment') out.push(...parts.slice(2).map((p) => COMMENT_VARS[p]?.() ?? USER_VARS[p]?.() ?? p))
       else out.push(...parts.slice(2).map((p) => (p === 'name' ? t('workflow.vars.name') : p)))
       return out.join(' › ')
     }
@@ -730,7 +739,7 @@ export function describeVar(spec: WorkflowSpec, path: string, tables: Map<string
       const output = moduleDef(step.type)?.outputs.find((o) => o.key === key)
       if (key) out.push(output ? dslText(output.label) : key)
       if (output?.kind === 'record') out.push(...recordPart(parts.slice(3), stepTable(step)))
-      else out.push(...parts.slice(3))
+      else out.push(...parts.slice(3).map((p) => (step.type === 'ask' ? USER_VARS[p]?.() : undefined) ?? p))
       return out.join(' › ')
     }
     case 'item':
@@ -916,6 +925,9 @@ const ISSUE_MESSAGES: Record<string, (args: Record<string, string>) => string> =
   'step.invalid_body_key': () => t('workflow.issue.invalidBodyKey'),
   'step.invalid_body': () => t('workflow.issue.invalidBodyKey'),
   'step.async_only': () => t('workflow.issue.asyncOnly'),
+  'step.invalid_wait': () => t('workflow.issue.invalidWait'),
+  'step.invalid_choices': () => t('workflow.issue.invalidChoices'),
+  'step.no_agent': () => t('workflow.issue.noAgent'),
   'value.invalid_const': () => t('workflow.issue.invalidConst'),
   'value.invalid_kind': () => t('workflow.issue.invalidConst'),
   'value.unknown_var': (a) => t('workflow.issue.unknownVar', a),
