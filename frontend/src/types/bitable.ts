@@ -93,6 +93,20 @@ export interface SingleSelectMetadata {
   optionsReference?: OptionReference
   /** UID of the default option, empty means no default value. */
   default: string
+  /** Buttons of the records by which the people ask the writer of the field for something. */
+  actions?: FieldAction[]
+}
+
+/** A button asking the writer of a field for something, e.g. to stop a task, the same as db.FieldAction of the backend. */
+export interface FieldAction {
+  uid: string
+  name: string
+  /** A key of ACTION_ICONS. */
+  icon?: string
+  /** The question asked before. */
+  confirm?: string
+  /** UIDs of the options with which a record offers the action, empty for all of them. */
+  options?: string[]
 }
 
 export interface MultiSelectMetadata {
@@ -164,6 +178,9 @@ export type RecordWriter = import('@/api/api').RecordWriter
 
 /** The pending question of a record, asked in the comment to some members or anyone. */
 export type RecordAttention = import('@/api/api').RecordAttention
+
+/** What has been asked of the writer of a field for a record: an action, or another value. */
+export type RecordRequest = import('@/api/api').RecordRequest
 
 export interface FieldMetadataMap {
   text: TextMetadata
@@ -246,6 +263,8 @@ export interface SLRecord {
   commentCount?: number
   /** The pending question of a bot on the record, absent if none and in the public shares. */
   attention?: RecordAttention
+  /** What has been asked for and not been answered yet, absent if none and in the public shares. */
+  request?: RecordRequest
 }
 
 // ---- Query ----

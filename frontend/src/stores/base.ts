@@ -2,7 +2,8 @@ import { Message, Modal } from '@arco-design/web-vue'
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 
-import { createSyncApi, importsApi, membersApi, projectsApi, syncApi, tablesApi, type ImportState } from '@/api/bitable'
+import type { RequestRecord } from '@/api/api'
+import { createSyncApi, importsApi, membersApi, projectsApi, recordsApi, syncApi, tablesApi, type ImportState } from '@/api/bitable'
 import { ApiError } from '@/api/client'
 import { commentsApi } from '@/api/comments'
 import { sharesApi } from '@/api/share'
@@ -29,6 +30,7 @@ import type {
   Project,
   ProjectRole,
   RecordData,
+  RecordRequest,
   SelectOption,
   SLField,
   SLRecord,
@@ -43,7 +45,7 @@ import { addResolved, directory, resetDirectory, setMembers, unresolvedIds } fro
 import { filterConditions, joinConditions, TableContext } from '@/utils/engine'
 import { defaultMetadata, isKanbanGroupField, isReadOnlyField } from '@/utils/fieldTypes'
 import { defaultValueOf, isEmptyValue } from '@/utils/format'
-import { newFieldUID, newOptionUID, newRecordUID, newViewUID } from '@/utils/id'
+import { newFieldUID, newOptionUID, newRecordUID, newViewUID, uuid } from '@/utils/id'
 import { linkedTables, newLinkedTable, recordUIDs, relationOf } from '@/utils/linkedTables'
 import { recordTitle } from '@/utils/recordTitle'
 import { blankTable, type TableContent } from '@/utils/tableTemplates'
@@ -408,15 +410,24 @@ export const useBaseStore = defineStore('base', () => {
     for (const listener of commentListeners) listener(change)
   }
 
-  /** Reads again the comment counts and the pending questions of the table after resubscribing, as the changes missed while offline are not replayed. */
-  async function reloadComments(tableUID: string) {
+  /** Reads again the comment counts, the pending questions and the requests of the table after resubscribing, as the changes missed while offline are not replayed. */
+  async function reloadMarks(tableUID: string) {
     const sync = syncs.get(tableUID)
     if (!sync || !project.value) return
     const projectUID = pid()
     try {
-      await sync.reloadComments(() => commentsApi.counts(projectUID, tableUID))
+      await sync.reloadMarks(() => commentsApi.counts(projectUID, tableUID))
     } catch {
       // They are read again after the next reconnection.
+    }
+  }
+
+  /** Asks the writer of the field for an action, or for another value. The record itself is not changed, it shows the request once the server announces it. */
+  async function requestRecord(recordUID: string, request: RequestRecord) {
+    try {
+      await recordsApi.request(pid(), activeTableUID.value, recordUID, request, uuid())
+    } catch (e) {
+      toastError(e)
     }
   }
 
@@ -536,6 +547,7 @@ export const useBaseStore = defineStore('base', () => {
       s.on('PONG', () => void loadShortcutJobs()),
       s.on<ShortcutJobsMessage>('SHORTCUT_JOBS', onShortcutJobs),
       s.on<CommentChange>('COMMENT_CHANGED', onCommentChanged),
+      s.on<{ tableUID: string; recordUID: string; request?: RecordRequest }>('REQUEST_CHANGED', (data) => syncs.get(data.tableUID)?.setRequest(data.recordUID, data.request)),
       s.on('open', () => commentsVersion.value++),
       s.on('TABLES_CHANGED', () => void refreshTables()),
       s.on('NAVIGATION_CHANGED', () => void refreshNavigation()),
@@ -643,7 +655,7 @@ export const useBaseStore = defineStore('base', () => {
           onReadError: onSharedReadError,
         } : {
           // The public shares never show comments.
-          onResubscribed: () => void reloadComments(tableUID),
+          onResubscribed: () => void reloadMarks(tableUID),
         }),
       }, token ? createSyncApi(token) : undefined)
       syncs.set(tableUID, sync)
@@ -1300,6 +1312,7 @@ export const useBaseStore = defineStore('base', () => {
     expandedRecord,
     recordRequest,
     openRecord,
+    requestRecord,
     onCommentChange,
     commentsVersion,
     resolveWriters,

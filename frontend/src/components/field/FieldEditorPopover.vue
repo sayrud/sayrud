@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n'
 import type { FieldShortcutManifest } from '@/api/shortcut'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { useBaseStore } from '@/stores/base'
-import type { FieldMetadata, FieldShortcut, FieldType, MemberMetadata, OptionReference, RelationMetadata, SelectOption, WriterKind } from '@/types/bitable'
+import type { FieldAction, FieldMetadata, FieldShortcut, FieldType, MemberMetadata, OptionReference, RelationMetadata, SelectOption, WriterKind } from '@/types/bitable'
 import { ME_FILTER_VALUE, memberChoices } from '@/utils/directory'
 import { DATE_FORMATS, defaultMetadata, FIELD_TYPES, fieldTypeInfo, isReadOnlyField, isSystemField, NUMBER_FORMATS, type FieldTypeInfo } from '@/utils/fieldTypes'
 import { formatNumber } from '@/utils/format'
@@ -19,6 +19,7 @@ import { legacyOptionNames, missingInput, newShortcut, shortcutFields } from '@/
 import { localText, type LocalText } from '@/utils/localText'
 import { referenceComplete } from '@/utils/optionReference'
 import { isRestricted, WRITER_KINDS, writerKindName } from '@/utils/writers'
+import FieldActionsModal from './FieldActionsModal.vue'
 import FieldTypeIcon from './FieldTypeIcon.vue'
 import FormulaModal from './FormulaModal.vue'
 import SelectOptionsEditor from './SelectOptionsEditor.vue'
@@ -42,6 +43,7 @@ type MemberDefault = NonNullable<MemberMetadata['default']>
 
 const saving = ref(false)
 const formulaVisible = ref(false)
+const actionsVisible = ref(false)
 const labelInput = ref<{ focus: () => void }>()
 
 /** Kinds of the writers who can change the values. */
@@ -195,6 +197,15 @@ const options = computed<SelectOption[]>({
 
 const namedOptions = computed(() => options.value.filter((o) => o.name.trim()))
 
+/** The buttons of the records, by which the people ask for what they can not write. */
+const actions = computed<FieldAction[]>({
+  get: () => (md.value.actions as FieldAction[] | undefined) ?? [],
+  set: (v) => {
+    if (v.length) md.value.actions = v
+    else delete md.value.actions
+  },
+})
+
 const optionsReference = computed<OptionReference | undefined>({
   get: () => md.value.optionsReference,
   set: (v) => {
@@ -321,7 +332,7 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
 </script>
 
 <template>
-  <FloatingPanel :anchor="state.anchor" :width="optionsReference ? 560 : 340" :close-on-outside="!formulaVisible" :hidden="formulaVisible" @close="close">
+  <FloatingPanel :anchor="state.anchor" :width="optionsReference ? 560 : 340" :close-on-outside="!formulaVisible && !actionsVisible" :hidden="formulaVisible || actionsVisible" @close="close">
     <div class="field-editor" @keydown.enter.ctrl="save" @mousedown="onEditorMouseDown">
       <div class="row">
         <div class="row-label">{{ t('fieldEditor.title') }}</div>
@@ -510,6 +521,15 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
         <div v-else-if="!writers.includes('human')" class="hint">{{ t('writers.lockHint') }}</div>
       </div>
 
+      <div v-if="type === 'single_select' && (actions.length || !writers.includes('human'))" class="row">
+        <div class="row-label">{{ t('recordAction.title') }}</div>
+        <div class="formula-box" role="button" tabindex="0" @click="actionsVisible = true" @keydown.enter.stop="actionsVisible = true">
+          <span v-if="actions.length" class="formula-text">{{ actions.map((a) => a.name).join(t('writers.separator')) }}</span>
+          <span v-else class="placeholder">{{ t('recordAction.add') }}</span>
+          <Pencil :size="14" class="formula-edit" />
+        </div>
+      </div>
+
       <div v-if="isPrimary" class="hint primary-hint">{{ t('fieldEditor.primaryHint') }}</div>
 
       <div class="footer">
@@ -565,7 +585,8 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
       </div>
     </FloatingPanel>
 
-    <FormulaModal
+    <FieldActionsModal v-model:visible="actionsVisible" v-model:actions="actions" :options="namedOptions" />
+  <FormulaModal
       v-model:visible="formulaVisible"
       :exp="String(md.exp ?? '')"
       :field-u-i-d="editing?.uid"

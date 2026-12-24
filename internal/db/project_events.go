@@ -27,18 +27,11 @@ const (
 	EventRecordAction      = "record.action"
 )
 
-// ProjectEventTypes are all the defined event types, record.action (W11) is reserved and never produced yet.
+// ProjectEventTypes are all the event types.
 var ProjectEventTypes = []string{
 	EventRecordCreated, EventRecordUpdated, EventRecordDeleted,
 	EventCommentCreated, EventCommentUpdated, EventCommentDeleted,
 	EventTableDeleted, EventAttentionResolved, EventRecordAction,
-}
-
-// ProducedProjectEventTypes are the event types produced by the writes.
-var ProducedProjectEventTypes = []string{
-	EventRecordCreated, EventRecordUpdated, EventRecordDeleted,
-	EventCommentCreated, EventCommentUpdated, EventCommentDeleted,
-	EventTableDeleted,
 }
 
 // EventActorKind is the kind of the writer of an event.
@@ -126,6 +119,17 @@ type ProjectEventData struct {
 	TableName string                `json:"tableName,omitempty"`
 	// Attention is the end of the question in attention.resolved.
 	Attention *ProjectEventAttention `json:"attention,omitempty"`
+	// Action is what is asked for in record.action.
+	Action *ProjectEventAction `json:"action,omitempty"`
+}
+
+// ProjectEventAction is the action or the value of a field asked for, with the names when asked.
+type ProjectEventAction struct {
+	FieldUID   string      `json:"fieldUID"`
+	FieldLabel string      `json:"fieldLabel"`
+	ActionUID  string      `json:"actionUID,omitempty"`
+	Name       string      `json:"name"`
+	Value      interface{} `json:"value,omitempty"`
 }
 
 // ProjectEventAttention is how a question ended, with the reply answering it.

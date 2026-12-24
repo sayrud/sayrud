@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n'
 
 import CellDisplay from '@/components/cell/CellDisplay.vue'
 import AttentionMark from '@/components/record/AttentionMark.vue'
+import RecordActions from '@/components/record/RecordActions.vue'
+import RequestMark from '@/components/record/RequestMark.vue'
 import { useBaseStore } from '@/stores/base'
 import type { SLField, SLRecord } from '@/types/bitable'
 import { cellValue, isEmptyValue } from '@/utils/format'
@@ -45,15 +47,20 @@ const bodyFields = computed(() =>
         />
       </div>
     </div>
-    <div v-if="record.commentCount" class="card-footer">
-      <AttentionMark v-if="record.attention" :attention="record.attention" class="mark" @click.stop="$emit('open', true)" />
-      <span class="comment-count" :title="t('comments.count', { n: record.commentCount })"><MessageSquare :size="12" />{{ record.commentCount }}</span>
+    <div v-if="record.commentCount || record.request" class="card-footer">
+      <div class="marks">
+        <AttentionMark v-if="record.attention" :attention="record.attention" @click.stop="$emit('open', true)" />
+        <RequestMark v-if="record.request" :request="record.request" />
+      </div>
+      <span v-if="record.commentCount" class="comment-count" :title="t('comments.count', { n: record.commentCount })"><MessageSquare :size="12" />{{ record.commentCount }}</span>
     </div>
+    <RecordActions :record="record" compact class="card-actions" />
   </div>
 </template>
 
 <style scoped>
 .record-card {
+  position: relative;
   padding: 12px;
   border-radius: 8px;
   background: var(--bg-body);
@@ -95,11 +102,32 @@ const bodyFields = computed(() =>
 .card-footer {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: 8px;
 }
-.mark {
-  margin-right: auto;
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+/* The actions show up over the corner of the card when it is pointed at or focused. */
+.card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg-body);
+  box-shadow: var(--shadow-card);
+  opacity: 0;
+  pointer-events: none;
+}
+.record-card:hover .card-actions,
+.card-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
 }
 .comment-count {
   display: inline-flex;

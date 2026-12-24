@@ -48,7 +48,9 @@ var mcpTools = []mcpTool{
 	newMCPReadTool("read_events", db.AccessTokenScopeEvents,
 		"Read what happened in a project after a cursor, in order: records and comments created, updated and deleted, and tables deleted. "+
 			"Without after it returns no events but the current position as next: keep next and pass it as after to get what happened since. "+
-			"addressed lists the bots mentioned or newly assigned. Read an event with truncated: true in full with get_event, and a comment with get_timeline_item.",
+			"addressed lists the bots mentioned, newly assigned or asked for something. record.action is someone asking for something about a task, e.g. to stop or to retry it: "+
+			"nothing has changed yet, so do it and report, or comment why not. "+
+			"Read an event with truncated: true in full with get_event, and a comment with get_timeline_item.",
 		(*mcpCaller).readEvents),
 	newMCPReadTool("get_event", db.AccessTokenScopeEvents,
 		"Get an event with the complete values of its changed fields.",

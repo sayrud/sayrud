@@ -147,7 +147,7 @@ func (schemalessRoute) ListComments(ctx context.Context, record *db.SLRecord) er
 // ListCommentCounts
 // @Summary List the comment counts of the records
 // @Tags Record comments
-// @Description Return the comment counts and the pending questions of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.
+// @Description Return the comment counts, the pending questions and the requests of the records in the table, e.g. to catch up after the WebSocket reconnects.
 // @Produce json
 // @Param projectUID path string true "Project UID"
 // @Param tableUID path string true "Table UID"
@@ -158,7 +158,7 @@ func (schemalessRoute) ListComments(ctx context.Context, record *db.SLRecord) er
 // @ID listRecordCommentCounts
 // @Router /projects/{projectUID}/tables/{tableUID}/comment-counts [get]
 func (schemalessRoute) ListCommentCounts(ctx context.Context, table *db.SLTable) error {
-	records, err := db.SLRecords.ListCommented(ctx.Request().Context(), table.ID)
+	records, err := db.SLRecords.ListMarked(ctx.Request().Context(), table.ID)
 	if err != nil {
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to list comment counts")
 		return ctx.ApiServerError()
@@ -166,11 +166,17 @@ func (schemalessRoute) ListCommentCounts(ctx context.Context, table *db.SLTable)
 	resp := dto.RecordCommentCountsResp{
 		Counts:     make(map[string]int64, len(records)),
 		Attentions: map[string]*db.RecordAttention{},
+		Requests:   map[string]*db.RecordRequest{},
 	}
 	for _, record := range records {
-		resp.Counts[record.UID] = record.CommentCount
+		if record.CommentCount > 0 {
+			resp.Counts[record.UID] = record.CommentCount
+		}
 		if record.Attention != nil {
 			resp.Attentions[record.UID] = record.Attention
+		}
+		if record.Request != nil {
+			resp.Requests[record.UID] = record.Request
 		}
 	}
 	return ctx.ApiSuccess(resp)

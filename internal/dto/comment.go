@@ -17,12 +17,14 @@ type ListRecordCommentsResp struct {
 	NextCursor int64 `json:"nextCursor"`
 } // @name ListRecordCommentsResp
 
-// RecordCommentCountsResp is the comment counts and the pending questions of the records of a table.
+// RecordCommentCountsResp is the comment counts, the pending questions and the requests of the records of a table.
 type RecordCommentCountsResp struct {
 	// Counts are the comment counts keyed by record UID, the records without comments are omitted.
 	Counts map[string]int64 `json:"counts"`
 	// Attentions are the pending questions keyed by record UID, the records without one are omitted.
 	Attentions map[string]*db.RecordAttention `json:"attentions"`
+	// Requests are the requests not answered yet keyed by record UID, the records without one are omitted.
+	Requests map[string]*db.RecordRequest `json:"requests"`
 } // @name RecordCommentCountsResp
 
 // RecordFieldChange is the change of a field value.

@@ -2,7 +2,7 @@ import { ref, shallowRef } from 'vue'
 
 import { syncApi, type SyncReadApi } from '@/api/bitable'
 import { t } from '@/i18n'
-import type { RecordAttention, RecordWriter, SLField, SLRecord, SLView } from '@/types/bitable'
+import type { RecordAttention, RecordRequest, RecordWriter, SLField, SLRecord, SLView } from '@/types/bitable'
 import { applyOperations, type TableData } from './model'
 import type { ProjectSocket } from './socket'
 import type { Changeset, DirtyScope, Operation, SocketMessage } from './types'
@@ -39,9 +39,21 @@ export interface RecordComments {
   attention?: RecordAttention
 }
 
-const hasComments = (record: SLRecord, { count, attention }: RecordComments) =>
-  (record.commentCount ?? 0) === count && record.attention?.commentId === attention?.commentId
-const withComments = (record: SLRecord, { count, attention }: RecordComments): SLRecord => ({ ...record, commentCount: count || undefined, attention })
+/** The parts of a record told by the server besides the changesets: its comments, and what has been asked for. */
+interface RecordMarks {
+  comments: RecordComments
+  request: RecordRequest | undefined
+}
+
+/** Returns the record with the marks, or the record itself if it has them. */
+function withMarks(record: SLRecord, { comments, ...marks }: Partial<RecordMarks>): SLRecord {
+  let next = record
+  if (comments && ((record.commentCount ?? 0) !== comments.count || record.attention?.commentId !== comments.attention?.commentId)) {
+    next = { ...next, commentCount: comments.count || undefined, attention: comments.attention }
+  }
+  if ('request' in marks && record.request?.createdAt !== marks.request?.createdAt) next = { ...next, request: marks.request }
+  return next
+}
 
 export interface TableSyncHooks {
   /** The changeset is rejected by the server, the unacknowledged local changes are dropped and the table is reloaded. */
@@ -81,10 +93,10 @@ export class TableSync {
   private everSubscribed = false
   private subscribedRev = 0
   /** Increases with the comments of each record told by the server, so an older read does not overwrite them. */
-  private commentStamp = 0
-  private readonly commentUpdates = new Map<string, { stamp: number; comments: RecordComments }>()
+  private markStamp = 0
+  private readonly markUpdates = { comments: new Map<string, { stamp: number; value: RecordComments }>(), request: new Map<string, { stamp: number; value?: RecordRequest }>() }
   /** Increases with each read of the comments of all the records, only the latest one is applied. */
-  private commentsSeq = 0
+  private marksSeq = 0
   private disposed = false
   private inflight: Inflight | null = null
   private queue: Operation[] = []
@@ -194,13 +206,13 @@ export class TableSync {
 
   private async loadSnapshot() {
     this.blocked++
-    const stamp = this.commentStamp
+    const stamp = this.markStamp
     try {
       const s = await this.api.snapshot(this.projectUID, this.tableUID)
       if (this.disposed) return
       this.rev = s.rev
       for (const rev of this.buffer.keys()) if (rev <= s.rev) this.buffer.delete(rev)
-      const records = this.retainComments(s.records, stamp)
+      const records = this.retainMarks(s.records, stamp)
       this.setData(applyOperations({ fields: s.fields, records, views: s.views }, this.pendingOperations(), this.tableUID, this.hooks.actor))
       this.loaded = true
     } finally {
@@ -300,38 +312,49 @@ export class TableSync {
 
   /** Sets the comments of the record told by the server, they are not part of the changesets. */
   setComments(recordUID: string, comments: RecordComments) {
-    this.commentUpdates.set(recordUID, { stamp: ++this.commentStamp, comments })
+    this.markUpdates.comments.set(recordUID, { stamp: ++this.markStamp, value: comments })
+    this.setMarks(recordUID, { comments })
+  }
+
+  /** Sets what has been asked for the record told by the server, undefined once it is answered. */
+  setRequest(recordUID: string, request: RecordRequest | undefined) {
+    this.markUpdates.request.set(recordUID, { stamp: ++this.markStamp, value: request })
+    this.setMarks(recordUID, { request })
+  }
+
+  private setMarks(recordUID: string, marks: Partial<RecordMarks>) {
     const records = this.records.value
     const i = records.findIndex((r) => r.uid === recordUID)
-    if (i < 0 || hasComments(records[i]!, comments)) return
+    const record = i < 0 ? undefined : withMarks(records[i]!, marks)
+    if (!record || record === records[i]) return
     const next = [...records]
-    next[i] = withComments(records[i]!, comments)
+    next[i] = record
     this.records.value = next
   }
 
-  private retainComments(records: SLRecord[], stamp: number) {
-    if (stamp === this.commentStamp) return records
-    return records.map((record) => {
-      const update = this.commentUpdates.get(record.uid)
-      if (!update || update.stamp <= stamp || hasComments(record, update.comments)) return record
-      return withComments(record, update.comments)
-    })
+  /** The marks of the record told by the server since the stamp. */
+  private marksSince(recordUID: string, stamp: number): Partial<RecordMarks> {
+    const comments = this.markUpdates.comments.get(recordUID)
+    const request = this.markUpdates.request.get(recordUID)
+    return { ...(comments && comments.stamp > stamp && { comments: comments.value }), ...(request && request.stamp > stamp && { request: request.value }) }
   }
 
-  /** Reads again the comments of all the records, keeping the ones told by the server during the read and ignoring the superseded reads. */
-  async reloadComments(read: () => Promise<{ counts: Record<string, number>; attentions: Record<string, RecordAttention> }>) {
-    const seq = ++this.commentsSeq
-    const stamp = this.commentStamp
-    const { counts, attentions } = await read()
-    if (this.disposed || seq !== this.commentsSeq) return
-    let changed = false
-    const next = this.records.value.map((r) => {
-      const comments = { count: counts[r.uid] ?? 0, attention: attentions[r.uid] }
-      if ((this.commentUpdates.get(r.uid)?.stamp ?? 0) > stamp || hasComments(r, comments)) return r
-      changed = true
-      return withComments(r, comments)
-    })
-    if (changed) this.records.value = next
+  private retainMarks(records: SLRecord[], stamp: number) {
+    if (stamp === this.markStamp) return records
+    return records.map((record) => withMarks(record, this.marksSince(record.uid, stamp)))
+  }
+
+  /** Reads again the marks of all the records, keeping the ones told by the server during the read and ignoring the superseded reads. */
+  async reloadMarks(read: () => Promise<{ counts: Record<string, number>; attentions: Record<string, RecordAttention>; requests: Record<string, RecordRequest> }>) {
+    const seq = ++this.marksSeq
+    const stamp = this.markStamp
+    const { counts, attentions, requests } = await read()
+    if (this.disposed || seq !== this.marksSeq) return
+    const records = this.records.value
+    const next = records.map((r) =>
+      withMarks(r, { comments: { count: counts[r.uid] ?? 0, attention: attentions[r.uid] }, request: requests[r.uid], ...this.marksSince(r.uid, stamp) }),
+    )
+    if (next.some((r, i) => r !== records[i])) this.records.value = next
   }
 
   /** The server changed the data: reloads it by the dirty scope and replays the unacknowledged local operations. */
@@ -357,7 +380,7 @@ export class TableSync {
   }
 
   private async fetchDirty(scope: DirtyScope) {
-    const stamp = this.commentStamp
+    const stamp = this.markStamp
     const [fields, views, fetchedRecords] = await Promise.all([
       scope.fields ? this.api.fields(this.projectUID, this.tableUID) : null,
       scope.views ? this.api.views(this.projectUID, this.tableUID) : null,
@@ -369,7 +392,7 @@ export class TableSync {
     ])
     if (this.disposed) return
 
-    const records = fetchedRecords && this.retainComments(fetchedRecords, stamp)
+    const records = fetchedRecords && this.retainMarks(fetchedRecords, stamp)
     let nextRecords = this.records.value
     if (records && scope.allRecords) {
       nextRecords = records

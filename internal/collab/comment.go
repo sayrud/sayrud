@@ -277,6 +277,9 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, events *txEvents, 
 	if err != nil {
 		return nil, false, errors.Wrap(err, "get record")
 	}
+	if err := answerRequest(ctx, tx, events, table, latest, comment); err != nil {
+		return nil, false, errors.Wrap(err, "answer request")
+	}
 
 	queued := false
 	// The comment triggers are for the discussions. The reports are frequent, and the record triggers follow the stage of the task.

@@ -166,6 +166,19 @@ Agent 需要人拿主意才能继续时，用 `ask_question` 提问：一个问�
 如果人用文字回复而没有点选项，问题仍是待回答。`close_question` 带上那条回复的 ID 表示已经得到答案，不带则撤回问题。待回答期间任务处于
 "等待回答"，之后回到原来的阶段，期间写的 Report 到那时生效。
 
+### 请求
+
+Agent 负责的内容，人不直接改，而是提出请求：点任务上的按钮（**停止**、**重试**、**重新评估**），或把卡片拖到别的列。这时什么都还没有改变，
+任务的 Agent 会收到 `record.action` 事件，`addressed` 里有它的 ID，`action` 说明请求什么：
+
+```json
+{ "type": "record.action", "recordUID": "rec…", "addressed": [4],
+  "action": { "fieldUID": "fld…", "fieldLabel": "阶段", "actionUID": "actStop", "name": "停止" } }
+```
+
+拖动卡片时没有 `actionUID`，`action.value` 是那一列的选项。任务上会一直显示"已请求"，直到 Agent 改变阶段或在记录下评论；`progress` 状态的
+Report 不算，它不说明 Agent 看到了请求。不打算照做时，评论说明原因。按钮在阶段字段的设置里配置，其他不允许人写的单选字段也可以有自己的按钮。
+
 ### 先摘要，按需展开
 
 列表保持简短，避免占满模型的上下文。`query_records` 和写工具的返回中，超过 1 KiB 的值换成前 500 个字符和完整大小，放在 `truncated`

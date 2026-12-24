@@ -542,15 +542,16 @@ func TestSharedSnapshotExcludesPrivateConfiguration(t *testing.T) {
 		Table: &dto.Table{UID: "tblOne"},
 		Fields: []*dto.Field{{UID: "fldOne", Type: "attachment"}, {
 			UID: "fldSecret", Shortcut: &db.FieldShortcut{ID: "secret"},
-			Metadata: map[string]interface{}{"optionsReference": "private", "options": []string{"visible"}},
+			Metadata: map[string]interface{}{"optionsReference": "private", "actions": "private", "options": []string{"visible"}},
 		}},
-		Records: []*dto.Record{{TableUID: "tblOne", Data: map[string]interface{}{"fldOne": files}}},
+		Records: []*dto.Record{{TableUID: "tblOne", Data: map[string]interface{}{"fldOne": files}, CommentCount: 1, Attention: &db.RecordAttention{}, Request: &db.RecordRequest{}}},
 	}
 	prepareSharedFields(snapshot.Fields, "token")
 	prepareSharedRecords(snapshot.Records, "token")
 	require.Nil(t, snapshot.Fields[1].Shortcut)
-	require.NotContains(t, snapshot.Fields[1].Metadata, "optionsReference")
-	require.Contains(t, snapshot.Fields[1].Metadata, "options")
+	require.Equal(t, map[string]interface{}{"options": []string{"visible"}}, snapshot.Fields[1].Metadata)
+	record := snapshot.Records[0]
+	require.Equal(t, []interface{}{int64(0), (*db.RecordAttention)(nil), (*db.RecordRequest)(nil)}, []interface{}{record.CommentCount, record.Attention, record.Request})
 	require.Equal(t, "/_/shares/token/tables/tblOne/attachments/filOne", files[0].(map[string]interface{})["url"])
 }
 

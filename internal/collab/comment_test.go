@@ -116,7 +116,9 @@ func TestSharedMessagesDropComments(t *testing.T) {
 		project: project,
 		share:   session,
 	}
-	message, allowed := c.sharedMessage(context.Background(), newMessage(MessageCommentChanged, 0, map[string]string{"tableUID": "tbl"}))
-	assert.True(t, allowed)
-	assert.Nil(t, message)
+	for _, kind := range []string{MessageCommentChanged, MessageRequestChanged} {
+		message, allowed := c.sharedMessage(context.Background(), newMessage(kind, 0, map[string]string{"tableUID": "tbl"}))
+		assert.True(t, allowed)
+		assert.Nil(t, message, kind)
+	}
 }

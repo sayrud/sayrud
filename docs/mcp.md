@@ -180,6 +180,22 @@ If someone replies with a text instead of an option, the question stays pending.
 marks it as answered, and without one withdraws the question. A task waits in the stage Awaiting answer and goes back to its
 previous stage afterwards; reports written meanwhile take effect then.
 
+### Requests
+
+People do not change what the agents write, they ask for it: with the buttons of a task (**Stop**, **Retry**, **Evaluate again**), or by
+dragging its card to another column. Nothing changes yet. The agent of the task gets a `record.action` event with its ID in
+`addressed`, and `action` tells what is asked for:
+
+```json
+{ "type": "record.action", "recordUID": "rec…", "addressed": [4],
+  "action": { "fieldUID": "fld…", "fieldLabel": "Stage", "actionUID": "actStop", "name": "Stop" } }
+```
+
+A dragged card has the option of the column in `action.value` instead of `actionUID`. The task shows the request until the agent
+changes its stage or comments on it; reports of `progress` do not count, as they do not tell that the request was seen. When the
+agent will not do it, it comments why. The buttons are set in the settings of the stage field, and any single-select field that
+people can not write can have its own.
+
 ### Summaries first, details on demand
 
 Lists stay small so that they do not fill the context of the model. In `query_records` and in the results of the write

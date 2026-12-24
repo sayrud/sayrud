@@ -29,6 +29,9 @@ type pendingEvent struct {
 	previous []db.CommentMention
 	// asker is the bot asking the question which the comment answers, or which is closed by another writer.
 	asker int64
+	// action is what is asked of the agents of the task.
+	action *db.ProjectEventAction
+	agents []int64
 }
 
 // txEvents collects the events of a write transaction in order. They are saved by flush, which must be the last statement of the
@@ -56,6 +59,8 @@ type txEvents struct {
 	// fields are the fields of the tables keyed by ID, and directory the members of the project, read once the writes are done.
 	fields    map[int64]db.SLFieldList
 	directory *routeutil.Directory
+	// requests are the changed requests of the records.
+	requests []requestChange
 	// told are the new notifications of the users whose notifications have changed, in the order of toldOrder.
 	told      map[int64][]*inboxNotice
 	toldOrder []int64
@@ -162,6 +167,13 @@ func (e *txEvents) attentionResolved(table *db.SLTable, recordUID string, origin
 	e.pending = append(e.pending, event)
 }
 
+// action adds the request about the field of the record.
+func (e *txEvents) action(table *db.SLTable, recordUID string, origin Origin, field *db.SLField, request *db.RecordRequest, agents []int64) {
+	e.pending = append(e.pending, &pendingEvent{typ: db.EventRecordAction, table: table, origin: origin, recordUID: recordUID, agents: agents, action: &db.ProjectEventAction{
+		FieldUID: field.UID, FieldLabel: field.Label, ActionUID: request.ActionUID, Name: request.Name, Value: request.Value,
+	}})
+}
+
 // tableDeleted adds the deletion of the table.
 func (e *txEvents) tableDeleted(table *db.SLTable, origin Origin) {
 	e.pending = append(e.pending, &pendingEvent{typ: db.EventTableDeleted, table: table, origin: origin})
@@ -241,6 +253,8 @@ func (e *txEvents) flush(ctx context.Context, tx *gorm.DB) error {
 					}
 				}
 			}
+		case p.action != nil:
+			event.RecordUID, data.Action, addressed = p.recordUID, p.action, p.agents
 		default:
 			data.TableName = p.table.Name
 		}
@@ -403,8 +417,8 @@ func (h *Hub) Draining() <-chan struct{} {
 // maxTransactionAttempts limits the restarts of a transaction whose tables are being related to other tables.
 const maxTransactionAttempts = 5
 
-// transaction runs fn in a write transaction, checks the writers of the record changes it collects, lets the relations follow them, opens and closes the
-// notifications of the people, and saves the events as the last statement before committing. It is restarted if lockTables, the first statement of fn, finds the relations of the tables changed.
+// transaction runs fn in a write transaction, checks the writers of the record changes it collects, lets the relations follow them, clears the requests they
+// answer, opens and closes the notifications of the people, and saves the events as the last statement before committing. It is restarted if lockTables, the first statement of fn, finds the relations of the tables changed.
 func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gorm.DB) error) error {
 	var err error
 	for range maxTransactionAttempts {
@@ -417,6 +431,9 @@ func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gor
 			}
 			if err := h.saveRelated(ctx, tx, events); err != nil {
 				return err
+			}
+			if err := h.answerRequests(ctx, tx, events); err != nil {
+				return errors.Wrap(err, "answer requests")
 			}
 			if err := h.notify(ctx, tx, events); err != nil {
 				return err
@@ -432,6 +449,7 @@ func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gor
 	}
 	h.eventsCommitted(events)
 	h.notifyRelated(ctx, events)
+	h.notifyRequests(events)
 	h.notifyPeople(events)
 	return nil
 }

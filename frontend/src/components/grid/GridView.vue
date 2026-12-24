@@ -33,7 +33,9 @@ import SelectTag from '@/components/cell/SelectTag.vue'
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import FieldTypeIcon from '@/components/field/FieldTypeIcon.vue'
 import AttentionMark from '@/components/record/AttentionMark.vue'
+import RequestMark from '@/components/record/RequestMark.vue'
 import { openMenu, type MenuItem } from '@/composables/useContextMenu'
+import { useRecordActions } from '@/composables/useRecordActions'
 import { keepRecordInView, useViewData } from '@/composables/useViewData'
 import { useBaseStore } from '@/stores/base'
 import type { CellValue, RecordData, SLField, SLRecord, SLView, SummaryType } from '@/types/bitable'
@@ -838,6 +840,8 @@ function regenerateItem(recordUIDs: string[], inRange: boolean): MenuItem | null
   }
 }
 
+const { menuItems: recordActionItems } = useRecordActions()
+
 function onRowContextMenu(e: MouseEvent, item: RecordItem) {
   const multi = store.selectedRecords.length > 1 && store.selectedRecords.includes(item.record.uid)
   const rc = rect.value
@@ -845,8 +849,10 @@ function onRowContextMenu(e: MouseEvent, item: RecordItem) {
   const toDelete = multi ? [...store.selectedRecords] : rangeRows ? rangeRows.map((r) => r.uid) : [item.record.uid]
   const inRange = !multi && !!rc && item.nav >= rc.r1 && item.nav <= rc.r2
   const regenerate = regenerateItem(toDelete, inRange)
+  // The actions ask about one record at a time.
+  const actions = toDelete.length > 1 ? [] : recordActionItems(item.record)
   if (!store.canEdit) {
-    openMenu(e, [{ label: t('grid.expandRecord'), icon: Maximize2, hint: t('grid.spaceKey'), onClick: () => expand(item.record) }])
+    openMenu(e, [{ label: t('grid.expandRecord'), icon: Maximize2, hint: t('grid.spaceKey'), onClick: () => expand(item.record) }, { divider: true }, ...actions])
     return
   }
   const items: MenuItem[] = [
@@ -859,6 +865,8 @@ function onRowContextMenu(e: MouseEvent, item: RecordItem) {
         if (r) keepRecordInView(props.view.uid, r.uid)
       },
     },
+    { divider: true },
+    ...actions,
     { divider: true },
     ...(regenerate ? [regenerate] : []),
     {
@@ -1218,6 +1226,7 @@ defineExpose({ addRecord })
               </span>
               <span class="row-num">{{ item.num }}</span>
               <AttentionMark v-if="item.record.attention" :attention="item.record.attention" compact class="row-attention" @click.stop="expand(item.record, true)" />
+              <RequestMark v-else-if="item.record.request" :request="item.record.request" compact class="row-attention" @click.stop="expand(item.record, true)" />
               <button
                 v-else-if="item.record.commentCount"
                 class="row-comments"

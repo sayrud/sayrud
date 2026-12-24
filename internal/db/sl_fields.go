@@ -148,6 +148,9 @@ func (db *slFields) Create(ctx context.Context, options CreateSLFieldOptions) (*
 	if err := CheckFieldRole(options.Role, options.Type); err != nil {
 		return nil, err
 	}
+	if err := CheckFieldActions(options.Metadata); err != nil {
+		return nil, err
+	}
 	if md, ok := options.Metadata.(map[string]interface{}); ok {
 		if err := PrepareSelectMetadata(ctx, db.DB, options.SLTableID, options.UID, options.Type, md); err != nil {
 			return nil, err
@@ -256,6 +259,9 @@ func (db *slFields) SetMetadata(ctx context.Context, fieldID int64, metadata SLF
 }
 
 func (db *slFields) prepareMetadata(ctx context.Context, fieldID int64, typ SLFieldType, metadata SLFieldMetadata) error {
+	if err := CheckFieldActions(metadata); err != nil {
+		return err
+	}
 	md, ok := metadata.(map[string]interface{})
 	if !ok || md["optionsReference"] == nil {
 		return nil

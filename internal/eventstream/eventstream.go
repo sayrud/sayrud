@@ -349,6 +349,15 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 				item.Attention = &dto.EventAttention{Status: string(data.Attention.Status), AnswerID: data.Attention.AnswerID}
 			}
 			item.Comment = comment
+		case db.EventRecordAction:
+			item.Ref = fmt.Sprintf("/projects/%s/tables/%s/records/%s", r.Project.UID, e.TableUID, e.RecordUID)
+			if a := data.Action; a != nil {
+				item.Action = &dto.EventAction{FieldUID: a.FieldUID, FieldLabel: a.FieldLabel, ActionUID: a.ActionUID, Name: a.Name}
+				if a.Value != nil {
+					item.Action.Value, _ = json.Marshal(a.Value)
+				}
+				summary = lo.Ternary(a.ActionUID != "", r.Tr("events::summary_action", a.Name), r.Tr("events::summary_value", a.FieldLabel, a.Name))
+			}
 		case db.EventTableDeleted:
 			item.Table = &dto.EventTable{Name: data.TableName}
 			summary = r.Tr("events::summary_table_deleted", data.TableName)

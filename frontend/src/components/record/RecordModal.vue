@@ -8,7 +8,9 @@ import FieldValueEditor from '@/components/cell/FieldValueEditor.vue'
 import MemberTag from '@/components/cell/MemberTag.vue'
 import FieldTypeIcon from '@/components/field/FieldTypeIcon.vue'
 import CommentPanel from '@/components/record/CommentPanel.vue'
+import RecordActions from '@/components/record/RecordActions.vue'
 import RecordHistory from '@/components/record/RecordHistory.vue'
+import RequestMark from '@/components/record/RequestMark.vue'
 import { openMenu } from '@/composables/useContextMenu'
 import { visibleFieldsOf } from '@/composables/useViewData'
 import { useBaseStore } from '@/stores/base'
@@ -141,6 +143,10 @@ onBeforeUnmount(() => {
     <div v-if="record" class="layout" :class="{ split: collaborative && !narrow, solo: !collaborative }">
       <div class="main">
         <h2 class="title" :class="{ empty: !title }">{{ title || t('record.untitled') }}</h2>
+        <div v-if="collaborative" class="requests">
+          <RecordActions :record="record" />
+          <RequestMark v-if="record.request" :request="record.request" />
+        </div>
         <a-tabs v-model:active-key="tab" class="tabs" lazy-load>
           <a-tab-pane key="detail" :title="t('record.tabDetail')">
             <div ref="detailEl" class="pane">
@@ -270,6 +276,16 @@ onBeforeUnmount(() => {
 }
 .title.empty {
   color: var(--text-placeholder);
+}
+.requests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 32px 4px;
+}
+.requests:empty {
+  display: none;
 }
 /* The tabs fill the column, and each pane scrolls on its own. */
 .tabs {

@@ -205,7 +205,7 @@ func TestRecordComments(t *testing.T) {
 	_, err = records.Create(ctx, 1, json.RawMessage(`{}`), SLRecordWriter{UserID: 1})
 	require.NoError(t, err)
 	require.NoError(t, records.SetAttention(ctx, record.ID, &RecordAttention{CommentID: first.ID, AskedUserIDs: []int64{1}}))
-	commented, err := records.ListCommented(ctx, 1)
+	commented, err := records.ListMarked(ctx, 1)
 	require.NoError(t, err)
 	require.Len(t, commented, 1, "the records without comments are omitted")
 	assert.Equal(t, record.UID, commented[0].UID)

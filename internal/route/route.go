@@ -49,7 +49,7 @@ type Options struct {
 // @Description The MCP server at `/_/mcp` accepts tokens only, and offers the tools of their scopes: `read` and `write` like the REST API, and `events` for the event stream. See docs/mcp.md.
 // @Description Tokens can not call the admin console, the account, session, sign-in method, token and inbox routes, or the WebSockets.
 // @Description They can not delete a project or transfer its ownership, create or delete the API keys of a workflow, create, test, update or delete a credential, or manage the webhooks either.
-// @Description The record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.
+// @Description The record and comment creation, the record update and the record requests accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.
 func New(opts Options) *flamego.Flame {
 	f := flamego.Classic()
 	frontendHandler := frontend.Handler()
@@ -429,6 +429,8 @@ func New(opts Options) *flamego.Flame {
 										Delete(api.Schemaless.DeleteComment)
 									f.Post("/{commentID}/resolve", form.Bind(form.ResolveAttention{}), api.Schemaless.Commenter, api.Schemaless.ResolveAttention)
 								})
+								// They are requests to the writers of the fields, so any member may make them, as with the comments.
+								f.Post("/requests", middleware.Idempotency, form.Bind(form.RequestRecord{}), api.Schemaless.RequestRecord)
 								f.Get("/changes", api.Schemaless.ListChanges)
 								f.Get("/changes/{changeID}", api.Schemaless.GetChange)
 								f.Get("/timeline", api.Schemaless.Timeline)

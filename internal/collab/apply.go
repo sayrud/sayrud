@@ -178,6 +178,9 @@ func (a *applier) applyActions(actions []Action) ([]Action, error) {
 			}
 		}
 		if err != nil {
+			if errors.Is(err, db.ErrInvalidFieldActions) {
+				return nil, rejectf("field::invalid_actions")
+			}
 			if errors.Is(err, db.ErrOptionReference) {
 				return nil, rejectf("field::invalid_options_reference")
 			}

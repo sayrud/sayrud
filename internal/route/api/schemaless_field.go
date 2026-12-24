@@ -108,6 +108,8 @@ func fieldErrorResponse(err error) (statusCode int, msg string, ok bool) {
 		return http.StatusBadRequest, "field::invalid_writers", true
 	case errors.Is(err, db.ErrInvalidFieldRole):
 		return http.StatusBadRequest, "field::invalid_role", true
+	case errors.Is(err, db.ErrInvalidFieldActions):
+		return http.StatusBadRequest, "field::invalid_actions", true
 	default:
 		return 0, "", false
 	}

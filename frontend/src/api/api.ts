@@ -1272,9 +1272,14 @@ export interface Project {
 }
 
 export interface ProjectEvent {
+  /** Action is what is asked for in record.action, the record itself is not changed. */
+  action?: ProjectEventAction;
   /** Actor is the writer of the event. */
   actor: ProjectEventActor;
-  /** Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, or whose question is answered or closed by another. */
+  /**
+   * Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, whose question is answered or closed by another, or
+   * working on the task of record.action.
+   */
   addressed: number[];
   /** Attention is the end of the question of attention.resolved, whose comment is Comment. */
   attention?: ProjectEventAttention;
@@ -1292,7 +1297,7 @@ export interface ProjectEvent {
   projectUID: string;
   /** RecordUID is the record of the event, absent for table.deleted. */
   recordUID?: string;
-  /** Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events. */
+  /** Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events, the record for record.action. */
   ref?: string;
   /** Summary is the event as text in the language of the request, truncated to 500 characters. */
   summary: string;
@@ -1313,6 +1318,17 @@ export interface ProjectEvent {
     | "table.deleted"
     | "attention.resolved"
     | "record.action";
+}
+
+export interface ProjectEventAction {
+  /** ActionUID is the action defined in the metadata of the field, e.g. actStop, actRetry and actReevaluate of the agent tasks. It is absent if a value is asked for. */
+  actionUID?: string;
+  fieldLabel: string;
+  fieldUID: string;
+  /** Name is the name of the action or the text of the value when asked. */
+  name: string;
+  /** Value is the value asked for, absent for an action. */
+  value?: any;
 }
 
 export interface ProjectEventActor {
@@ -1502,6 +1518,8 @@ export interface RecordCommentCountsResp {
   attentions: Record<string, RecordAttention>;
   /** Counts are the comment counts keyed by record UID, the records without comments are omitted. */
   counts: Record<string, number>;
+  /** Requests are the requests not answered yet keyed by record UID, the records without one are omitted. */
+  requests: Record<string, RecordRequest>;
 }
 
 export interface RecordFieldChange {
@@ -1515,6 +1533,20 @@ export interface RecordFieldChange {
   newValue?: any;
   /** OldValue is the cell value before the change, absent if empty. */
   oldValue?: any;
+}
+
+export interface RecordRequest {
+  /** ActionUID is the action of the field, absent if another value is asked for. */
+  actionUID?: string;
+  /** By is who asks. */
+  by: RecordWriter;
+  createdAt: string;
+  /** FieldUID is the field asked about. */
+  fieldUID: string;
+  /** Name is the name of the action or the text of the value when asked. */
+  name: string;
+  /** Value is the value asked for, absent for an action. */
+  value?: any;
 }
 
 export interface RecordTimelineChange {
@@ -1573,6 +1605,15 @@ export interface RecordTimelineResp {
 export interface RecordWriter {
   userId?: number;
   workflowId?: number;
+}
+
+export interface RequestRecord {
+  /** ActionUID is one of the actions in the metadata of the field, offered with the current value. */
+  actionUID?: string;
+  /** FieldUID is the field, e.g. the stage of a task. */
+  fieldUID: string;
+  /** Value is the value asked for instead of an action, in the same format as the record data. */
+  value?: any;
 }
 
 export interface ResolveAttention {
@@ -1690,6 +1731,8 @@ export interface SLRecord {
   createdBy?: RecordWriter;
   /** Data is the cell values keyed by field UID, the system fields are not in it. */
   data: Record<string, any>;
+  /** Request is what has been asked of the writer of a field, absent if there is nothing or it has been answered; it is always absent for the public shares. */
+  request?: RecordRequest;
   /** TableUID is the table of the record. */
   tableUID: string;
   /** UID is the record UID, unique in the table. */
@@ -3289,6 +3332,8 @@ export type UpdateRecordCommentData = RecordComment;
 export type DeleteRecordCommentData = any;
 
 export type ResolveRecordAttentionData = RecordComment;
+
+export type RequestRecordData = RecordRequest;
 
 export type GetRecordTimelineData = RecordTimelineResp;
 
@@ -6301,7 +6346,7 @@ export class Api<
       }),
 
     /**
-     * @description Return the comment counts and the pending questions of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.
+     * @description Return the comment counts, the pending questions and the requests of the records in the table, e.g. to catch up after the WebSocket reconnects.
      *
      * @tags Record comments
      * @name ListRecordCommentCounts
@@ -6921,6 +6966,32 @@ export class Api<
     ) =>
       this.request<ResolveRecordAttentionData, string>({
         path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/comments/${commentId}/resolve`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Ask the bots or the workflows writing a field for one of its actions, such as stopping a task, or for another value of the field. The record is not changed: a record.action event tells the ones writing the field, and the record shows the request until the field changes or a bot or a workflow comments on the record, except by a report of progress. A newer request replaces the previous one. Any member may ask.
+     *
+     * @tags Records
+     * @name RequestRecord
+     * @summary Ask for an action on a record
+     * @request POST:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/requests
+     * @secure
+     */
+    requestRecord: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      data: RequestRecord,
+      params: RequestParams = {},
+    ) =>
+      this.request<RequestRecordData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/requests`,
         method: "POST",
         body: data,
         secure: true,

@@ -8,6 +8,7 @@ import type { QueryFilter, SingleSelectMetadata, SLField, SLView } from '../src/
 import { resetDirectory, setMembers } from '../src/utils/directory.ts'
 import { filterConditions, joinConditions, queryRecords, TableContext } from '../src/utils/engine.ts'
 import { defaultValueOf, textToValue } from '../src/utils/format.ts'
+import { cleanActions, recordActions } from '../src/utils/recordActions.ts'
 import { foldProgress } from '../src/utils/reports.ts'
 import { agentTaskTable, blankTable, TASK_OUTCOMES, TASK_STAGES } from '../src/utils/tableTemplates.ts'
 import { defaultViewConfig } from '../src/utils/view.ts'
@@ -34,6 +35,31 @@ test('the template has the fields and the options which the reports write', () =
   for (const role of ['stage', 'outcome', 'report', 'ended_at']) assert.deepEqual(fields.find((f) => f.role === role)!.writers, ['bot', 'workflow'], role)
   assert.equal(new Set(fields.map((f) => f.label)).size, fields.length)
   assert.equal(fields[0]!.type, 'text', 'the first field titles the tasks')
+})
+
+test('a task offers the actions of its stage', () => {
+  const fields = fieldsOf(agentTaskTable())
+  const stage = fields.find((f) => f.role === 'stage')!
+  const offered = (option: string | null) => recordActions(fields, { data: { [stage.uid]: option } }).map(({ field, action }) => {
+    assert.equal(field, stage)
+    return action.uid
+  })
+  assert.deepEqual(Object.fromEntries(Object.entries(TASK_STAGES).map(([name, option]) => [name, offered(option)])), {
+    queued: ['actStop', 'actReevaluate'],
+    working: ['actStop'],
+    answer: ['actStop'],
+    review: ['actStop', 'actReevaluate'],
+    blocked: ['actStop', 'actRetry'],
+    failed: ['actStop', 'actRetry'],
+    waiting: ['actStop'],
+    ended: ['actReevaluate'],
+  })
+  assert.deepEqual(offered(null), [])
+  const actions = (stage.metadata as SingleSelectMetadata).actions!
+  assert.deepEqual(actions.map((a) => !!a.confirm), [true, false, false], 'only stopping is asked about')
+  assert.equal(recordActions([{ ...stage, type: 'multi_select' }], { data: {} }).length, 0)
+  assert.equal(recordActions([{ ...stage, metadata: { ...stage.metadata, actions: [{ uid: 'a', name: 'Any' }] } as SingleSelectMetadata }], { data: {} }).length, 1, 'offered with any option')
+  assert.deepEqual(cleanActions([{ uid: 'a', name: ' Stop ', icon: 'stop', confirm: ' ', options: [] }]), [{ uid: 'a', name: 'Stop', icon: 'stop' }])
 })
 
 test('the views of the template list the tasks waiting for the user, the open and the ended ones', (t) => {

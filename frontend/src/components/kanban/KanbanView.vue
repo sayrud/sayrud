@@ -28,7 +28,7 @@ const groupField = computed(() => {
   const f = store.fields.find((x) => x.uid === props.view.config.kanbanFieldUID)
   return f && isKanbanGroupField(f) ? (f as SLField<'single_select' | 'member'>) : undefined
 })
-/** The group field is written by others, so the cards can not be moved, and the new ones start in the column of the default value. */
+/** The group field is written by others: moving a card only asks them for it, and the new ones start in the column of the default value. */
 const locked = computed(() => !!groupField.value && isLockedField(groupField.value))
 
 /** Grouping by a single member field, the columns are the members instead of the options. */
@@ -68,8 +68,8 @@ const columns = computed<Column[]>(() => {
     { key: '', records: map.get('')! },
     ...options.value.map((o) => ({ key: o.uid, option: o, records: map.get(o.uid)! })),
   ]
-  // The cards of a locked field are not dragged to the columns, so the ones filtered out of the view are left out, and so is the one without a value unless the
-  // new cards start in it.
+  // The cards of a locked field do not move until the ones writing it do, so the columns filtered out of the view are left out, and so is the one without a
+  // value unless the new cards start in it.
   return locked.value ? list.filter((col) => col.records.length || (col.key ? isShown(g, col.key) : canAdd(col))) : list
 })
 
@@ -86,9 +86,14 @@ function columnValue(col: Column) {
   return byMember.value ? [Number(col.key)] : col.key
 }
 
-function canAssign(col: Column) {
-  return store.canEdit && !locked.value && (!col.userId || memberChoices(groupField.value!.metadata as MemberMetadata).some((u) => u.id === col.userId))
+/** Whether the group field can have the value of the column. */
+function isAssignable(col: Column) {
+  return (!col.userId || memberChoices(groupField.value!.metadata as MemberMetadata).some((u) => u.id === col.userId))
 }
+
+const canAssign = (col: Column) => store.canEdit && !locked.value && isAssignable(col)
+/** Whether the cards can be dropped, on the column without a value there is nothing to ask for. */
+const canDrop = (col: Column) => (locked.value ? store.canEdit && !!col.key && isAssignable(col) : canAssign(col))
 
 function canAdd(col: Column) {
   return locked.value ? store.canEdit && col.key === String(defaultValueOf(groupField.value!) ?? '') : canAssign(col)
@@ -101,7 +106,7 @@ const dragRecord = ref<string | null>(null)
 const overColumn = ref<string | null>(null)
 
 function onColumnDragOver(e: DragEvent, col: Column) {
-  if (dragRecord.value ? !canAssign(col) : !col.key || byMember.value || !store.canEdit) return
+  if (dragRecord.value ? !canDrop(col) : !col.key || byMember.value || !store.canEdit) return
   e.preventDefault()
   if (dragRecord.value) overColumn.value = col.key
   else overColumnHead.value = col.key
@@ -117,12 +122,13 @@ function onColumnDrop(col: Column) {
   const uid = dragRecord.value
   dragRecord.value = null
   overColumn.value = null
-  if (!uid || !groupField.value || !canAssign(col)) return
+  if (!uid || !groupField.value || !canDrop(col)) return
   const rec = store.recordMap.get(uid)
   const raw = rec?.data[groupField.value.uid]
   const current = byMember.value ? String(memberIds(raw)[0] ?? '') : raw ?? ''
   if (current === col.key) return
-  store.updateCell(uid, groupField.value.uid, columnValue(col))
+  if (locked.value) void store.requestRecord(uid, { fieldUID: groupField.value.uid, value: columnValue(col) })
+  else store.updateCell(uid, groupField.value.uid, columnValue(col))
 }
 
 // ---- Dragging columns to reorder the options ----
@@ -284,13 +290,14 @@ const singleSelects = computed(() => store.fields.filter(isKanbanGroupField))
           <button v-if="col.option" class="icon-btn sm" @click="openColumnMenu($event, col)"><Ellipsis :size="14" /></button>
         </template>
       </div>
+      <div v-if="locked && dragRecord && overColumn === col.key" class="ask-hint">{{ t('recordAction.dropHere') }}</div>
       <div class="column-body">
         <RecordCard
           v-for="r in col.records"
           :key="r.uid"
           :record="r"
           :fields="cardFields"
-          :draggable="store.canEdit && !locked"
+          :draggable="store.canEdit"
           :class="{ dragging: dragRecord === r.uid }"
           @dragstart="onCardDragStart($event, r)"
           @dragend="(dragRecord = null), (overColumn = null)"
@@ -344,6 +351,16 @@ const singleSelects = computed(() => store.fields.filter(isKanbanGroupField))
 }
 .column.head-over {
   border-left-color: var(--color-primary);
+}
+.ask-hint {
+  margin: 0 8px 8px;
+  padding: 6px 12px;
+  border: 1px dashed var(--color-primary);
+  border-radius: 8px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--color-primary);
+  pointer-events: none;
 }
 .column-head {
   display: flex;

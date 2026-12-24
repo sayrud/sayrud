@@ -26,8 +26,8 @@ const { TableSync: Sync } = compile('../src/collab/tableSync.ts', {
   './model': model,
 }) as { TableSync: new (socket: ProjectSocket, project: string, table: string, hooks: TableSyncHooks, api: SyncReadApi) => TableSync }
 
-type Comments = Awaited<ReturnType<Parameters<TableSync['reloadComments']>[0]>>
-const counts = (counts: Comments['counts'], attentions: Comments['attentions'] = {}): Comments => ({ counts, attentions })
+type Marks = Awaited<ReturnType<Parameters<TableSync['reloadMarks']>[0]>>
+const counts = (counts: Marks['counts'], attentions: Marks['attentions'] = {}, requests: Marks['requests'] = {}): Marks => ({ counts, attentions, requests })
 
 function snapshot(rev = 1): TableSnapshot {
   return {
@@ -309,31 +309,41 @@ test('the comment counts are read again after resubscribing without overwriting 
   await settle()
   assert.equal(resubscribed, 1)
 
-  let resolveCounts: (counts: Comments) => void = () => {}
-  const reading = sync.reloadComments(() => new Promise((resolve) => { resolveCounts = resolve }))
+  let resolveCounts: (counts: Marks) => void = () => {}
+  const reading = sync.reloadMarks(() => new Promise((resolve) => { resolveCounts = resolve }))
   sync.setComments('record', { count: 5 })
   resolveCounts(counts({ record: 2 }))
   await reading
   assert.equal(sync.records.value[0]!.commentCount, 5, 'a count told during the read is newer')
-  await sync.reloadComments(async () => counts({}))
+  await sync.reloadMarks(async () => counts({}))
   assert.equal(sync.records.value[0]!.commentCount, undefined, 'the records absent from the counts have no comments')
 
-  let resolveOlder: (counts: Comments) => void = () => {}
-  const older = sync.reloadComments(() => new Promise((resolve) => { resolveOlder = resolve }))
-  await sync.reloadComments(async () => counts({ record: 3 }))
+  let resolveOlder: (counts: Marks) => void = () => {}
+  const older = sync.reloadMarks(() => new Promise((resolve) => { resolveOlder = resolve }))
+  await sync.reloadMarks(async () => counts({ record: 3 }))
   resolveOlder(counts({ record: 1 }))
   await older
   assert.equal(sync.records.value[0]!.commentCount, 3, 'a read superseded by a later reconnection is ignored')
 
   // The pending question is kept the same way.
   const attention = { commentId: 7, askedUserIds: [1] }
-  await sync.reloadComments(async () => counts({ record: 3 }, { record: attention }))
+  await sync.reloadMarks(async () => counts({ record: 3 }, { record: attention }))
   assert.deepEqual(sync.records.value[0]!.attention, attention)
   const before = sync.records.value
   sync.setComments('record', { count: 3, attention })
   assert.equal(sync.records.value, before, 'nothing changes')
   sync.setComments('record', { count: 3 })
   assert.equal(sync.records.value[0]!.attention, undefined, 'answered')
+
+  // So is what has been asked for, apart from the comments.
+  const request = { fieldUID: 'stage', actionUID: 'actStop', name: 'Stop', by: { userId: 1 }, createdAt: '2026-12-25T00:00:00Z' }
+  await sync.reloadMarks(async () => counts({ record: 3 }, {}, { record: request }))
+  assert.deepEqual([sync.records.value[0]!.request, sync.records.value[0]!.commentCount], [request, 3])
+  const told = sync.reloadMarks(() => new Promise((resolve) => { resolveCounts = resolve }))
+  sync.setRequest('record', undefined)
+  resolveCounts(counts({ record: 4 }, {}, { record: request }))
+  await told
+  assert.deepEqual([sync.records.value[0]!.request, sync.records.value[0]!.commentCount], [undefined, 4], 'answered during the read, which still has the new count')
   sync.dispose()
 })
 
@@ -368,10 +378,13 @@ test('record refreshes keep comment events received during the read', async () =
   source.api.fetchRecords = () => new Promise((resolve) => { resolveRecords = resolve })
   socket.emit('NEW_CHANGES', changeset(2, { action: 'table.dirty', dirty: { records: ['record'] } }))
   sync.setComments('record', { count: 5 })
+  const request = { fieldUID: 'stage', value: 'done', name: 'Done', by: { userId: 1 }, createdAt: '2026-12-25T00:00:00Z' }
+  sync.setRequest('record', request)
   resolveRecords([{ ...snapshot(2).records[0]!, commentCount: 1 }])
   await settle()
   assert.equal(sync.records.value[0]!.data.field, 2)
   assert.equal(sync.records.value[0]!.commentCount, 5)
+  assert.deepEqual(sync.records.value[0]!.request, request)
 
   let resolveSnapshot!: (value: TableSnapshot) => void
   source.api.snapshot = () => new Promise((resolve) => { resolveSnapshot = resolve })

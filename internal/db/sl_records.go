@@ -76,13 +76,15 @@ type SLRecordsStore interface {
 	WriterUserIDs(ctx context.Context, projectID int64, userIDs []int64) ([]int64, error)
 	// ReferencedMemberIDs returns only the requested users and workflows referenced by live member cells or writers of the table.
 	ReferencedMemberIDs(ctx context.Context, slTableID int64, userIDs, workflowIDs []int64) ([]int64, []int64, error)
-	// ListCommented returns the UIDs, the comment counts and the pending questions of the live records of the table with comments.
-	ListCommented(ctx context.Context, slTableID int64) ([]*SLRecord, error)
+	// ListMarked returns the UIDs, the comment counts, the pending questions and the requests of the live records of the table with any of them.
+	ListMarked(ctx context.Context, slTableID int64) ([]*SLRecord, error)
 	// Lock locks the live record until the transaction ends and returns it. The comments of a record are written one after another by locking it.
 	// It returns ErrSLRecordNotFound if the record has been deleted.
 	Lock(ctx context.Context, slRecordID int64) (*SLRecord, error)
 	// SetAttention sets the pending question of the record, nil if it has none.
 	SetAttention(ctx context.Context, slRecordID int64, attention *RecordAttention) error
+	// SetRequest sets the request of the record, nil if it is answered.
+	SetRequest(ctx context.Context, slRecordID int64, request *RecordRequest) error
 }
 
 func NewSLRecordsStore(db *gorm.DB) SLRecordsStore {
@@ -125,6 +127,8 @@ type SLRecord struct {
 	CommentCount int64 `gorm:"not null;default:0"`
 	// Attention is the pending question of the record, NULL if there is none. It is maintained with the comments.
 	Attention *RecordAttention `gorm:"type:jsonb;serializer:json"`
+	// Request is what a person has asked the writer of a field for, NULL if there is nothing or it has been answered.
+	Request *RecordRequest `gorm:"type:jsonb;serializer:json"`
 }
 
 // SLRecordWriter is the user or the workflow writing a record, at most one of them is set; the zero value means unknown,
@@ -989,10 +993,10 @@ func (db *slRecords) ReferencedMemberIDs(ctx context.Context, slTableID int64, u
 	return users, workflows, nil
 }
 
-func (db *slRecords) ListCommented(ctx context.Context, slTableID int64) ([]*SLRecord, error) {
+func (db *slRecords) ListMarked(ctx context.Context, slTableID int64) ([]*SLRecord, error) {
 	var records []*SLRecord
-	if err := db.WithContext(ctx).Select("id", "uid", "comment_count", "attention").
-		Where("sl_table_id = ? AND comment_count > 0", slTableID).Order("id ASC").Find(&records).Error; err != nil {
+	if err := db.WithContext(ctx).Select("id", "uid", "comment_count", "attention", "request").
+		Where("sl_table_id = ? AND (comment_count > 0 OR request IS NOT NULL)", slTableID).Order("id ASC").Find(&records).Error; err != nil {
 		return nil, errors.Wrap(err, "find")
 	}
 	return records, nil
@@ -1010,16 +1014,25 @@ func (db *slRecords) Lock(ctx context.Context, slRecordID int64) (*SLRecord, err
 }
 
 func (db *slRecords) SetAttention(ctx context.Context, slRecordID int64, attention *RecordAttention) error {
+	return db.setMark(ctx, slRecordID, "attention", attention, attention == nil)
+}
+
+func (db *slRecords) SetRequest(ctx context.Context, slRecordID int64, request *RecordRequest) error {
+	return db.setMark(ctx, slRecordID, "request", request, request == nil)
+}
+
+// setMark replaces the JSON column of the record, which is not a write of the record.
+func (db *slRecords) setMark(ctx context.Context, slRecordID int64, column string, mark interface{}, empty bool) error {
 	var value interface{}
-	if attention != nil {
-		raw, err := json.Marshal(attention)
+	if !empty {
+		raw, err := json.Marshal(mark)
 		if err != nil {
-			return errors.Wrap(err, "encode attention")
+			return errors.Wrapf(err, "encode %s", column)
 		}
 		value = datatypes.JSON(raw)
 	}
-	if err := db.WithContext(ctx).Model(&SLRecord{}).Where("id = ?", slRecordID).UpdateColumn("attention", value).Error; err != nil {
-		return errors.Wrap(err, "set attention")
+	if err := db.WithContext(ctx).Model(&SLRecord{}).Where("id = ?", slRecordID).UpdateColumn(column, value).Error; err != nil {
+		return errors.Wrapf(err, "set %s", column)
 	}
 	return nil
 }

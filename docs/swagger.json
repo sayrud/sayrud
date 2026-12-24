@@ -6666,7 +6666,7 @@
         },
         "/projects/{projectUID}/tables/{tableUID}/comment-counts": {
             "get": {
-                "description": "Return the comment counts and the pending questions of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.",
+                "description": "Return the comment counts, the pending questions and the requests of the records in the table, e.g. to catch up after the WebSocket reconnects.",
                 "produces": [
                     "application/json"
                 ],
@@ -8558,6 +8558,104 @@
                     },
                     "404": {
                         "description": "Project, table, record, question or reply not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/requests": {
+            "post": {
+                "description": "Ask the bots or the workflows writing a field for one of its actions, such as stopping a task, or for another value of the field.\nThe record is not changed: a record.action event tells the ones writing the field, and the record shows the request until the field changes or\na bot or a workflow comments on the record, except by a report of progress. A newer request replaces the previous one. Any member may ask.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Ask for an action on a record",
+                "operationId": "requestRecord",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Action or value",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RequestRecord"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RecordRequest"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Unknown field or action, or invalid value",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "The record has changed: it does not offer the action any more or already has the value; or a request with the same Idempotency-Key is in progress",
                         "schema": {
                             "type": "string"
                         }
@@ -15145,6 +15243,14 @@
                 "type"
             ],
             "properties": {
+                "action": {
+                    "description": "Action is what is asked for in record.action, the record itself is not changed.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProjectEventAction"
+                        }
+                    ]
+                },
                 "actor": {
                     "description": "Actor is the writer of the event.",
                     "allOf": [
@@ -15154,7 +15260,7 @@
                     ]
                 },
                 "addressed": {
-                    "description": "Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, or whose question is answered or closed by another.",
+                    "description": "Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, whose question is answered or closed by another, or\nworking on the task of record.action.",
                     "type": "array",
                     "items": {
                         "type": "integer"
@@ -15204,7 +15310,7 @@
                     "type": "string"
                 },
                 "ref": {
-                    "description": "Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events.",
+                    "description": "Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events, the record for record.action.",
                     "type": "string"
                 },
                 "summary": {
@@ -15241,6 +15347,33 @@
                         "attention.resolved",
                         "record.action"
                     ]
+                }
+            }
+        },
+        "ProjectEventAction": {
+            "type": "object",
+            "required": [
+                "fieldLabel",
+                "fieldUID",
+                "name"
+            ],
+            "properties": {
+                "actionUID": {
+                    "description": "ActionUID is the action defined in the metadata of the field, e.g. actStop, actRetry and actReevaluate of the agent tasks. It is absent if a value is asked for.",
+                    "type": "string"
+                },
+                "fieldLabel": {
+                    "type": "string"
+                },
+                "fieldUID": {
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name is the name of the action or the text of the value when asked.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is the value asked for, absent for an action."
                 }
             }
         },
@@ -15824,7 +15957,8 @@
             "type": "object",
             "required": [
                 "attentions",
-                "counts"
+                "counts",
+                "requests"
             ],
             "properties": {
                 "attentions": {
@@ -15840,6 +15974,13 @@
                     "additionalProperties": {
                         "type": "integer",
                         "format": "int64"
+                    }
+                },
+                "requests": {
+                    "description": "Requests are the requests not answered yet keyed by record UID, the records without one are omitted.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/RecordRequest"
                     }
                 }
             }
@@ -15873,6 +16014,43 @@
                 },
                 "oldValue": {
                     "description": "OldValue is the cell value before the change, absent if empty."
+                }
+            }
+        },
+        "RecordRequest": {
+            "type": "object",
+            "required": [
+                "by",
+                "createdAt",
+                "fieldUID",
+                "name"
+            ],
+            "properties": {
+                "actionUID": {
+                    "description": "ActionUID is the action of the field, absent if another value is asked for.",
+                    "type": "string"
+                },
+                "by": {
+                    "description": "By is who asks.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordWriter"
+                        }
+                    ]
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "fieldUID": {
+                    "description": "FieldUID is the field asked about.",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name is the name of the action or the text of the value when asked.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is the value asked for, absent for an action."
                 }
             }
         },
@@ -16068,6 +16246,25 @@
                 },
                 "workflowId": {
                     "type": "integer"
+                }
+            }
+        },
+        "RequestRecord": {
+            "type": "object",
+            "required": [
+                "fieldUID"
+            ],
+            "properties": {
+                "actionUID": {
+                    "description": "ActionUID is one of the actions in the metadata of the field, offered with the current value.",
+                    "type": "string"
+                },
+                "fieldUID": {
+                    "description": "FieldUID is the field, e.g. the stage of a task.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is the value asked for instead of an action, in the same format as the record data."
                 }
             }
         },
@@ -16429,6 +16626,14 @@
                     "description": "Data is the cell values keyed by field UID, the system fields are not in it.",
                     "type": "object",
                     "additionalProperties": true
+                },
+                "request": {
+                    "description": "Request is what has been asked of the writer of a field, absent if there is nothing or it has been answered; it is always absent for the public shares.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordRequest"
+                        }
+                    ]
                 },
                 "tableUID": {
                     "description": "TableUID is the table of the record.",
@@ -20189,7 +20394,7 @@
     },
     "securityDefinitions": {
         "BearerAuth": {
-            "description": "A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.\nTokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options. The event stream needs `events` only.\nThe MCP server at `/_/mcp` accepts tokens only, and offers the tools of their scopes: `read` and `write` like the REST API, and `events` for the event stream. See docs/mcp.md.\nTokens can not call the admin console, the account, session, sign-in method, token and inbox routes, or the WebSockets.\nThey can not delete a project or transfer its ownership, create or delete the API keys of a workflow, create, test, update or delete a credential, or manage the webhooks either.\nThe record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.",
+            "description": "A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.\nTokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options. The event stream needs `events` only.\nThe MCP server at `/_/mcp` accepts tokens only, and offers the tools of their scopes: `read` and `write` like the REST API, and `events` for the event stream. See docs/mcp.md.\nTokens can not call the admin console, the account, session, sign-in method, token and inbox routes, or the WebSockets.\nThey can not delete a project or transfer its ownership, create or delete the API keys of a workflow, create, test, update or delete a credential, or manage the webhooks either.\nThe record and comment creation, the record update and the record requests accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.",
             "type": "apiKey",
             "name": "Authorization",
             "in": "header"

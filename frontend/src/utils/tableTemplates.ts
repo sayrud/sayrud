@@ -1,4 +1,4 @@
-import type { FieldMetadata, FieldRole, FieldType, MemberMetadata, QueryFilter, SelectOption, ViewConfig, ViewType, WriterKind } from '@/types/bitable'
+import type { FieldAction, FieldMetadata, FieldRole, FieldType, MemberMetadata, QueryFilter, SelectOption, ViewConfig, ViewType, WriterKind } from '@/types/bitable'
 import { t } from '../i18n/translate.ts'
 import { ME_FILTER_VALUE } from './directory.ts'
 import { defaultMetadata } from './fieldTypes.ts'
@@ -88,6 +88,16 @@ const outcomeNames: Record<keyof typeof TASK_OUTCOMES, () => string> = {
 }
 export const taskOutcomeName = (outcome: keyof typeof TASK_OUTCOMES) => outcomeNames[outcome]()
 
+/** What the people ask the agent for, the UIDs are in the events. */
+function taskActions(): FieldAction[] {
+  const { queued, review, blocked, failed, ended, ...active } = TASK_STAGES
+  return [
+    { uid: 'actStop', name: t('agentTask.stop'), icon: 'stop', confirm: t('agentTask.stopConfirm'), options: [queued, ...Object.values(active), review, blocked, failed] },
+    { uid: 'actRetry', name: t('agentTask.retry'), icon: 'retry', options: [blocked, failed] },
+    { uid: 'actReevaluate', name: t('agentTask.reevaluate'), icon: 'evaluate', options: [queued, review, ended] },
+  ]
+}
+
 function optionsOf<K extends string>(uids: Record<K, string>, names: Record<K, () => string>, colors: Record<K, number>): SelectOption[] {
   return (Object.keys(uids) as K[]).map((key) => ({ uid: uids[key], name: names[key](), color: colors[key] }))
 }
@@ -101,7 +111,7 @@ export function agentTaskTable(botId?: number): TableContent {
 
   const title = newField(t('agentTask.title'), 'text')
   const request = newField(t('agentTask.request'), 'long_text')
-  const stage = newField(t('agentTask.stage'), 'single_select', { options: optionsOf(TASK_STAGES, stageNames, STAGE_COLORS), default: TASK_STAGES.queued }, { writers, role: 'stage' })
+  const stage = newField(t('agentTask.stage'), 'single_select', { options: optionsOf(TASK_STAGES, stageNames, STAGE_COLORS), default: TASK_STAGES.queued, actions: taskActions() }, { writers, role: 'stage' })
   const report = newField(t('agentTask.report'), 'long_text', {}, { writers, role: 'report' })
   const agent = newField(t('agentTask.agent'), 'member', member({ botsOnly: true, ...(botId && { default: [botId] }) }), { role: 'agent' })
   const requester = newField(t('agentTask.requester'), 'member', member({ default: [ME_FILTER_VALUE] }), { role: 'requester' })

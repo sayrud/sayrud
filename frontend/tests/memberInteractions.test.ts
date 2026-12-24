@@ -88,15 +88,17 @@ test('historical member columns keep their cards but reject creation and incomin
   assert.deepEqual(creations, [{ member: [1] }, {}], 'current members and unassigned columns accept new cards')
 })
 
-test('the cards of a field written by others are not moved, and the new ones start in its default column', async (t) => {
+test('moving a card of a field written by others only asks for it, and the new ones start in its default column', async (t) => {
   const options = ['queued', 'done', 'gone'].map((uid) => ({ uid, name: uid }))
   const stage = { uid: 'stage', type: 'single_select', writers: ['bot'], metadata: { options, default: 'queued' } } as unknown as SLField
   const record = { uid: 'record', data: { stage: 'queued' } } as unknown as SLRecord
   const updates: unknown[][] = []
   const creations: unknown[] = []
+  const requests: unknown[][] = []
   const store = {
     canEdit: true, fields: [stage], recordMap: new Map([[record.uid, record]]), ctx: new engine.TableContext([stage]),
     updateCell: (...args: unknown[]) => updates.push(args),
+    requestRecord: async (...args: unknown[]) => { requests.push(args) },
     createRecord: async (data: unknown) => { creations.push(data) },
   }
   const { state } = setup<{
@@ -118,7 +120,12 @@ test('the cards of a field written by others are not moved, and the new ones sta
     await state.addCard(col)
   }
   assert.deepEqual(updates, [])
+  assert.deepEqual(requests, [[record.uid, { fieldUID: stage.uid, value: 'done' }]], 'the column of the card needs no request')
   assert.deepEqual(creations, [{}], 'only the default column accepts new cards')
+  store.canEdit = false
+  state.dragRecord.value = record.uid
+  state.onColumnDrop(state.columns.value[1]!)
+  assert.equal(requests.length, 1)
 })
 
 test('a late member response from the previous project cannot replace the current directory', async (t) => {

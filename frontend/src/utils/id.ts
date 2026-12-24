@@ -12,6 +12,7 @@ export const newTableUID = () => 'tbl' + randstr(13)
 export const newFieldUID = () => 'fld' + randstr(7)
 export const newRecordUID = () => 'rec' + randstr(11)
 export const newOptionUID = () => 'opt' + randstr(6)
+export const newActionUID = () => 'act' + randstr(7)
 export const newViewUID = () => 'viw' + randstr(10)
 export const newProjectUID = () => 'prj' + randstr(10)
 

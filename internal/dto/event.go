@@ -24,13 +24,14 @@ type Event struct {
 	RecordUID string `json:"recordUID,omitempty"`
 	// Actor is the writer of the event.
 	Actor EventActor `json:"actor"`
-	// Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, or whose question is answered or closed by another.
+	// Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, whose question is answered or closed by another, or
+	// working on the task of record.action.
 	Addressed []int64 `json:"addressed"`
 	// Summary is the event as text in the language of the request, truncated to 500 characters.
 	Summary string `json:"summary"`
 	// Truncated reports the summary or any value is shortened, the full content is read from Ref.
 	Truncated bool `json:"truncated"`
-	// Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events.
+	// Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events, the record for record.action.
 	Ref string `json:"ref,omitempty"`
 	// Changes are the fields of a record event: all the non-empty fields when created, the changed fields when updated.
 	Changes []*EventChange `json:"changes,omitempty"`
@@ -38,6 +39,8 @@ type Event struct {
 	Comment *EventComment `json:"comment,omitempty"`
 	// Attention is the end of the question of attention.resolved, whose comment is Comment.
 	Attention *EventAttention `json:"attention,omitempty"`
+	// Action is what is asked for in record.action, the record itself is not changed.
+	Action *EventAction `json:"action,omitempty"`
 	// Table is the deleted table of table.deleted.
 	Table *EventTable `json:"table,omitempty"`
 } // @name ProjectEvent
@@ -89,6 +92,18 @@ type EventAttention struct {
 	// AnswerID is the comment ID of the reply answering the question, whose comment.created event with the answers comes before this one.
 	AnswerID int64 `json:"answerId,omitempty"`
 } // @name ProjectEventAttention
+
+// EventAction is an action or another value of a field someone asks for, e.g. by moving a card to a column which only the agents write.
+type EventAction struct {
+	FieldUID   string `json:"fieldUID"`
+	FieldLabel string `json:"fieldLabel"`
+	// ActionUID is the action defined in the metadata of the field, e.g. actStop, actRetry and actReevaluate of the agent tasks. It is absent if a value is asked for.
+	ActionUID string `json:"actionUID,omitempty"`
+	// Name is the name of the action or the text of the value when asked.
+	Name string `json:"name"`
+	// Value is the value asked for, absent for an action.
+	Value historyValue `json:"value,omitempty"`
+} // @name ProjectEventAction
 
 // Mention is a user mentioned by a comment.
 type Mention struct {

@@ -27,6 +27,8 @@ type Record struct {
 	CommentCount int64 `json:"commentCount,omitempty"`
 	// Attention is the pending question of a bot on the record, absent if there is none; it is always absent for the public shares.
 	Attention *db.RecordAttention `json:"attention,omitempty"`
+	// Request is what has been asked of the writer of a field, absent if there is nothing or it has been answered; it is always absent for the public shares.
+	Request *db.RecordRequest `json:"request,omitempty"`
 } // @name SLRecord
 
 func ToRecord(table *db.SLTable, record *db.SLRecord) *Record {
@@ -43,6 +45,7 @@ func ToRecord(table *db.SLTable, record *db.SLRecord) *Record {
 		UpdatedBy:    writerOf(record.UpdatedBy()),
 		CommentCount: record.CommentCount,
 		Attention:    record.Attention,
+		Request:      record.Request,
 	}
 }
 
