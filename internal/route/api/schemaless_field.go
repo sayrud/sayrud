@@ -106,6 +106,8 @@ func fieldErrorResponse(err error) (statusCode int, msg string, ok bool) {
 		return http.StatusBadRequest, "field::invalid_type", true
 	case errors.Is(err, db.ErrInvalidFieldWriters):
 		return http.StatusBadRequest, "field::invalid_writers", true
+	case errors.Is(err, db.ErrInvalidFieldRole):
+		return http.StatusBadRequest, "field::invalid_role", true
 	default:
 		return 0, "", false
 	}
@@ -154,7 +156,7 @@ func createRelationFields(ctx context.Context, hub *collab.Hub, project *db.Proj
 		actions = append(actions, collab.Action{
 			Action:   collab.ActionAddField,
 			FieldUID: uids[i],
-			Field:    &collab.FieldAttrs{Label: &label, Type: &field.Type, Metadata: field.Metadata, Writers: field.Writers},
+			Field:    &collab.FieldAttrs{Label: &label, Type: &field.Type, Metadata: field.Metadata, Writers: field.Writers, Role: field.Role},
 		})
 	}
 	if err := commitFields(ctx, hub, project, table, actions...); err != nil {
@@ -308,6 +310,7 @@ func (schemalessRoute) CreateFields(ctx context.Context, hub *collab.Hub, projec
 				Metadata:  metadata,
 				Position:  position,
 				Writers:   writers,
+				Role:      field.Role,
 			})
 			if err != nil {
 				return errors.Wrap(err, "create")

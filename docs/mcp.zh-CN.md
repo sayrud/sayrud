@@ -25,7 +25,7 @@ Bot 的权限不会超过它的归属人。如果想让 Agent 以你自己的身
 | 权限范围 | 工具 |
 | --- | --- |
 | 读取 `read` | `list_projects`、`list_tables`、`list_members`、`get_table_schema`、`query_records`、`get_record`、`get_record_timeline`、`get_timeline_item` |
-| 写入 `write` | `create_record`、`update_record`、`add_comment` |
+| 写入 `write` | `create_record`、`update_record`、`add_comment`，Bot 另有 `write_report` |
 | 事件 `events` | `read_events`、`get_event` |
 
 各范围互不包含，多数 Agent 需要 `read` 和 `write`。
@@ -123,16 +123,35 @@ curl https://sayrud.example.com/_/mcp \
 | --- | --- |
 | `list_projects`、`list_tables`、`list_members` | 查项目和数据表的 UID、用户的 ID。 |
 | `get_table_schema` | 数据表的字段、类型和选项。记录数据按字段 UID 作键，单选和多选的值是选项 UID。 |
-| `query_records` | 筛选、排序、分页查询记录。筛选值 `@me` 表示令牌的用户。 |
+| `query_records` | 筛选、排序、分页查询记录。筛选值 `@me` 表示令牌的用户，条件可以用 `or` 带上备选条件。 |
 | `get_record` | 单条记录，值完整返回。 |
 | `get_record_timeline` | 一条记录的评论和字段修改，合并在一条时间线里。 |
 | `get_timeline_item` | 一条评论的全文，或一次修改的完整新旧值。 |
 | `read_events`、`get_event` | 项目在某个游标之后发生的事。不会等待新事件，需要长轮询时用 `GET /_/projects/{projectUID}/events`。 |
-| `create_record`、`update_record` | 写记录。更新只改传入的字段，`null` 清空字段；限定由其他写入者填写的字段不能修改。 |
+| `create_record`、`update_record` | 写记录。新建时没有传的字段取默认值；更新只改传入的字段，`null` 清空字段；限定由其他写入者填写的字段不能修改。 |
 | `add_comment` | 在记录下评论或回复，`<@ID>` 提及成员。 |
+| `write_report` | 汇报任务，仅供 Bot 使用，见 [Agent 任务](#agent-任务)。 |
 
 写入与网页和 REST API 走同一条路径：以令牌的用户记入修改历史和事件流，立即推送到打开的网页，并触发工作流和字段捷径。
 工具不提供删除、修改字段和上传文件，需要时用 REST API。
+
+### Agent 任务
+
+在网页的新建菜单里用模板 **Agent 任务** 建一张表，就可以把工作交给 Agent：人新建任务并指派给 Bot，Bot 用 `write_report` 汇报：
+
+| `status` | 什么时候用 | 任务的阶段 |
+| --- | --- | --- |
+| `progress` | Agent 还在继续做 | 工作中 |
+| `waiting` | 要等别的事情发生，例如 CI 跑完 | 等待触发 |
+| `ready` | 结果可以交给人看了 | 等待评审 |
+| `blocked`、`failed` | 没有人介入就做不下去 | 受阻、失败 |
+| `ended` | 任务结束，带 `outcome`：`completed`（默认）、`merged`、`closed`、`stopped`、`dropped` | 已结束 |
+
+Report 是一条评论，同时更新任务的阶段、最新 Report、结局和结束时间。这些字段对人是锁定的，人在评论里答复。阶段的选项改名后 UID 不变：
+`optQueued`、`optWorking`、`optAnswer`、`optReview`、`optBlocked`、`optFailed`、`optWaiting`、`optEnded`。
+
+Agent 查询角色为 `agent` 的字段等于 `@me` 的任务，或读取 `addressed` 里有自己 ID 的事件，就能找到自己的工作。请使用有编辑权限的 Bot 的
+令牌：个人访问令牌的身份是人，不能写 Report。
 
 ### 先摘要，按需展开
 

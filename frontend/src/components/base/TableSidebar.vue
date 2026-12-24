@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Message, Modal } from '@arco-design/web-vue'
-import { ChevronsLeft, Copy, Ellipsis, FileUp, Link, LoaderCircle, Pencil, Plus, Search, Table2, Trash, Workflow as WorkflowIcon, X } from '@lucide/vue'
+import { ChevronsLeft, Copy, Ellipsis, FileUp, LayoutTemplate, Link, LoaderCircle, Pencil, Plus, Search, Table2, Trash, Workflow as WorkflowIcon, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -15,6 +15,7 @@ import { METHOD_COLORS, triggerMetaOf } from '@/utils/workflow'
 import { moveSidebarItem, orderSidebarItems } from '@/utils/sidebarOrder'
 import AppearanceIcon from '@/components/common/AppearanceIcon.vue'
 import ImportDialog from './ImportDialog.vue'
+import TableTemplateDialog from './TableTemplateDialog.vue'
 
 const { t } = useI18n()
 
@@ -76,6 +77,7 @@ const renaming = ref<string | null>(null)
 const renameText = ref('')
 const creating = ref(false)
 const importVisible = ref(false)
+const templateVisible = ref(false)
 /** Table to import into, empty to import as a new table. */
 const importTableUID = ref('')
 
@@ -416,6 +418,10 @@ function openActions(e: MouseEvent, uid: string, name: string) {
             <template #icon><Table2 :size="15" /></template>
             {{ t('tableSidebar.create') }}
           </a-doption>
+          <a-doption @click="templateVisible = true">
+            <template #icon><LayoutTemplate :size="15" /></template>
+            {{ t('tableTemplate.title') }}
+          </a-doption>
           <a-doption @click="openImport()">
             <template #icon><FileUp :size="15" /></template>
             {{ t('import.menuNewTable') }}
@@ -525,6 +531,7 @@ function openActions(e: MouseEvent, uid: string, name: string) {
       @lostpointercapture="stopResize"
       @keydown="resizeWithKey"
     />
+    <TableTemplateDialog v-model:visible="templateVisible" @created="(uid) => emit('select', uid)" />
     <ImportDialog v-model:visible="importVisible" :table-uid="importTableUID || undefined" @open="(uid) => emit('select', uid)" />
   </aside>
 </template>

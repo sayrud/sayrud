@@ -360,6 +360,8 @@ func TestRelationOfWritePaths(t *testing.T) {
 // recordingWorkflows records the record changes handed to the workflows as "<table> <kind>".
 type recordingWorkflows struct {
 	changes []string
+	// comments is the number of the comments handed to the workflows.
+	comments int
 }
 
 func (w *recordingWorkflows) RecordsChanged(_ context.Context, _ *gorm.DB, _ *db.Project, table *db.SLTable, _ Origin, events []RecordEvent) (int, error) {
@@ -370,6 +372,7 @@ func (w *recordingWorkflows) RecordsChanged(_ context.Context, _ *gorm.DB, _ *db
 }
 
 func (w *recordingWorkflows) CommentCreated(context.Context, *gorm.DB, *db.Project, *db.SLTable, Origin, CommentEvent) (int, error) {
+	w.comments++
 	return 0, nil
 }
 

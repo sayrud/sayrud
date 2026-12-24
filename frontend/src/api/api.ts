@@ -396,6 +396,15 @@ export interface CommentMention {
   userId: number;
 }
 
+export interface CommentReport {
+  /** Outcome is how the task ended, only for ended and completed by default. */
+  outcome?: "completed" | "merged" | "closed" | "stopped" | "dropped";
+  /** Status decides the stage of the task. */
+  status: "progress" | "waiting" | "ready" | "blocked" | "failed" | "ended";
+  /** URL is an optional web address of the details. */
+  url?: string;
+}
+
 export interface CreateAccessToken {
   /** ExpiresAt is in the future, the token never expires if it is empty. */
   expiresAt?: string;
@@ -455,6 +464,18 @@ export interface CreateField {
    * A relation field takes `{"tableUID": "...", "multiple": true, "twoWay": false}`, twoWay adds a field linking back to the linked table.
    */
   metadata?: Record<string, any>;
+  /**
+   * Role is the part the field plays in a table of agent tasks, by which the reports of the agents find the fields to write. stage and outcome are
+   * single_select, report is long_text, ended_at is datetime, and the others are member fields.
+   */
+  role?:
+    | "stage"
+    | "outcome"
+    | "report"
+    | "ended_at"
+    | "agent"
+    | "requester"
+    | "watchers";
   type:
     | "text"
     | "long_text"
@@ -492,10 +513,12 @@ export interface CreateRecord {
 export interface CreateRecordComment {
   /** Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as <@userID>. */
   body: string;
-  /** Kind must be comment if set, the other kinds are reserved. */
-  kind?: "comment";
+  /** Kind is comment by default. The bots write a report with report, whose body tells what is done or needed. */
+  kind?: "comment" | "report";
   /** ReplyToID is the comment of the record replied to, omitted for a root comment. */
   replyToId?: number;
+  /** Report is the status of the task, only for a report. */
+  report?: CommentReport;
 }
 
 export interface CreateTable {
@@ -595,6 +618,15 @@ export interface FieldAttrs {
   label?: string;
   /** Metadata is the type-specific configuration, e.g. select options or the formula expression. */
   metadata?: Record<string, any>;
+  /** Role is the part the field plays in the agent tasks of the table for field.add, omitted for the ordinary fields. */
+  role?:
+    | "stage"
+    | "outcome"
+    | "report"
+    | "ended_at"
+    | "agent"
+    | "requester"
+    | "watchers";
   /** Shortcut is the optional shortcut of the new field for field.add. */
   shortcut?: FieldShortcut;
   /** Type is the type of the field, the values are converted for field.setType. */
@@ -1173,6 +1205,8 @@ export interface ProjectEventComment {
   kind: "comment" | "report" | "attention";
   mentions: ProjectEventMention[];
   replyToId: number;
+  /** Report is the status of a report, absent for the other kinds and the deleted reports. */
+  report?: CommentReport;
   rootId: number;
 }
 
@@ -1243,6 +1277,8 @@ export interface QueryRecords {
 export interface QueryRecordsFilter {
   fieldUID: string;
   operation: "eq" | "neq" | "gt" | "lt" | "gte" | "lte" | "in" | "nin" | "like";
+  /** Or are the alternatives, the condition is met if it or any of them is. */
+  or?: QueryRecordsFilter[];
   /**
    * Value is a JSON array (e.g. `["a","b"]`) for in / nin, and a single value for other operations.
    * The member, created_by and updated_by fields take user IDs, and `@me` stands for the requester. The relation fields take record UIDs.
@@ -1285,7 +1321,7 @@ export interface RecordComment {
   editedAt?: string;
   /** ID is the comment ID, used to reply to, edit and delete it. */
   id: number;
-  /** Kind is comment, the other kinds are reserved. */
+  /** Kind is comment, report, or the reserved attention. */
   kind: "comment" | "report" | "attention";
   /** Mentions are the users mentioned by the body. */
   mentions: CommentMention[];
@@ -1295,6 +1331,8 @@ export interface RecordComment {
   replies?: RecordComment[];
   /** ReplyToID is the comment replied to, 0 for the roots. */
   replyToId?: number;
+  /** Report is the status of a report, absent for the other kinds. */
+  report?: CommentReport;
   /** RootID is the root comment of a reply, 0 for the roots. */
   rootId?: number;
 }
@@ -1333,6 +1371,8 @@ export interface RecordTimelineComment {
   kind: "comment" | "report" | "attention";
   mentions: CommentMention[];
   replyToId: number;
+  /** Report is the status of a report, absent for the other kinds. */
+  report?: CommentReport;
   rootId: number;
 }
 
@@ -1429,6 +1469,15 @@ export interface SLField {
   metadata: Record<string, any>;
   /** Position is the order of the field in the table, starting from 0. The first field is the primary field. */
   position: number;
+  /** Role is the part the field plays in a table of agent tasks, absent for the ordinary fields. */
+  role?:
+    | "stage"
+    | "outcome"
+    | "report"
+    | "ended_at"
+    | "agent"
+    | "requester"
+    | "watchers";
   /** Shortcut generates the cell values from the other fields, it is absent if the values are edited by the users. */
   shortcut?: FieldShortcut;
   /** TableUID is the table of the field. */
@@ -6398,7 +6447,7 @@ export class Api<
       }),
 
     /**
-     * @description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots. Mention a member with <@userID>, the online members mentioned are told over WebSocket.
+     * @description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots. Mention a member with <@userID>, the online members mentioned are told over WebSocket. The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage, the latest report and the outcome of the record in the same transaction, and it can not be edited afterwards.
      *
      * @tags Record comments
      * @name CreateRecordComment
@@ -6448,7 +6497,7 @@ export class Api<
       }),
 
     /**
-     * @description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told.
+     * @description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports can not be edited.
      *
      * @tags Record comments
      * @name UpdateRecordComment

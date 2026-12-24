@@ -228,6 +228,18 @@ function filterUserIds(ctx: TableContext, values: string[]): number[] {
   })
 }
 
+/** The condition and its alternatives. */
+export function filterConditions(filter: QueryFilter): QueryFilter[] {
+  return [filter, ...(filter.or ?? []).flatMap(filterConditions)]
+}
+
+/** The filter met by any of the conditions, undefined if there are none. */
+export function joinConditions(conditions: QueryFilter[]): QueryFilter | undefined {
+  const [first, ...rest] = conditions.map(({ or: _or, ...condition }) => condition)
+  return first && { ...first, ...(rest.length && { or: rest }) }
+}
+
+/** Whether the record meets the condition itself, regardless of its alternatives. */
 export function matchFilter(ctx: TableContext, record: SLRecord, filter: QueryFilter): boolean {
   const field = ctx.field(filter.fieldUID)
   if (!field) return true
@@ -360,15 +372,18 @@ export interface QueryInput {
 
 /** Returns the records filtered, grouped and sorted, in creation order if there is no sort. */
 export function queryRecords(ctx: TableContext, records: SLRecord[], input: QueryInput): SLRecord[] {
-  const filters = (input.filter ?? []).filter((f) => ctx.field(f.fieldUID) && isFilterComplete(f))
+  const filters = (input.filter ?? [])
+    .map((f) => filterConditions(f).filter((c) => ctx.field(c.fieldUID) && isFilterComplete(c)))
+    .filter((conditions) => conditions.length)
+  const matches = (r: SLRecord, conditions: QueryFilter[]) => conditions.some((c) => matchFilter(ctx, r, c))
   let rows = records
   if (filters.length) {
     rows = records.filter(
       (r) =>
         input.keep?.has(r.uid) ||
         (input.conjunction === 'or'
-          ? filters.some((f) => matchFilter(ctx, r, f))
-          : filters.every((f) => matchFilter(ctx, r, f))),
+          ? filters.some((conditions) => matches(r, conditions))
+          : filters.every((conditions) => matches(r, conditions))),
     )
   }
   const orders: QuerySort[] = [

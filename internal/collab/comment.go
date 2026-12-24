@@ -28,6 +28,8 @@ var (
 	ErrCommentDeleted = errors.New("the comment has been deleted")
 	// ErrInvalidMention means a mentioned user is not a member of the project.
 	ErrInvalidMention = errors.New("invalid mention")
+	// ErrReportNotEditable means the comment is a report, by which the task has been updated.
+	ErrReportNotEditable = errors.New("the report can not be edited")
 )
 
 // MentionPattern matches a mention `<@userID>` in a comment body, the ID does not change when the user is renamed.
@@ -62,8 +64,10 @@ type Comment struct {
 	RootID int64 `json:"rootId,omitempty"`
 	// ReplyToID is the comment replied to, 0 for the roots.
 	ReplyToID int64 `json:"replyToId,omitempty"`
-	// Kind is comment, the other kinds are reserved.
+	// Kind is comment, report, or the reserved attention.
 	Kind string `json:"kind" enums:"comment,report,attention"`
+	// Report is the status of a report, absent for the other kinds.
+	Report *db.CommentReport `json:"report,omitempty"`
 	// Mentions are the users mentioned by the body.
 	Mentions []db.CommentMention `json:"mentions"`
 	// Deleted marks the placeholder of a deleted root comment which still has replies.
@@ -90,6 +94,7 @@ func NewComment(recordUID string, c *db.SLRecordComment) *Comment {
 		RootID:    c.RootID,
 		ReplyToID: c.ReplyToID,
 		Kind:      string(c.Kind),
+		Report:    c.Report(),
 		Mentions:  mentions,
 		Deleted:   c.DeletedAt != nil,
 		EditedAt:  c.EditedAt,
@@ -230,6 +235,8 @@ type CommentOptions struct {
 	Body string
 	// ReplyToID is the live comment of the same record replied to, 0 for a root comment.
 	ReplyToID int64
+	// Report is the status of a report, nil for a plain comment.
+	Report *db.CommentReport
 }
 
 // createComment creates the comment in the transaction and enqueues the workflows it triggers.
@@ -258,7 +265,7 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, events *txEvents, 
 		return nil, false, err
 	}
 	author := origin.Writer()
-	comment, err := comments.Create(ctx, db.CreateSLRecordCommentOptions{
+	options := db.CreateSLRecordCommentOptions{
 		SLTableID:  table.ID,
 		SLRecordID: record.ID,
 		Author:     author,
@@ -267,7 +274,11 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, events *txEvents, 
 		ReplyToID:  opts.ReplyToID,
 		Kind:       db.SLRecordCommentKindComment,
 		Mentions:   mentions,
-	})
+	}
+	if opts.Report != nil {
+		options.Kind, options.Payload = db.SLRecordCommentKindReport, &db.CommentPayload{Report: opts.Report}
+	}
+	comment, err := comments.Create(ctx, options)
 	if err != nil {
 		return nil, false, err
 	}
@@ -277,7 +288,8 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, events *txEvents, 
 	}
 
 	queued := false
-	if h.workflows != nil && project != nil {
+	// The reports are frequent and the comment triggers are for the discussions, the record triggers follow the stage of the task.
+	if h.workflows != nil && project != nil && comment.Kind == db.SLRecordCommentKindComment {
 		n, err := h.workflows.CommentCreated(ctx, tx, project, table, origin, CommentEvent{
 			Record:  latest,
 			Comment: comment,
@@ -311,7 +323,7 @@ func (h *Hub) CreateComment(ctx context.Context, project *db.Project, table *db.
 }
 
 // UpdateComment replaces the body of the live comment by origin and parses its mentions again, the users newly mentioned are told.
-// It returns ErrCommentDeleted if the comment has been deleted, and the same errors as CreateComment for the body.
+// It returns ErrCommentDeleted if the comment has been deleted, ErrReportNotEditable if it is a report, and the same errors as CreateComment for the body.
 func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, commentID int64, body string) (*Comment, error) {
 	var notice *commentNotice
 	events := newTxEvents(table.ProjectID)
@@ -326,6 +338,9 @@ func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.
 		}
 		if previous.DeletedAt != nil {
 			return ErrCommentDeleted
+		}
+		if previous.Kind == db.SLRecordCommentKindReport {
+			return ErrReportNotEditable
 		}
 		mentions, err := parseMentions(ctx, tx, table.ProjectID, body, previous.Mentions)
 		if err != nil {
@@ -394,6 +409,10 @@ func (h *Hub) DeleteComment(ctx context.Context, project *db.Project, table *db.
 // CreateComment creates a comment on the record of the table by the writer of the batch, the subscribers are notified after committing.
 // It returns db.ErrSLRecordNotFound if the record does not belong to the table, and the same errors as Hub.CreateComment for the body.
 func (b *Batch) CreateComment(table *db.SLTable, recordUID, body string) (*db.SLRecordComment, error) {
+	return b.createComment(table, recordUID, CommentOptions{Body: body})
+}
+
+func (b *Batch) createComment(table *db.SLTable, recordUID string, opts CommentOptions) (*db.SLRecordComment, error) {
 	record, err := db.NewSLRecordsStore(b.tx).GetByUID(b.ctx, recordUID)
 	if err != nil {
 		return nil, err
@@ -401,7 +420,7 @@ func (b *Batch) CreateComment(table *db.SLTable, recordUID, body string) (*db.SL
 	if record.SLTableID != table.ID {
 		return nil, db.ErrSLRecordNotFound
 	}
-	notice, queued, err := b.hub.createComment(b.ctx, b.tx, b.events, b.project, table, record, b.origin, CommentOptions{Body: body})
+	notice, queued, err := b.hub.createComment(b.ctx, b.tx, b.events, b.project, table, record, b.origin, opts)
 	if err != nil {
 		return nil, err
 	}

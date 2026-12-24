@@ -121,6 +121,9 @@ func (a *applier) checkWrite(validator *routeutil.RecordValidator, values, data,
 		if errors.Is(err, routeutil.ErrInvalidMember) {
 			return rejectf("collab::invalid_member")
 		}
+		if errors.Is(err, routeutil.ErrNotBot) {
+			return rejectf("record::bots_only")
+		}
 		return err
 	}
 	return nil
@@ -460,11 +463,14 @@ func (a *applier) addField(action Action) (*Action, error) {
 		Position:  len(a.fields),
 		Shortcut:  shortcut,
 		Writers:   writers,
+		Role:      action.Field.Role,
 	})
 	if err != nil {
 		switch {
 		case errors.Is(err, db.ErrUnexpectedType):
 			return nil, rejectf("collab::invalid_field_type")
+		case errors.Is(err, db.ErrInvalidFieldRole):
+			return nil, rejectf("field::invalid_role")
 		case errors.Is(err, db.ErrSLFieldExists):
 			return nil, rejectf("collab::field_exists")
 		default:

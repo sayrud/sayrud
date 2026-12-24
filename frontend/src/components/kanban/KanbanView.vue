@@ -8,8 +8,9 @@ import SelectTag from '@/components/cell/SelectTag.vue'
 import { openMenu } from '@/composables/useContextMenu'
 import { keepRecordInView, useViewData } from '@/composables/useViewData'
 import { useBaseStore } from '@/stores/base'
-import type { SelectOption, SLField, SLRecord, SLView } from '@/types/bitable'
-import { directory, memberIds } from '@/utils/directory'
+import type { MemberMetadata, SelectOption, SLField, SLRecord, SLView } from '@/types/bitable'
+import { memberChoices, memberIds } from '@/utils/directory'
+import { queryRecords } from '@/utils/engine'
 import { isKanbanGroupField } from '@/utils/fieldTypes'
 import { defaultValueOf } from '@/utils/format'
 import { newOptionUID } from '@/utils/id'
@@ -27,6 +28,9 @@ const groupField = computed(() => {
   const f = store.fields.find((x) => x.uid === props.view.config.kanbanFieldUID)
   return f && isKanbanGroupField(f) ? (f as SLField<'single_select' | 'member'>) : undefined
 })
+/** The group field is written by others, so the cards can not be moved, and the new ones start in the column of the default value. */
+const locked = computed(() => !!groupField.value && isLockedField(groupField.value))
+
 /** Grouping by a single member field, the columns are the members instead of the options. */
 const byMember = computed(() => groupField.value?.type === 'member')
 const options = computed<SelectOption[]>(() => (groupField.value?.type === 'single_select' ? (groupField.value as SLField<'single_select'>).metadata.options ?? [] : []))
@@ -41,7 +45,7 @@ interface Column {
 
 /** Keys of the member columns: the members, then the users who left but still have cards. */
 function memberKeys(g: SLField): string[] {
-  const keys = directory.value.members.map((u) => String(u.id))
+  const keys = memberChoices(g.metadata as MemberMetadata).map((u) => String(u.id))
   for (const r of searchedRows.value) {
     const id = memberIds(r.data[g.uid])[0]
     if (id && !keys.includes(String(id))) keys.push(String(id))
@@ -60,11 +64,21 @@ const columns = computed<Column[]>(() => {
     map.get(key)!.push(r)
   }
   if (byMember.value) return [{ key: '', records: map.get('')! }, ...keys.map((k) => ({ key: k, userId: Number(k), records: map.get(k)! }))]
-  return [
+  const list: Column[] = [
     { key: '', records: map.get('')! },
     ...options.value.map((o) => ({ key: o.uid, option: o, records: map.get(o.uid)! })),
   ]
+  // The cards of a locked field are not dragged to the columns, so the ones filtered out of the view are left out, and so is the one without a value unless the
+  // new cards start in it.
+  return locked.value ? list.filter((col) => col.records.length || (col.key ? isShown(g, col.key) : canAdd(col))) : list
 })
+
+/** Whether the conditions of the view on the group field alone let the option through. */
+function isShown(g: SLField, option: string) {
+  const { filter, conjunction } = props.view.config
+  const own = conjunction === 'and' ? filter.filter((f) => f.fieldUID === g.uid && !f.or?.length) : []
+  return queryRecords(store.ctx, [{ data: { [g.uid]: option } } as unknown as SLRecord], { filter: own }).length > 0
+}
 
 /** Value of the group field for the cards in the column. */
 function columnValue(col: Column) {
@@ -72,11 +86,8 @@ function columnValue(col: Column) {
   return byMember.value ? [Number(col.key)] : col.key
 }
 
-/** The group field is written by others, so the cards can not be moved, and the new ones start in the column of the default value. */
-const locked = computed(() => !!groupField.value && isLockedField(groupField.value))
-
 function canAssign(col: Column) {
-  return store.canEdit && !locked.value && (!col.userId || directory.value.members.some((u) => u.id === col.userId))
+  return store.canEdit && !locked.value && (!col.userId || memberChoices(groupField.value!.metadata as MemberMetadata).some((u) => u.id === col.userId))
 }
 
 function canAdd(col: Column) {

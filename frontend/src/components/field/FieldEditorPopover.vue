@@ -7,7 +7,8 @@ import { useI18n } from 'vue-i18n'
 import type { FieldShortcutManifest } from '@/api/shortcut'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { useBaseStore } from '@/stores/base'
-import type { FieldMetadata, FieldShortcut, FieldType, OptionReference, RelationMetadata, SelectOption, WriterKind } from '@/types/bitable'
+import type { FieldMetadata, FieldShortcut, FieldType, MemberMetadata, OptionReference, RelationMetadata, SelectOption, WriterKind } from '@/types/bitable'
+import { ME_FILTER_VALUE, memberChoices } from '@/utils/directory'
 import { DATE_FORMATS, defaultMetadata, FIELD_TYPES, fieldTypeInfo, isReadOnlyField, isSystemField, NUMBER_FORMATS, type FieldTypeInfo } from '@/utils/fieldTypes'
 import { formatNumber } from '@/utils/format'
 import { expToDisplay } from '@/utils/formula'
@@ -37,6 +38,8 @@ const type = ref<FieldType>('text')
 // The metadata structure varies with the field type, it is edited loosely in the form and narrowed when saving.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Dynamic form metadata is narrowed when saving.
 const md = ref<Record<string, any>>({})
+type MemberDefault = NonNullable<MemberMetadata['default']>
+
 const saving = ref(false)
 const formulaVisible = ref(false)
 const labelInput = ref<{ focus: () => void }>()
@@ -215,6 +218,22 @@ const peerField = computed(() =>
   md.value.twoWay && md.value.peerFieldUID && !retargeted.value ? linkedTables.value.get(md.value.tableUID)?.fields.find((f) => f.uid === md.value.peerFieldUID) : undefined,
 )
 
+/** The default members, a single value unless the field allows more. */
+const memberDefault = computed({
+  get: () => {
+    const list = (md.value.default ?? []) as MemberDefault
+    return md.value.multiple ? list : list[0]
+  },
+  set: (v) => { md.value.default = [v ?? []].flat() },
+})
+
+/** Leaves out the settings not in use, and the default members who can not be chosen. */
+function memberMetadata({ default: list, botsOnly, ...metadata }: Record<string, unknown>): Record<string, unknown> {
+  const allowed = new Set<string | number>([...(botsOnly ? [] : [ME_FILTER_VALUE]), ...memberChoices({ botsOnly: !!botsOnly }).map((u) => u.id)])
+  const defaults = ((list ?? []) as MemberDefault).filter((v) => allowed.has(v)).slice(0, metadata.multiple ? undefined : 1)
+  return { ...metadata, ...(!!botsOnly && { botsOnly }), ...(defaults.length && { default: defaults }) }
+}
+
 function uniqueLabel(base: string) {
   let n = base
   for (let i = 1; store.fields.some((f) => f.label === n && f.uid !== editing.value?.uid); i++) n = `${base} ${i}`
@@ -257,7 +276,7 @@ async function save() {
     return
   }
   const finalLabel = label.value.trim() || uniqueLabel(manifest.value ? text(manifest.value.name) : fieldTypeInfo(type.value).label)
-  const metadata: Record<string, unknown> = type.value === 'attachment' ? {} : { ...md.value }
+  const metadata: Record<string, unknown> = type.value === 'attachment' ? {} : type.value === 'member' ? memberMetadata(md.value) : { ...md.value }
   if (type.value === 'single_select' || type.value === 'multi_select') {
     const names = namedOptions.value.map((o) => o.name.trim())
     if (new Set(names).size !== names.length) {
@@ -418,7 +437,18 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
           <span>{{ t('fieldEditor.multipleMembers') }}</span>
           <a-switch v-model="md.multiple" size="small" />
         </div>
-        <div class="hint type-hint">{{ t('fieldEditor.memberHint') }}</div>
+        <div class="row inline">
+          <span>{{ t('fieldEditor.botsOnly') }}</span>
+          <a-switch v-model="md.botsOnly" size="small" />
+        </div>
+        <div v-if="!shortcut" class="row">
+          <div class="row-label">{{ t('fieldEditor.default') }}</div>
+          <a-select v-model="memberDefault" :multiple="!!md.multiple" :placeholder="t('fieldEditor.defaultPlaceholder')" allow-clear allow-search>
+            <a-option v-if="!md.botsOnly" :value="ME_FILTER_VALUE" :label="t('fieldEditor.defaultCreator')">{{ t('fieldEditor.defaultCreator') }}</a-option>
+            <a-option v-for="u in memberChoices(md)" :key="u.id" :value="u.id" :label="u.userName">{{ u.userName }}</a-option>
+          </a-select>
+        </div>
+        <div v-if="!md.botsOnly" class="hint type-hint">{{ t('fieldEditor.memberHint') }}</div>
       </template>
 
       <template v-else-if="type === 'relation'">

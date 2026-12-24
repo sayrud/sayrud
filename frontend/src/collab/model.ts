@@ -189,6 +189,7 @@ class Draft {
       position: 0,
       ...(a.field.shortcut && { shortcut: a.field.shortcut as FieldShortcut }),
       ...(isRestricted(a.field.writers) && { writers: a.field.writers }),
+      ...(a.field.role && { role: a.field.role }),
       createdAt: this.now,
       updatedAt: this.now,
     }

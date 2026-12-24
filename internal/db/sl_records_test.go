@@ -78,17 +78,29 @@ type filterFixture struct {
 		UpdatedBy SLRecordWriter  `json:"updatedBy"`
 	} `json:"records"`
 	Cases []struct {
-		Name          string `json:"name"`
-		CurrentUserID *int64 `json:"currentUserId"`
-		MatchAny      bool   `json:"matchAny"`
-		Filter        []struct {
-			FieldUID  string `json:"fieldUID"`
-			Operation string `json:"operation"`
-			Value     string `json:"value"`
-		} `json:"filter"`
-		Sort   []QuerySLRecordsSort `json:"sort"`
-		Expect []string             `json:"expect"`
+		Name          string               `json:"name"`
+		CurrentUserID *int64               `json:"currentUserId"`
+		MatchAny      bool                 `json:"matchAny"`
+		Filter        []fixtureFilter      `json:"filter"`
+		Sort          []QuerySLRecordsSort `json:"sort"`
+		Expect        []string             `json:"expect"`
 	} `json:"cases"`
+}
+
+type fixtureFilter struct {
+	FieldUID  string          `json:"fieldUID"`
+	Operation string          `json:"operation"`
+	Value     string          `json:"value"`
+	Or        []fixtureFilter `json:"or"`
+}
+
+func (f fixtureFilter) query() QuerySLRecordsFilter {
+	return QuerySLRecordsFilter{
+		FieldUID:  f.FieldUID,
+		Operation: FilterOperation(f.Operation),
+		Value:     f.Value,
+		Or:        lo.Map(f.Or, func(or fixtureFilter, _ int) QuerySLRecordsFilter { return or.query() }),
+	}
 }
 
 // testFilterFixture runs the cases of the fixture on a new database, and returns its records store and the ID of the table.
@@ -121,7 +133,7 @@ func testFilterFixture(t *testing.T, name string) (SLRecordsStore, int64) {
 				options.CurrentUserID = *c.CurrentUserID
 			}
 			for _, f := range c.Filter {
-				options.Filter = append(options.Filter, QuerySLRecordsFilter{FieldUID: f.FieldUID, Operation: FilterOperation(f.Operation), Value: f.Value})
+				options.Filter = append(options.Filter, f.query())
 			}
 			got, total, err := records.Query(ctx, tableID, options)
 			require.NoError(t, err)

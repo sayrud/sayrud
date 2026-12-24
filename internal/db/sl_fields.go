@@ -89,6 +89,8 @@ type SLField struct {
 	Shortcut *FieldShortcut `gorm:"type:jsonb"`
 	// Writers are the kinds of the writers who can change the values, NULL for everyone who can edit the records.
 	Writers FieldWriters `gorm:"type:jsonb"`
+	// Role is the part the field plays in the agent tasks of the table, empty for the ordinary fields.
+	Role FieldRole `gorm:"type:varchar(16);not null;default:''"`
 }
 
 func (slField *SLField) BeforeCreate(_ *gorm.DB) error {
@@ -129,6 +131,8 @@ type CreateSLFieldOptions struct {
 	Shortcut *FieldShortcut
 	// Writers restricts who can change the values.
 	Writers FieldWriters
+	// Role is the part the field plays in the agent tasks.
+	Role FieldRole
 }
 
 var (
@@ -140,6 +144,9 @@ var (
 func (db *slFields) Create(ctx context.Context, options CreateSLFieldOptions) (*SLField, error) {
 	if !options.Type.Check() {
 		return nil, ErrUnexpectedType
+	}
+	if err := CheckFieldRole(options.Role, options.Type); err != nil {
+		return nil, err
 	}
 	if md, ok := options.Metadata.(map[string]interface{}); ok {
 		if err := PrepareSelectMetadata(ctx, db.DB, options.SLTableID, options.UID, options.Type, md); err != nil {
@@ -156,6 +163,7 @@ func (db *slFields) Create(ctx context.Context, options CreateSLFieldOptions) (*
 		Position:  options.Position,
 		Shortcut:  options.Shortcut,
 		Writers:   options.Writers,
+		Role:      options.Role,
 	}
 	if err := db.WithContext(ctx).Create(slField).Error; err != nil {
 		if dbutil.IsUniqueViolation(err, "idx_sl_table_id_uid") {

@@ -6,9 +6,9 @@ import { useI18n } from 'vue-i18n'
 import { membersApi } from '@/api/bitable'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import { useWorkflowEditorStore } from '@/stores/workflowEditor'
-import type { SelectOption, SLField } from '@/types/bitable'
+import type { MemberMetadata, SelectOption, SLField } from '@/types/bitable'
 import type { WorkflowValue } from '@/types/workflow'
-import { directory, setMembers } from '@/utils/directory'
+import { directory, memberChoices, setMembers } from '@/utils/directory'
 import { isDateField, isUserField } from '@/utils/fieldTypes'
 
 const props = defineProps<{ field: SLField; op: string; disabled?: boolean }>()
@@ -32,6 +32,8 @@ onMounted(async () => {
     // The emails can still be entered as texts.
   }
 })
+/** Any member can be compared, and the ones allowed by the field can be written. */
+const members = computed(() => memberChoices(props.op ? {} : (props.field.metadata as MemberMetadata)))
 const value = computed(() => (model.value?.kind === 'const' ? model.value.const : undefined))
 const options = computed(() => ((props.field.metadata as { options?: SelectOption[] }).options ?? []).map((o) => o.name))
 
@@ -73,7 +75,7 @@ function setDate(v: unknown) {
     allow-create
     @change="(v) => (multiple ? setList(v as string[]) : set(v))"
   >
-    <a-option v-for="u in directory.members" :key="u.id" :value="u.email" :label="u.userName">
+    <a-option v-for="u in members" :key="u.id" :value="u.email" :label="u.userName">
       <span class="user-option">
         <UserAvatar :name="u.userName" :color="u.color" :avatar-url="u.avatarUrl" :bot="!!u.isBot" :size="18" />
         <span>{{ u.userName }}</span>

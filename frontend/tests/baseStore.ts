@@ -8,7 +8,7 @@ import { ref, shallowRef } from 'vue'
 
 import type { Operation } from '../src/collab/types.ts'
 import type { useBaseStore } from '../src/stores/base.ts'
-import type { SLField, SLRecord } from '../src/types/bitable.ts'
+import type { SLField, SLRecord, SLView } from '../src/types/bitable.ts'
 import * as directory from '../src/utils/directory.ts'
 import * as engine from '../src/utils/engine.ts'
 import * as fieldTypes from '../src/utils/fieldTypes.ts'
@@ -16,6 +16,8 @@ import * as format from '../src/utils/format.ts'
 import * as id from '../src/utils/id.ts'
 import * as linked from '../src/utils/linkedTables.ts'
 import * as titles from '../src/utils/recordTitle.ts'
+import * as templates from '../src/utils/tableTemplates.ts'
+import * as view from '../src/utils/view.ts'
 import * as writers from '../src/utils/writers.ts'
 
 const require = createRequire(import.meta.url)
@@ -44,7 +46,7 @@ export function newBaseStore(t: TestContext, data: Record<string, { fields: SLFi
     pendingCount = ref(0)
     idle = true
     disposed = false
-    views = ref([{ uid: 'view', config: {} }])
+    views = ref<Partial<SLView>[]>([{ uid: 'view', config: undefined }])
     fields
     records
     constructor(_socket: unknown, _projectUID: string, readonly tableUID: string) {
@@ -63,7 +65,13 @@ export function newBaseStore(t: TestContext, data: Record<string, { fields: SLFi
     '@arco-design/web-vue': { Message: { error: assert.fail, info: (message: { content: string }) => messages.push(message.content) } },
     '@/api/bitable': {
       projectsApi: { get: async (uid: string) => ({ uid, role: 'editor' }) },
-      tablesApi: { list: async () => ({ tables: Object.keys(data).map((uid) => ({ uid, name: uid })) }) },
+      tablesApi: {
+        list: async () => ({ tables: Object.keys(data).map((uid) => ({ uid, name: uid })) }),
+        create: async (_projectUID: string, name: string) => {
+          data[name] = { fields: [], records: [] }
+          return { uid: name, name }
+        },
+      },
       membersApi: { list: async () => [] },
       syncApi: { resolveMembers: async () => ({ users: [], workflows: [] }) },
     },
@@ -81,6 +89,8 @@ export function newBaseStore(t: TestContext, data: Record<string, { fields: SLFi
     '@/utils/id': id,
     '@/utils/linkedTables': linked,
     '@/utils/recordTitle': titles,
+    '@/utils/tableTemplates': templates,
+    '@/utils/view': view,
     '@/utils/writers': writers,
   })
   const store = use(createPinia())

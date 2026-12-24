@@ -58,6 +58,12 @@ func commentErrorKey(err error) (statusCode int, key string, args []interface{},
 		return http.StatusBadRequest, "comment::invalid_mention", nil, true
 	case errors.Is(err, collab.ErrCommentDeleted):
 		return http.StatusBadRequest, "comment::deleted", nil, true
+	case errors.Is(err, collab.ErrReportByBotsOnly):
+		return http.StatusForbidden, "comment::report_bots_only", nil, true
+	case errors.Is(err, collab.ErrReportNotEditable):
+		return http.StatusBadRequest, "comment::report_not_editable", nil, true
+	case errors.Is(err, db.ErrInvalidReport):
+		return http.StatusBadRequest, "comment::invalid_report", nil, true
 	case errors.Is(err, db.ErrSLRecordCommentNotFound):
 		return http.StatusNotFound, "comment::not_found", nil, true
 	case errors.Is(err, db.ErrSLRecordNotFound):
@@ -149,6 +155,8 @@ func (schemalessRoute) ListCommentCounts(ctx context.Context, table *db.SLTable)
 // @Tags Record comments
 // @Description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.
 // @Description Mention a member with <@userID>, the online members mentioned are told over WebSocket.
+// @Description The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage,
+// @Description the latest report and the outcome of the record in the same transaction, and it can not be edited afterwards.
 // @Accept json
 // @Produce json
 // @Param projectUID path string true "Project UID"
@@ -158,8 +166,8 @@ func (schemalessRoute) ListCommentCounts(ctx context.Context, table *db.SLTable)
 // @Param data body form.CreateRecordComment true "Comment"
 // @Success 200 {object} collab.Comment
 // @Header 200 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
-// @Failure 400 {string} string "Empty or too long body, unsupported kind, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 400 {string} string "Empty or too long body, unsupported kind, invalid report, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key"
+// @Failure 403 {string} string "Permission denied, or a report not written by a bot"
 // @Failure 404 {string} string "Project, table, record or comment replied to not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
 // @Failure 413 {string} string "Request body too large for an Idempotency-Key"
@@ -167,20 +175,35 @@ func (schemalessRoute) ListCommentCounts(ctx context.Context, table *db.SLTable)
 // @Failure 500 {string} string "Internal server error"
 // @ID createRecordComment
 // @Router /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/comments [post]
-func (schemalessRoute) CreateComment(ctx context.Context, hub *collab.Hub, user *db.User, project *db.Project, table *db.SLTable, record *db.SLRecord, f form.CreateRecordComment) error {
-	if f.Kind != "" && f.Kind != string(db.SLRecordCommentKindComment) {
+func (schemalessRoute) CreateComment(ctx context.Context, hub *collab.Hub, user *db.User, role db.ProjectRole, project *db.Project, table *db.SLTable, record *db.SLRecord, f form.CreateRecordComment) error {
+	var comment *collab.Comment
+	var err error
+	origin := collab.Origin{UserID: user.ID}
+	switch db.SLRecordCommentKind(f.Kind) {
+	case "", db.SLRecordCommentKindComment:
+		if f.Report != nil {
+			return ctx.ApiError(http.StatusBadRequest, "comment::invalid_report")
+		}
+		comment, err = hub.CreateComment(ctx.Request().Context(), project, table, record, origin, collab.CommentOptions{
+			Body:      f.Body,
+			ReplyToID: f.ReplyToID,
+		})
+	case db.SLRecordCommentKindReport:
+		if !role.AtLeast(db.ProjectRoleEditor) {
+			return ctx.ApiError(http.StatusForbidden, roleDeniedKeys[db.ProjectRoleEditor])
+		}
+		if f.Report == nil || f.ReplyToID != 0 {
+			return ctx.ApiError(http.StatusBadRequest, "comment::invalid_report")
+		}
+		comment, err = hub.CreateReport(ctx.Request().Context(), project, table, record, origin, f.Body, *f.Report)
+	default:
 		return ctx.ApiError(http.StatusBadRequest, "comment::unsupported_kind")
 	}
-	comment, err := hub.CreateComment(ctx.Request().Context(), project, table, record, collab.Origin{UserID: user.ID}, collab.CommentOptions{
-		Body:      f.Body,
-		ReplyToID: f.ReplyToID,
-	})
 	if err != nil {
 		if resp, ok := commentErrorResponse(ctx, err); ok {
 			return resp
 		}
-		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to create record comment")
-		return ctx.ApiServerError()
+		return recordError(ctx, err, "Failed to create record comment")
 	}
 	return ctx.ApiSuccess(comment)
 }
@@ -207,7 +230,7 @@ func (schemalessRoute) GetComment(ctx context.Context, record *db.SLRecord, comm
 // UpdateComment
 // @Summary Edit a comment
 // @Tags Record comments
-// @Description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told.
+// @Description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports can not be edited.
 // @Accept json
 // @Produce json
 // @Param projectUID path string true "Project UID"
@@ -216,7 +239,7 @@ func (schemalessRoute) GetComment(ctx context.Context, record *db.SLRecord, comm
 // @Param commentID path int true "Comment ID"
 // @Param data body form.UpdateRecordComment true "Comment"
 // @Success 200 {object} collab.Comment
-// @Failure 400 {string} string "Empty or too long body, deleted comment or user mentioned out of the project"
+// @Failure 400 {string} string "Empty or too long body, deleted comment, report or user mentioned out of the project"
 // @Failure 403 {string} string "Not the author"
 // @Failure 404 {string} string "Project, table, record or comment not found"
 // @Failure 500 {string} string "Internal server error"

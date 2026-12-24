@@ -120,7 +120,7 @@ func paramForField(field *db.SLField, key, source string) (Param, bool) {
 	case db.MemberFieldType:
 		// The members are written by their emails or IDs.
 		p.Type = TypeString
-		if db.MemberMultiple(field) {
+		if db.MemberOf(field).Multiple {
 			p.Type, p.ItemType = TypeArray, TypeString
 		}
 	case db.RelationFieldType:

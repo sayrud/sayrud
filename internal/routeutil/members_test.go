@@ -79,6 +79,23 @@ func TestValidateMembers(t *testing.T) {
 	_, err = Validate(ctx, gormDB, table.ID, value(outsider.ID), nil)
 	require.ErrorIs(t, err, ErrInvalidMember)
 
+	// A field only for the bots keeps the other users it already has.
+	_, err = db.NewSLFieldsStore(gormDB).Create(ctx, db.CreateSLFieldOptions{SLTableID: table.ID, UID: "fldAgent001", Label: "Agent", Type: db.MemberFieldType, Metadata: map[string]interface{}{"multiple": true, "botsOnly": true}})
+	require.NoError(t, err)
+	agents := func(ids ...int64) map[string]interface{} {
+		return map[string]interface{}{"fldAgent001": value(ids...)["fldTeam0001"]}
+	}
+	_, err = Validate(ctx, gormDB, table.ID, agents(bot.ID), nil)
+	require.NoError(t, err)
+	_, err = Validate(ctx, gormDB, table.ID, agents(bot.ID, member.ID), nil)
+	require.ErrorIs(t, err, ErrNotBot)
+	_, err = Validate(ctx, gormDB, table.ID, agents(outsider.ID), nil)
+	require.ErrorIs(t, err, ErrInvalidMember)
+	given, err := json.Marshal(agents(member.ID))
+	require.NoError(t, err)
+	_, err = Validate(ctx, gormDB, table.ID, agents(bot.ID, member.ID), given)
+	require.NoError(t, err)
+
 	require.NoError(t, members.Delete(ctx, project.ID, member.ID))
 	previous, err := json.Marshal(value(owner.ID, member.ID))
 	require.NoError(t, err)

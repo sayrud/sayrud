@@ -261,7 +261,9 @@ func cellTexts(cells []*importer.Cell) []string {
 func importMetadata(fieldType db.SLFieldType, cells []*importer.Cell, directory *routeutil.Directory) map[string]interface{} {
 	switch fieldType {
 	case db.MemberFieldType:
-		multiple := lo.ContainsBy(cells, func(c *importer.Cell) bool { return c != nil && len(directory.ParseMembers(c.Text, true)) > 1 })
+		multiple := lo.ContainsBy(cells, func(c *importer.Cell) bool {
+			return c != nil && len(directory.ParseMembers(c.Text, db.MemberMetadata{Multiple: true})) > 1
+		})
 		return map[string]interface{}{"multiple": multiple}
 	case db.NumberFieldType:
 		return map[string]interface{}{

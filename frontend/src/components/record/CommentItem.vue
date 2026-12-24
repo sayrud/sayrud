@@ -7,7 +7,9 @@ import { useI18n } from 'vue-i18n'
 import type { RecordComment } from '@/api/comments'
 import MarkdownView from '@/components/common/MarkdownView.vue'
 import UserAvatar from '@/components/common/UserAvatar.vue'
+import LinkTag from '@/components/cell/LinkTag.vue'
 import { userName, userOf, workflowName } from '@/utils/directory'
+import { REPORT_COLORS, reportLabel } from '@/utils/reports'
 
 const props = defineProps<{
   comment: RecordComment
@@ -51,6 +53,7 @@ const mentionName = (id: number) => userName(id)
       <div class="head">
         <span class="name ellipsis" :title="name">{{ name }}</span>
         <a-tag v-if="workflowId" size="small" color="purple" :bordered="false">{{ t('comments.workflow') }}</a-tag>
+        <a-tag v-if="comment.report" size="small" :color="REPORT_COLORS[comment.report.status]" :bordered="false">{{ reportLabel(comment.report) }}</a-tag>
         <span class="time">{{ time }}</span>
         <a-tooltip v-if="comment.editedAt" :content="dayjs(comment.editedAt).format('YYYY/MM/DD HH:mm')" mini>
           <span class="time">{{ t('comments.edited') }}</span>
@@ -78,6 +81,7 @@ const mentionName = (id: number) => userName(id)
       <template v-else>
         <div v-if="replyToName" class="reply-to">{{ t('comments.replyTo', { name: replyToName }) }}</div>
         <MarkdownView class="body" :source="comment.body" :mention-name="mentionName" compact />
+        <LinkTag v-if="comment.report?.url" :link="{ url: comment.report.url }" />
       </template>
     </div>
   </div>

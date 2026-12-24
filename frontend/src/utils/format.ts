@@ -1,8 +1,8 @@
 import dayjs from 'dayjs'
 
-import type { CellValue, RecordWriter, SelectOption, SLField, SLRecord } from '@/types/bitable'
+import type { CellValue, MemberMetadata, RecordWriter, SelectOption, SLField, SLRecord } from '@/types/bitable'
 import { t } from '../i18n/translate.ts'
-import { isWriter, memberNames, parseMembers, writerName } from './directory.ts'
+import { defaultMembers, isWriter, memberNames, parseMembers, writerName } from './directory.ts'
 import { parseRecords, relationText } from './linkedTables.ts'
 import { linkText, parseLink } from './links.ts'
 
@@ -165,7 +165,7 @@ export function textToValue(field: SLField, text: string): ParsedValue {
       return { value: uids, newOptions: [...new Set(missing)] }
     }
     case 'member': {
-      const ids = parseMembers(t, !!(field.metadata as { multiple?: boolean }).multiple)
+      const ids = parseMembers(t, field.metadata as MemberMetadata)
       return { value: ids.length ? ids : null, newOptions: [] }
     }
     case 'url':
@@ -198,6 +198,10 @@ export function defaultValueOf(field: SLField): CellValue {
       return (md.default as string[])?.length ? [...(md.default as string[])] : null
     case 'datetime':
       return md.default === 'now' ? new Date().toISOString() : null
+    case 'member': {
+      const ids = defaultMembers(field.metadata as MemberMetadata)
+      return ids.length ? ids : null
+    }
     default:
       return null
   }

@@ -146,6 +146,10 @@ export interface FormulaMetadata {
 export interface MemberMetadata {
   /** Allows more than one member in a cell. */
   multiple: boolean
+  /** Only the bots can be chosen. */
+  botsOnly?: boolean
+  /** The members of the new records, "@me" stands for the user creating the record. */
+  default?: (number | '@me')[]
 }
 
 export interface SystemTimeMetadata {
@@ -193,6 +197,9 @@ export interface FieldShortcut {
 /** A kind of writers which the values of a field can be restricted to. The people using the app are always human. */
 export type WriterKind = 'human' | 'bot' | 'workflow'
 
+/** The part a field plays in the agent tasks of its table, by which the reports of the agents find the fields to write. */
+export type FieldRole = 'stage' | 'outcome' | 'report' | 'ended_at' | 'agent' | 'requester' | 'watchers'
+
 export interface SLField<T extends FieldType = FieldType> {
   /** Identifier of the field, which is also the key of its values in the record data. */
   uid: string
@@ -210,6 +217,8 @@ export interface SLField<T extends FieldType = FieldType> {
   shortcut?: FieldShortcut
   /** Kinds of the writers who can change the values, absent for everyone who can edit the records. */
   writers?: WriterKind[]
+  /** The part the field plays in the agent tasks of the table, absent for the ordinary fields. */
+  role?: FieldRole
   /** Time the field was created, in ISO 8601. */
   createdAt: string
   /** Time the field was last updated, in ISO 8601. */
@@ -255,6 +264,8 @@ export interface QueryFilter {
   operation: FilterOperation
   /** A string as the backend, a JSON array string for in / nin. */
   value: string
+  /** The alternatives, the condition is met if it or any of them is. */
+  or?: QueryFilter[]
 }
 
 export type SortOrder = 'asc' | 'desc'

@@ -86,7 +86,7 @@ type mcpCaller struct {
 	calls atomic.Int32
 }
 
-// server returns the server of the request, the tools out of the scopes of the token are not listed.
+// server returns the server of the request, the tools out of the scopes of the token or not for its user are not listed.
 func (c *mcpCaller) server() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "sayrud",
@@ -101,7 +101,7 @@ func (c *mcpCaller) server() *mcp.Server {
 		SetCacheable: func(_ stdcontext.Context, _ mcp.Request, cacheable *mcp.Cacheable) { cacheable.CacheScope = "private" },
 	})
 	for _, tool := range mcpTools {
-		if c.token.HasScope(tool.scope) {
+		if c.token.HasScope(tool.scope) && (c.user.IsBot() || !tool.botsOnly) {
 			tool.register(s, c)
 		}
 	}
@@ -132,7 +132,7 @@ func (c *mcpCaller) guard(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
-// checkCall counts the call against the limit of the user, and refuses the tools out of the scopes of the token.
+// checkCall counts the call against the limit of the user, and refuses the tools which are not listed.
 func (c *mcpCaller) checkCall(name string) error {
 	if limit := conf.MCP.CallsPerMinute; limit > 0 {
 		count, reset, err := redis.MCPCalls.Count(c.ctx, c.user.ID)
@@ -143,8 +143,12 @@ func (c *mcpCaller) checkCall(name string) error {
 		}
 	}
 	// The unknown tools are left to the SDK.
-	if tool, ok := lo.Find(mcpTools, func(t mcpTool) bool { return t.name == name }); ok && !c.token.HasScope(tool.scope) {
+	tool, ok := lo.Find(mcpTools, func(t mcpTool) bool { return t.name == name })
+	if ok && !c.token.HasScope(tool.scope) {
 		return i18n.Errorf("auth::token_scope_required", string(tool.scope))
+	}
+	if ok && tool.botsOnly && !c.user.IsBot() {
+		return i18n.Errorf("mcp::bots_only")
 	}
 	return nil
 }
@@ -330,6 +334,8 @@ func (c *mcpCaller) once(tool string, in mcpWriteInput, write mcpWrite) (*mcpWri
 type mcpTool struct {
 	name  string
 	scope db.AccessTokenScope
+	// botsOnly offers the tool only to the bots.
+	botsOnly bool
 	// register adds the tool to the server of the request of the caller.
 	register func(s *mcp.Server, c *mcpCaller)
 }
@@ -371,6 +377,12 @@ func newMCPWriteTool[In mcpWriteInput](name, description string, destructive boo
 	})
 }
 
+// forBots returns the tool offered only to the bots.
+func (t mcpTool) forBots() mcpTool {
+	t.botsOnly = true
+	return t
+}
+
 // The arguments with restricted values.
 type (
 	// mcpLimit is the size of a page, defaultPageLimit if 0.
@@ -397,18 +409,34 @@ var mcpTypeSchemas = map[reflect.Type]*jsonschema.Schema{
 		db.FilterOperationIn, db.FilterOperationNotIn, db.FilterOperationLike,
 		db.FilterOperationEmpty, db.FilterOperationNotEmpty,
 	}, func(o db.FilterOperation, _ int) interface{} { return string(o) })},
+	reflect.TypeFor[db.ReportStatus](): {Type: "string", Enum: []interface{}{
+		string(db.ReportProgress), string(db.ReportWaiting), string(db.ReportReady), string(db.ReportBlocked), string(db.ReportFailed), string(db.ReportEnded),
+	}},
+	reflect.TypeFor[db.TaskOutcome](): {Type: "string", Enum: []interface{}{
+		string(db.TaskOutcomeCompleted), string(db.TaskOutcomeMerged), string(db.TaskOutcomeClosed), string(db.TaskOutcomeStopped), string(db.TaskOutcomeDropped),
+	}},
 }
 
-// mcpSchema returns the JSON Schema of the input of a tool. The arrays are inferred as nullable, which some model providers reject.
+// mcpSchema returns the JSON Schema of the input of a tool.
 func mcpSchema[In any]() *jsonschema.Schema {
 	schema, err := jsonschema.For[In](&jsonschema.ForOptions{TypeSchemas: mcpTypeSchemas})
 	if err != nil {
 		panic("mcp: " + err.Error())
 	}
-	for _, property := range schema.Properties {
-		if slices.Equal(property.Types, []string{"null", "array"}) {
-			property.Type, property.Types = "array", nil
-		}
-	}
+	requireArrays(schema)
 	return schema
+}
+
+// requireArrays makes the arrays of the schema not nullable. They are inferred as nullable, which some model providers reject.
+func requireArrays(schema *jsonschema.Schema) {
+	if schema == nil {
+		return
+	}
+	if slices.Equal(schema.Types, []string{"null", "array"}) {
+		schema.Type, schema.Types = "array", nil
+	}
+	requireArrays(schema.Items)
+	for _, property := range schema.Properties {
+		requireArrays(property)
+	}
 }

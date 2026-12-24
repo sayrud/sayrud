@@ -89,6 +89,8 @@ type FieldAttrs struct {
 	Shortcut *db.FieldShortcut `json:"shortcut,omitempty"`
 	// Writers are the kinds of the writers who can change the values for field.add / field.set, all the kinds remove the restriction.
 	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
+	// Role is the part the field plays in the agent tasks of the table for field.add, omitted for the ordinary fields.
+	Role db.FieldRole `json:"role,omitempty" swaggertype:"string" enums:"stage,outcome,report,ended_at,agent,requester,watchers"`
 } // @name FieldAttrs
 
 // ViewAttrs are the view properties for view.add / view.set, the null ones are unchanged.

@@ -81,29 +81,11 @@ func editableField(field *db.SLField) bool {
 
 // applyDefaults fills the unmapped fields when a workflow creates a record, including the ones restricted to other writers.
 func (info *tableInfo) applyDefaults(values map[string]interface{}) {
-	var currentDate string
 	for _, field := range info.fields {
 		if _, mapped := values[field.UID]; mapped || !editableField(field) {
 			continue
 		}
-
-		metadata, _ := field.Metadata.Data().(map[string]interface{})
-		value := metadata["default"]
-		switch field.Type {
-		case db.DateTimeFieldType:
-			if value != "now" {
-				continue
-			}
-			if currentDate == "" {
-				currentDate = time.Now().UTC().Format(time.RFC3339)
-			}
-			value = currentDate
-		case db.TextFieldType, db.LongTextFieldType, db.NumberFieldType, db.SingleSelectFieldType, db.MultiSelectFieldType:
-		default:
-			continue
-		}
-
-		if routeutil.IsStoredValue(field, value) && routeutil.CheckValue(field, value) {
+		if value := routeutil.DefaultValue(field, info.directory, 0); value != nil {
 			values[field.UID] = value
 		}
 	}
@@ -256,6 +238,9 @@ func toCellValue(field *db.SLField, v interface{}, directory *routeutil.Director
 			if !ok {
 				return nil, &FieldValueError{Field: field.Label, Message: fmt.Sprintf("has no member %q", Text(item))}
 			}
+			if db.MemberOf(field).BotsOnly && !directory.User(id).IsBot() {
+				return nil, mismatch("a bot")
+			}
 			if !lo.Contains(ids, interface{}(float64(id))) {
 				ids = append(ids, float64(id))
 			}
@@ -263,7 +248,7 @@ func toCellValue(field *db.SLField, v interface{}, directory *routeutil.Director
 		if len(ids) == 0 {
 			return nil, nil
 		}
-		if len(ids) > 1 && !db.MemberMultiple(field) {
+		if len(ids) > 1 && !db.MemberOf(field).Multiple {
 			return nil, mismatch("a single member")
 		}
 		return ids, nil

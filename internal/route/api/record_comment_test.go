@@ -255,7 +255,10 @@ func TestRecordCommentPermissions(t *testing.T) {
 	assert.Equal(t, root.ID, botReply.RootID)
 
 	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": mention("outsider")}, nil))
-	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": "x", "kind": "report"}, nil), "the reserved kinds are rejected")
+	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": "x", "kind": "attention"}, nil), "the reserved kinds are rejected")
+	report := map[string]interface{}{"body": "x", "kind": "report", "report": map[string]interface{}{"status": "ready"}}
+	assert.Equal(t, 403, f.do("viewer", "POST", "/comments", report, nil), "a report changes the record")
+	assert.Equal(t, 403, f.do("editor", "POST", "/comments", report, nil), "only the bots report")
 	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": strings.Repeat("a", collab.MaxCommentLength+1)}, nil))
 	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": "   "}, nil))
 	assert.Equal(t, 404, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": "x", "replyToId": 99999}, nil))

@@ -161,36 +161,36 @@ func (d *Directory) MemberNames(value interface{}) string {
 	return strings.Join(names, ", ")
 }
 
-// Match returns the member whose email equals the text case-insensitively, or else whose name equals the text.
-func (d *Directory) Match(text string) (int64, bool) {
+// Match returns the member whose email equals the text case-insensitively, or else whose name equals the text. Only the bots are matched if botsOnly.
+func (d *Directory) Match(text string, botsOnly bool) (int64, bool) {
 	t := strings.TrimSpace(text)
 	if d == nil || t == "" {
 		return 0, false
 	}
 	for _, user := range d.members {
-		if strings.EqualFold(user.Email, t) {
+		if strings.EqualFold(user.Email, t) && (user.IsBot() || !botsOnly) {
 			return user.ID, true
 		}
 	}
 	for _, user := range d.members {
-		if user.UserName == t {
+		if user.UserName == t && (user.IsBot() || !botsOnly) {
 			return user.ID, true
 		}
 	}
 	return 0, false
 }
 
-// ParseMembers parses the text of a cell as the member value: the parts split by the separators are matched by Match, the unmatched ones are dropped,
-// and only the first member is kept if multiple is false. It returns nil if nothing matches.
-func (d *Directory) ParseMembers(text string, multiple bool) []interface{} {
+// ParseMembers parses the text of a cell as the value of a member field: the parts split by the separators are matched by Match, the unmatched ones are dropped,
+// and only the first member is kept unless the field allows more. It returns nil if nothing matches.
+func (d *Directory) ParseMembers(text string, member db.MemberMetadata) []interface{} {
 	var ids []interface{}
 	for _, part := range memberSeparator.Split(text, -1) {
-		id, ok := d.Match(part)
+		id, ok := d.Match(part, member.BotsOnly)
 		if !ok || lo.Contains(ids, interface{}(float64(id))) {
 			continue
 		}
 		ids = append(ids, float64(id))
-		if !multiple {
+		if !member.Multiple {
 			break
 		}
 	}

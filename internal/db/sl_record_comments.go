@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -53,11 +54,16 @@ type SLRecordCommentKind string
 
 const (
 	SLRecordCommentKindComment SLRecordCommentKind = "comment"
-	// SLRecordCommentKindReport is reserved for the progress reports of the agents (W7).
+	// SLRecordCommentKindReport is a report of an agent about its task.
 	SLRecordCommentKindReport SLRecordCommentKind = "report"
 	// SLRecordCommentKindAttention is reserved for the structured questions of the agents (W9).
 	SLRecordCommentKindAttention SLRecordCommentKind = "attention"
 )
+
+// CommentPayload is the structured content of a comment, the part of its kind is set.
+type CommentPayload struct {
+	Report *CommentReport `json:"report,omitempty"`
+}
 
 // CommentMention is a user mentioned by a comment as `<@userID>`, IsBot is decided when written so a mentioned bot is addressed without looking it up.
 type CommentMention struct {
@@ -91,9 +97,9 @@ type SLRecordComment struct {
 	RootID int64 `gorm:"not null;default:0;index"`
 	// ReplyToID is the comment replied to, the root or another reply; 0 for the roots.
 	ReplyToID int64 `gorm:"not null;default:0"`
-	// Kind is comment, or the reserved report and attention.
+	// Kind is comment, report, or the reserved attention.
 	Kind SLRecordCommentKind `gorm:"type:varchar(16);not null;default:'comment'"`
-	// Payload is the structured content of the reserved kinds, NULL for the plain comments.
+	// Payload is the CommentPayload of the other kinds, NULL for the plain comments.
 	Payload datatypes.JSON `gorm:"type:jsonb"`
 	// Mentions are the users mentioned by the body, cleared when deleted.
 	Mentions datatypes.JSONSlice[CommentMention] `gorm:"type:jsonb;not null;default:'[]'"`
@@ -110,6 +116,15 @@ func (c *SLRecordComment) Author() SLRecordWriter {
 	return NewSLRecordWriter(c.AuthorID, c.AuthorWorkflowID)
 }
 
+// Report returns the structured part of a report, nil for the other kinds and the deleted reports.
+func (c *SLRecordComment) Report() *CommentReport {
+	var payload CommentPayload
+	if len(c.Payload) > 0 {
+		_ = json.Unmarshal(c.Payload, &payload)
+	}
+	return payload.Report
+}
+
 // TimelineCursor returns the position of the comment in the timeline.
 func (c *SLRecordComment) TimelineCursor() TimelineCursor {
 	return NewTimelineCursor(c.CreatedAt, TimelineRankComment, c.ID)
@@ -124,6 +139,7 @@ type CreateSLRecordCommentOptions struct {
 	RootID     int64
 	ReplyToID  int64
 	Kind       SLRecordCommentKind
+	Payload    *CommentPayload
 	Mentions   []CommentMention
 }
 
@@ -163,6 +179,13 @@ func (db *slRecordComments) Create(ctx context.Context, opts CreateSLRecordComme
 		ReplyToID:        opts.ReplyToID,
 		Kind:             kind,
 		Mentions:         mentions,
+	}
+	if opts.Payload != nil {
+		payload, err := json.Marshal(opts.Payload)
+		if err != nil {
+			return nil, errors.Wrap(err, "encode payload")
+		}
+		comment.Payload = payload
 	}
 	if err := db.WithContext(ctx).Create(comment).Error; err != nil {
 		return nil, errors.Wrap(err, "create")

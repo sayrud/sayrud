@@ -35,6 +35,9 @@ type CreateField struct {
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
 	// Writers restricts who can change the values, omitted for everyone who can edit the records.
 	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
+	// Role is the part the field plays in a table of agent tasks, by which the reports of the agents find the fields to write. stage and outcome are
+	// single_select, report is long_text, ended_at is datetime, and the others are member fields.
+	Role db.FieldRole `json:"role,omitempty" swaggertype:"string" enums:"stage,outcome,report,ended_at,agent,requester,watchers"`
 } // @name CreateField
 
 // UpdateField only updates the non-null properties.
@@ -71,7 +74,7 @@ type FetchRecords struct {
 	UIDs []string `json:"uids"`
 } // @name FetchRecords
 
-// QueryRecords filters, groups and sorts the records. Multiple filters are combined with AND.
+// QueryRecords filters, groups and sorts the records. Multiple filters are combined with AND, and each with its alternatives with OR.
 type QueryRecords struct {
 	Filter []QueryRecordsFilter `json:"filter,omitempty"`
 	Order  []QueryRecordsSort   `json:"order,omitempty"`
@@ -88,6 +91,8 @@ type QueryRecordsFilter struct {
 	// Value is a JSON array (e.g. `["a","b"]`) for in / nin, and a single value for other operations.
 	// The member, created_by and updated_by fields take user IDs, and `@me` stands for the requester. The relation fields take record UIDs.
 	Value string `json:"value"`
+	// Or are the alternatives, the condition is met if it or any of them is.
+	Or []QueryRecordsFilter `json:"or,omitempty"`
 } // @name QueryRecordsFilter
 
 type QueryRecordsSort struct {
@@ -104,8 +109,10 @@ type CreateRecordComment struct {
 	Body string `json:"body" valid:"required"`
 	// ReplyToID is the comment of the record replied to, omitted for a root comment.
 	ReplyToID int64 `json:"replyToId,omitempty"`
-	// Kind must be comment if set, the other kinds are reserved.
-	Kind string `json:"kind,omitempty" enums:"comment"`
+	// Kind is comment by default. The bots write a report with report, whose body tells what is done or needed.
+	Kind string `json:"kind,omitempty" enums:"comment,report"`
+	// Report is the status of the task, only for a report.
+	Report *db.CommentReport `json:"report,omitempty"`
 } // @name CreateRecordComment
 
 type UpdateRecordComment struct {

@@ -55,7 +55,7 @@ func sendMCP(t *testing.T, message string, result interface{}) string {
 	t.Helper()
 	f := flamego.New()
 	f.Use(i18n.Middleware(), context.Contexter(nil))
-	f.Map(&collab.Hub{}, &db.User{Model: dbutil.Model{ID: 7}, UserName: "agent"}, &db.AccessToken{ID: 1, UserID: 7, Scopes: db.AccessTokenScopes})
+	f.Map(&collab.Hub{}, &db.User{Model: dbutil.Model{ID: 7}, UserName: "agent", Kind: db.UserKindBot}, &db.AccessToken{ID: 1, UserID: 7, Scopes: db.AccessTokenScopes})
 	f.Any("/_/mcp", MCP.Serve)
 	request := httptest.NewRequest(http.MethodPost, "/_/mcp", strings.NewReader(message))
 	request.Header.Set("Content-Type", "application/json")

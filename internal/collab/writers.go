@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wuhan005/sayrud/internal/db"
+	"github.com/wuhan005/sayrud/internal/routeutil"
 )
 
 // ErrFieldNotWritable means the value of a field restricted to the other kinds of writers is changed.
@@ -84,7 +85,15 @@ func changedRestrictedField(ctx context.Context, tx *gorm.DB, p *pendingEvent, f
 	}
 	data := map[string]interface{}{}
 	_ = json.Unmarshal(p.record.Record.Data, &data)
-	fields = lo.Filter(fields, func(f *db.SLField, _ int) bool { return data[f.UID] != nil && !isDefaultValue(f, data[f.UID]) })
+	fields = lo.Filter(fields, func(f *db.SLField, _ int) bool { return data[f.UID] != nil })
+	var directory *routeutil.Directory
+	if lo.ContainsBy(fields, func(f *db.SLField) bool { return f.Type == db.MemberFieldType }) {
+		var err error
+		if directory, err = routeutil.LoadDirectory(ctx, tx, p.table.ProjectID); err != nil {
+			return nil, err
+		}
+	}
+	fields = lo.Reject(fields, func(f *db.SLField, _ int) bool { return isDefaultValue(f, data[f.UID], directory, p.origin.UserID) })
 	if len(fields) == 0 {
 		return nil, nil
 	}
@@ -101,15 +110,15 @@ func changedRestrictedField(ctx context.Context, tx *gorm.DB, p *pendingEvent, f
 	return field, nil
 }
 
-// isDefaultValue reports whether the value is the one a new record gets in the field.
-func isDefaultValue(field *db.SLField, value interface{}) bool {
-	metadata, _ := field.Metadata.Data().(map[string]interface{})
+// isDefaultValue reports whether the value is the one a new record of the user gets in the field.
+func isDefaultValue(field *db.SLField, value interface{}, directory *routeutil.Directory, userID int64) bool {
+	expected := routeutil.DefaultValue(field, directory, userID)
 	if field.Type == db.DateTimeFieldType {
 		text, _ := value.(string)
 		t, err := time.Parse(time.RFC3339, text)
-		return metadata["default"] == "now" && err == nil && time.Since(t).Abs() <= defaultTimeTolerance
+		return expected != nil && err == nil && time.Since(t).Abs() <= defaultTimeTolerance
 	}
-	return reflect.DeepEqual(metadata["default"], value)
+	return reflect.DeepEqual(expected, value)
 }
 
 // fieldWriters checks the writers given for the field.

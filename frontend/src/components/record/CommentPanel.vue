@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Message } from '@arco-design/web-vue'
+import { ChevronRight } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -22,6 +23,7 @@ import {
 } from '@/utils/comments'
 import { userName, workflowName } from '@/utils/directory'
 import { uuid } from '@/utils/id'
+import { foldProgress } from '@/utils/reports'
 
 /** The same as collab.MaxCommentLength of the backend. */
 const MAX_COMMENT_LENGTH = 10000
@@ -32,6 +34,9 @@ const store = useBaseStore()
 const auth = useAuthStore()
 
 const roots = ref<RecordComment[]>([])
+/** The runs of progress reports opened. */
+const openedRuns = ref(new Set<number>())
+const entries = computed(() => foldProgress(roots.value, openedRuns.value))
 const nextCursor = ref(0)
 const loading = ref(false)
 const loadingMore = ref(false)
@@ -160,6 +165,10 @@ const stopListening = store.onCommentChange((change) => {
 })
 onBeforeUnmount(stopListening)
 
+function toggleRun(run: number) {
+  if (!openedRuns.value.delete(run)) openedRuns.value.add(run)
+}
+
 const isOwn = (c: RecordComment) => !c.author.workflowId && !!auth.user && c.author.userId === auth.user.id
 const canDelete = (c: RecordComment) => isOwn(c) || store.canManage
 
@@ -254,32 +263,37 @@ function replyToName(root: RecordComment, reply: RecordComment) {
           <a-button type="text" size="mini" :loading="loadingMore" @click="loadEarlier">{{ t('comments.loadEarlier') }}</a-button>
         </div>
         <div v-if="!roots.length" class="state"><a-empty :description="t('comments.empty')" /></div>
-        <div v-for="root in roots" :key="root.id" class="thread">
-          <CommentItem
-            :comment="root"
-            :can-reply="true"
-            :can-edit="isOwn(root)"
-            :can-delete="canDelete(root)"
-            @reply="startReply(root)"
-            @edit="startEdit(root)"
-            @delete="remove(root)"
-          />
-          <div v-if="root.replies?.length" class="replies">
+        <template v-for="entry in entries" :key="'run' in entry ? `run-${entry.run}` : entry.comment.id">
+          <button v-if="'run' in entry" class="run" :aria-expanded="entry.open" @click="toggleRun(entry.run)">
+            <ChevronRight :size="14" class="run-icon" :class="{ open: entry.open }" /> {{ t('report.earlier', { n: entry.count }, entry.count) }}
+          </button>
+          <div v-else class="thread">
             <CommentItem
-              v-for="reply in root.replies"
-              :key="reply.id"
-              :comment="reply"
-              reply
-              :reply-to-name="replyToName(root, reply)"
+              :comment="entry.comment"
               :can-reply="true"
-              :can-edit="isOwn(reply)"
-              :can-delete="canDelete(reply)"
-              @reply="startReply(reply)"
-              @edit="startEdit(reply)"
-              @delete="remove(reply)"
+              :can-edit="isOwn(entry.comment)"
+              :can-delete="canDelete(entry.comment)"
+              @reply="startReply(entry.comment)"
+              @edit="startEdit(entry.comment)"
+              @delete="remove(entry.comment)"
             />
+            <div v-if="entry.comment.replies?.length" class="replies">
+              <CommentItem
+                v-for="reply in entry.comment.replies"
+                :key="reply.id"
+                :comment="reply"
+                reply
+                :reply-to-name="replyToName(entry.comment, reply)"
+                :can-reply="true"
+                :can-edit="isOwn(reply)"
+                :can-delete="canDelete(reply)"
+                @reply="startReply(reply)"
+                @edit="startEdit(reply)"
+                @delete="remove(reply)"
+              />
+            </div>
           </div>
-        </div>
+        </template>
       </template>
     </div>
     <CommentComposer
@@ -325,6 +339,28 @@ function replyToName(root: RecordComment, reply: RecordComment) {
   margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--color-border-1);
+}
+.run {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 34px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.run:hover {
+  background: var(--color-fill-2);
+}
+.run-icon {
+  transition: transform 0.15s;
+}
+.run-icon.open {
+  transform: rotate(90deg);
 }
 .replies {
   margin-left: 38px;

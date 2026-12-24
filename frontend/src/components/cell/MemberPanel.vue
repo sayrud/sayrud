@@ -5,8 +5,8 @@ import { useI18n } from 'vue-i18n'
 
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import { useBaseStore } from '@/stores/base'
-import type { CellValue, SLField, UserBrief } from '@/types/bitable'
-import { directory, memberIds, userOf } from '@/utils/directory'
+import type { CellValue, MemberMetadata, SLField, UserBrief } from '@/types/bitable'
+import { memberChoices, memberIds, userOf } from '@/utils/directory'
 import MemberTag from './MemberTag.vue'
 
 const { t } = useI18n()
@@ -26,9 +26,9 @@ const input = ref<HTMLInputElement>()
 const listEl = ref<HTMLElement>()
 
 const selected = computed(() => memberIds(props.value))
-/** The members who left stay in the list while selected, so they can be removed. */
+/** The members who left or can no longer be chosen stay in the list while selected, so they can be removed. */
 const candidates = computed<UserBrief[]>(() => {
-  const members = directory.value.members
+  const members = memberChoices(props.field.metadata as MemberMetadata)
   const left = selected.value.filter((id) => !members.some((u) => u.id === id)).map((id) => userOf(id)?.user).filter(Boolean) as UserBrief[]
   return [...members, ...left]
 })

@@ -74,6 +74,18 @@ func (schemalessRoute) ListRecords(ctx context.Context, table *db.SLTable) error
 	})
 }
 
+// toRecordFilters returns the conditions with their alternatives.
+func toRecordFilters(filters []form.QueryRecordsFilter) []db.QuerySLRecordsFilter {
+	return lo.Map(filters, func(item form.QueryRecordsFilter, _ int) db.QuerySLRecordsFilter {
+		return db.QuerySLRecordsFilter{
+			FieldUID:  item.FieldUID,
+			Operation: db.FilterOperation(item.Operation),
+			Value:     item.Value,
+			Or:        toRecordFilters(item.Or),
+		}
+	})
+}
+
 // QueryRecords
 // @Summary Query records
 // @Tags Records
@@ -92,13 +104,7 @@ func (schemalessRoute) ListRecords(ctx context.Context, table *db.SLTable) error
 // @Router /projects/{projectUID}/tables/{tableUID}/records/query [post]
 func (schemalessRoute) QueryRecords(ctx context.Context, user *db.User, table *db.SLTable, f form.QueryRecords) error {
 	slRecords, total, err := db.SLRecords.Query(ctx.Request().Context(), table.ID, db.QuerySLRecordsOptions{
-		Filter: lo.Map(f.Filter, func(item form.QueryRecordsFilter, _ int) db.QuerySLRecordsFilter {
-			return db.QuerySLRecordsFilter{
-				FieldUID:  item.FieldUID,
-				Operation: db.FilterOperation(item.Operation),
-				Value:     item.Value,
-			}
-		}),
+		Filter: toRecordFilters(f.Filter),
 		Order: lo.Map(f.Order, func(item form.QueryRecordsSort, _ int) db.QuerySLRecordsSort {
 			return db.QuerySLRecordsSort{
 				FieldUID: item.FieldUID,
@@ -179,6 +185,8 @@ func recordErrorResponse(err error) (statusCode int, key string, args []interfac
 		return http.StatusBadRequest, "record::field_read_only", nil, true
 	case errors.Is(err, routeutil.ErrInvalidMember):
 		return http.StatusBadRequest, "record::invalid_member", nil, true
+	case errors.Is(err, routeutil.ErrNotBot):
+		return http.StatusBadRequest, "record::bots_only", nil, true
 	case errors.Is(err, routeutil.ErrInvalidLink):
 		return http.StatusBadRequest, "record::invalid_link", nil, true
 	default:

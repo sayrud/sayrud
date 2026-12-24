@@ -23,6 +23,7 @@ var (
 	ErrFieldTypeMismatch = errors.New("field type mismatch")
 	ErrFieldReadOnly     = errors.New("field is read-only")
 	ErrInvalidMember     = errors.New("user is not a member of the project")
+	ErrNotBot            = errors.New("user is not a bot")
 	ErrInvalidLink       = errors.New("linked record does not exist")
 )
 
@@ -33,8 +34,8 @@ const maxUserID = 1<<53 - 1
 // Empty values, unchecked checkboxes and formula values are dropped, as they are not stored, and the links given as texts become url values.
 // previous is the stored data of the record being replaced, nil when creating; the members already in the previous value of a cell are kept after they left.
 // It returns db.ErrSLFieldNotFound if any key is not a field of the table, ErrFieldTypeMismatch if any value mismatches its field type,
-// ErrFieldReadOnly if any system field has a value, ErrInvalidMember if any member value has a user out of the project, and ErrInvalidLink if any relation
-// value has a record out of the linked table.
+// ErrFieldReadOnly if any system field has a value, ErrInvalidMember if any member value has a user out of the project, ErrNotBot if a field for bots has
+// another user, and ErrInvalidLink if any relation value has a record out of the linked table.
 func Validate(ctx context.Context, tx *gorm.DB, tableID int64, data map[string]interface{}, previous json.RawMessage) (json.RawMessage, error) {
 	fields, err := db.NewSLFieldsStore(tx).ListByTableID(ctx, tableID)
 	if err != nil {
@@ -131,8 +132,9 @@ type RecordValidator struct {
 	fields       map[string]*db.SLField
 	optionFields []*db.SLField
 	memberFields []*db.SLField
-	// members are the user IDs of the project, loaded by the first member value to check.
+	// members are the user IDs of the project, loaded by the first member value to check. bots are the ones of the bots, loaded by the first field only for them.
 	members map[int64]bool
+	bots    map[int64]bool
 	// relationFields are the relation fields, and links whether the records of their values exist, keyed by the table UID and the record UID.
 	relationFields []*db.SLField
 	links          map[string]map[string]bool
@@ -219,7 +221,7 @@ func (v *RecordValidator) ReadOnlyField(data map[string]interface{}) *db.SLField
 }
 
 // ValidateMembers checks every user of the member values is the owner or a collaborator of the project, except the ones already in previous of the same cell.
-// It returns ErrInvalidMember wrapping the field label if not.
+// It returns ErrInvalidMember wrapping the field label if not, or ErrNotBot if a field only for the bots has another user.
 func (v *RecordValidator) ValidateMembers(ctx context.Context, tx *gorm.DB, projectID int64, data, previous map[string]interface{}) error {
 	for _, field := range v.memberFields {
 		ids := MemberIDs(data[field.UID])
@@ -237,6 +239,19 @@ func (v *RecordValidator) ValidateMembers(ctx context.Context, tx *gorm.DB, proj
 			}
 			if !v.members[id] {
 				return errors.Wrapf(ErrInvalidMember, "field %q", field.Label)
+			}
+			if !db.MemberOf(field).BotsOnly {
+				continue
+			}
+			if v.bots == nil {
+				users, err := db.NewUsersStore(tx).ListByIDs(ctx, lo.Keys(v.members))
+				if err != nil {
+					return errors.Wrap(err, "list users")
+				}
+				v.bots = lo.SliceToMap(users, func(user *db.User) (int64, bool) { return user.ID, user.IsBot() })
+			}
+			if !v.bots[id] {
+				return errors.Wrapf(ErrNotBot, "field %q", field.Label)
 			}
 		}
 	}
@@ -423,7 +438,7 @@ func CheckValue(field *db.SLField, value interface{}) bool {
 		return ok && len(uids) == len(values) && len(lo.Uniq(uids)) == len(uids) && (len(uids) <= 1 || db.RelationOf(field).Multiple)
 	case db.MemberFieldType:
 		values, ok := value.([]interface{})
-		if !ok || (len(values) > 1 && !db.MemberMultiple(field)) {
+		if !ok || (len(values) > 1 && !db.MemberOf(field).Multiple) {
 			return false
 		}
 		seen := make(map[int64]bool, len(values))

@@ -154,6 +154,8 @@ type TimelineCommentInfo struct {
 	Kind      string              `json:"kind" enums:"comment,report,attention"`
 	Mentions  []db.CommentMention `json:"mentions"`
 	EditedAt  *time.Time          `json:"editedAt" extensions:"x-nullable"`
+	// Report is the status of a report, absent for the other kinds.
+	Report *db.CommentReport `json:"report,omitempty"`
 } // @name RecordTimelineComment
 
 // NewTimelineCommentInfo returns the structure of the comment.
@@ -169,6 +171,7 @@ func NewTimelineCommentInfo(c *db.SLRecordComment) *TimelineCommentInfo {
 		Kind:      string(c.Kind),
 		Mentions:  mentions,
 		EditedAt:  c.EditedAt,
+		Report:    c.Report(),
 	}
 }
 

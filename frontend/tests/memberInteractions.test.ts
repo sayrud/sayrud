@@ -8,6 +8,7 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 
 import type { SLField, SLRecord, UserBrief } from '../src/types/bitable.ts'
 import * as directory from '../src/utils/directory.ts'
+import * as engine from '../src/utils/engine.ts'
 import * as format from '../src/utils/format.ts'
 import * as writers from '../src/utils/writers.ts'
 
@@ -88,12 +89,13 @@ test('historical member columns keep their cards but reject creation and incomin
 })
 
 test('the cards of a field written by others are not moved, and the new ones start in its default column', async (t) => {
-  const stage = { uid: 'stage', type: 'single_select', writers: ['bot'], metadata: { options: [{ uid: 'queued', name: 'Queued' }, { uid: 'done', name: 'Done' }], default: 'queued' } } as unknown as SLField
+  const options = ['queued', 'done', 'gone'].map((uid) => ({ uid, name: uid }))
+  const stage = { uid: 'stage', type: 'single_select', writers: ['bot'], metadata: { options, default: 'queued' } } as unknown as SLField
   const record = { uid: 'record', data: { stage: 'queued' } } as unknown as SLRecord
   const updates: unknown[][] = []
   const creations: unknown[] = []
   const store = {
-    canEdit: true, fields: [stage], recordMap: new Map([[record.uid, record]]),
+    canEdit: true, fields: [stage], recordMap: new Map([[record.uid, record]]), ctx: new engine.TableContext([stage]),
     updateCell: (...args: unknown[]) => updates.push(args),
     createRecord: async (data: unknown) => { creations.push(data) },
   }
@@ -102,18 +104,19 @@ test('the cards of a field written by others are not moved, and the new ones sta
     dragRecord: vue.Ref<string | null>
     addCard: (col: Column) => Promise<void>
     onColumnDrop: (col: Column) => void
-  }>(t, '../src/components/kanban/KanbanView.vue', { view: { config: { kanbanFieldUID: stage.uid } } }, {
+  }>(t, '../src/components/kanban/KanbanView.vue', { view: { config: { kanbanFieldUID: stage.uid, conjunction: 'and', filter: [{ fieldUID: stage.uid, operation: 'neq', value: 'gone' }] } } }, {
     '@/stores/base': { useBaseStore: () => store },
     '@/composables/useViewData': { useViewData: () => ({ visibleFields: vue.ref([stage]), searchedRows: vue.ref([record]) }) },
     '@/utils/fieldTypes': { isKanbanGroupField: () => true, isUserField: () => false },
     '@/utils/format': format,
+    '@/utils/engine': engine,
   })
+  assert.deepEqual(state.columns.value.map((col) => col.key), ['queued', 'done'], 'the column filtered out of the view and the empty one are left out')
   for (const col of state.columns.value) {
     state.dragRecord.value = record.uid
     state.onColumnDrop(col)
     await state.addCard(col)
   }
-  assert.equal(state.columns.value.length, 3)
   assert.deepEqual(updates, [])
   assert.deepEqual(creations, [{}], 'only the default column accepts new cards')
 })

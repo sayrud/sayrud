@@ -213,6 +213,13 @@ type QuerySLRecordsFilter struct {
 	Operation FilterOperation
 	// Value is a JSON array (e.g. `["a","b"]`, `[1,2]`) for in / nin, and a single value for other operations.
 	Value string
+	// Or are the alternatives, the condition is met if it or any of them is.
+	Or []QuerySLRecordsFilter
+}
+
+// all returns the condition and its alternatives.
+func (f QuerySLRecordsFilter) all() []QuerySLRecordsFilter {
+	return append([]QuerySLRecordsFilter{f}, lo.FlatMap(f.Or, func(or QuerySLRecordsFilter, _ int) []QuerySLRecordsFilter { return or.all() })...)
 }
 
 // QuerySLRecordsSort sorts the records by a field value.
@@ -281,12 +288,16 @@ func (db *slRecords) Query(ctx context.Context, slTableID int64, options QuerySL
 	conditions := make([]string, 0, len(options.Filter))
 	var args []interface{}
 	for _, filter := range options.Filter {
-		condition, conditionArgs, err := buildSLRecordFilter(fields[filter.FieldUID], filter, options.CurrentUserID)
-		if err != nil {
-			return nil, 0, err
+		alternatives := make([]string, 0, 1+len(filter.Or))
+		for _, f := range filter.all() {
+			condition, conditionArgs, err := buildSLRecordFilter(fields[f.FieldUID], f, options.CurrentUserID)
+			if err != nil {
+				return nil, 0, err
+			}
+			alternatives = append(alternatives, "("+condition+")")
+			args = append(args, conditionArgs...)
 		}
-		conditions = append(conditions, "("+condition+")")
-		args = append(args, conditionArgs...)
+		conditions = append(conditions, "("+strings.Join(alternatives, " OR ")+")")
 	}
 	if len(conditions) > 0 {
 		joiner := " AND "
@@ -364,7 +375,7 @@ var slFieldUIDPattern = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 func (db *slRecords) getQueryFields(ctx context.Context, slTableID int64, options QuerySLRecordsOptions) (map[string]*SLField, error) {
 	uids := make([]string, 0, len(options.Filter)+len(options.Order)+len(options.Group))
 	for _, filter := range options.Filter {
-		uids = append(uids, filter.FieldUID)
+		uids = append(uids, lo.Map(filter.all(), func(f QuerySLRecordsFilter, _ int) string { return f.FieldUID })...)
 	}
 	for _, sort := range options.Order {
 		uids = append(uids, sort.FieldUID)
@@ -987,7 +998,7 @@ func (db *slRecords) CommentCounts(ctx context.Context, slTableID int64) (map[st
 }
 
 // updateWithChangesSQL updates the live record and inserts a change for each field whose value differs by JSON semantics,
-// with the label and type of the field at the time.
+// with the label and type of the field at the time. The fields copied from the latest report are left out, as the reports are in the comments.
 const updateWithChangesSQL = `WITH prev AS (
 	SELECT id, sl_table_id, CASE WHEN jsonb_typeof(data) = 'object' THEN data ELSE '{}'::jsonb END AS data
 	FROM sl_records WHERE id = @id AND deleted_at IS NULL FOR UPDATE
@@ -1002,7 +1013,7 @@ SELECT prev.sl_table_id, prev.id, @kind, k.key, COALESCE(f.label, ''), COALESCE(
 FROM prev CROSS JOIN next
 CROSS JOIN LATERAL (SELECT jsonb_object_keys(prev.data) UNION SELECT jsonb_object_keys(next.data)) AS k(key)
 LEFT JOIN sl_fields f ON f.sl_table_id = prev.sl_table_id AND f.uid = k.key AND f.deleted_at IS NULL
-WHERE (prev.data -> k.key) IS DISTINCT FROM (next.data -> k.key)`
+WHERE (prev.data -> k.key) IS DISTINCT FROM (next.data -> k.key) AND COALESCE(f.role, '') NOT IN ('report', 'ended_at')`
 
 func (db *slRecords) Update(ctx context.Context, slRecordID int64, jsonBytes json.RawMessage, writer SLRecordWriter) error {
 	if !writer.IsZero() {

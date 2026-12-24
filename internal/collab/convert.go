@@ -98,7 +98,7 @@ func convertField(old *db.SLField, newType db.SLFieldType, metadata map[string]i
 			next = lo.Ternary[interface{}](texts[uid] == "", nil, texts[uid])
 		case old.Type == db.MemberFieldType && newType == db.MemberFieldType:
 			values, _ := raw.([]interface{})
-			if len(values) > 1 && !db.MemberMultiple(newField) {
+			if len(values) > 1 && !db.MemberOf(newField).Multiple {
 				values = values[:1]
 			}
 			next = values
@@ -278,7 +278,7 @@ func textToValue(field *db.SLField, text string, directory *routeutil.Directory)
 		}
 		return uids
 	case db.MemberFieldType:
-		if ids := directory.ParseMembers(t, db.MemberMultiple(field)); len(ids) > 0 {
+		if ids := directory.ParseMembers(t, db.MemberOf(field)); len(ids) > 0 {
 			return ids
 		}
 		return nil

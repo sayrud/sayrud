@@ -24,6 +24,8 @@ type Field struct {
 	Shortcut *db.FieldShortcut `json:"shortcut,omitempty"`
 	// Writers are the kinds of the writers who can change the values, absent for everyone who can edit the records.
 	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
+	// Role is the part the field plays in a table of agent tasks, absent for the ordinary fields.
+	Role db.FieldRole `json:"role,omitempty" swaggertype:"string" enums:"stage,outcome,report,ended_at,agent,requester,watchers"`
 	// CreatedAt is the time the field was created.
 	CreatedAt time.Time `json:"createdAt"`
 	// UpdatedAt is the time the field was last updated.
@@ -45,6 +47,7 @@ func ToField(table *db.SLTable, field *db.SLField) *Field {
 		Position:  field.Position,
 		Shortcut:  field.Shortcut,
 		Writers:   field.Writers,
+		Role:      field.Role,
 		CreatedAt: field.CreatedAt,
 		UpdatedAt: field.UpdatedAt,
 	}

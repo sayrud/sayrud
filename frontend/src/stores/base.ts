@@ -23,6 +23,7 @@ import type {
   CellValue,
   FieldMetadata,
   FieldShortcut,
+  FieldRole,
   FieldType,
   Project,
   ProjectRole,
@@ -38,12 +39,13 @@ import type {
 } from '@/types/bitable'
 import { mentionedIds, plainText, type CommentChange } from '@/utils/comments'
 import { addResolved, directory, resetDirectory, setMembers, unresolvedIds, userName, workflowName } from '@/utils/directory'
-import { TableContext } from '@/utils/engine'
+import { filterConditions, joinConditions, TableContext } from '@/utils/engine'
 import { defaultMetadata, isKanbanGroupField, isReadOnlyField } from '@/utils/fieldTypes'
 import { defaultValueOf, isEmptyValue } from '@/utils/format'
 import { newFieldUID, newOptionUID, newRecordUID, newViewUID } from '@/utils/id'
 import { linkedTables, newLinkedTable, recordUIDs, relationOf } from '@/utils/linkedTables'
 import { recordTitle } from '@/utils/recordTitle'
+import { blankTable, type TableContent } from '@/utils/tableTemplates'
 import { isLockedField, lockedHint } from '@/utils/writers'
 import { ROLE_LABELS, roleAtLeast } from '@/utils/role'
 import type { Appearance } from '@/utils/appearance'
@@ -56,6 +58,7 @@ export interface CreateFieldInput {
   shortcut?: FieldShortcut
   /** Kinds of the writers who can change the values, undefined for everyone. */
   writers?: WriterKind[]
+  role?: FieldRole
 }
 
 export interface UpdateFieldInput {
@@ -120,7 +123,8 @@ const op = (command: string, actions: Action[]): Operation => ({ command, action
 function cleanViewConfig(config: ViewConfig, fieldUID: string, mode: 'delete' | FieldType): ViewConfig | null {
   const c: ViewConfig = JSON.parse(JSON.stringify(config))
   const drop = <T extends { fieldUID: string }>(list: T[]) => list.filter((x) => x.fieldUID !== fieldUID)
-  c.filter = drop(c.filter)
+  // The alternatives of a dropped condition stay.
+  c.filter = c.filter.flatMap((f) => joinConditions(drop(filterConditions(f))) ?? [])
   delete c.summary[fieldUID]
   if (mode === 'delete' || mode === 'formula' || mode === 'attachment') {
     c.sort = drop(c.sort)
@@ -335,15 +339,17 @@ export const useBaseStore = defineStore('base', () => {
 
   // ---- Directory ----
 
-  /** Loads the members of the project, the candidates of the member fields. */
+  /** Loads the members of the project, the candidates of the member fields, and returns them with their roles. */
   async function loadMembers() {
-    if (!project.value || isPublic.value) return
+    if (!project.value || isPublic.value) return []
     const projectUID = pid()
     try {
       const list = await membersApi.list(projectUID)
       if (project.value?.uid === projectUID) setMembers(list.map((m) => m.user))
+      return list
     } catch {
       // The names are resolved from the values on demand.
+      return []
     }
   }
 
@@ -740,7 +746,7 @@ export const useBaseStore = defineStore('base', () => {
       action: 'field.add',
       fieldUID: uid,
       index,
-      field: { label: field.label, type: field.type, metadata: field.metadata as unknown as Record<string, unknown>, shortcut: field.shortcut, writers: field.writers },
+      field: { label: field.label, type: field.type, metadata: field.metadata as unknown as Record<string, unknown>, shortcut: field.shortcut, writers: field.writers, role: field.role },
       ...(keepValues && { keepValues }),
     }
   }
@@ -749,7 +755,8 @@ export const useBaseStore = defineStore('base', () => {
     return { action: 'view.add', viewUID: uid, view: { name, type, config: config as unknown as Record<string, unknown> } }
   }
 
-  async function createTable(name: string) {
+  /** Creates a table with the fields and the views of the template, the blank table by default. */
+  async function createTable(name: string, content: TableContent = blankTable()) {
     if (!ensureEditable()) throw new Error(t('base.noEditPermission'))
 
     const table = await tablesApi.create(pid(), name)
@@ -759,21 +766,9 @@ export const useBaseStore = defineStore('base', () => {
     submit(
       [
         op('AddTable', [
-          addFieldAction({ label: t('base.defaultTextField'), type: 'text', metadata: defaultMetadata('text') }),
-          addFieldAction({
-            label: t('base.defaultSelectField'),
-            type: 'single_select',
-            metadata: {
-              options: [
-                { uid: newOptionUID(), name: t('base.defaultOption', { n: 1 }), color: 0 },
-                { uid: newOptionUID(), name: t('base.defaultOption', { n: 2 }), color: 1 },
-              ],
-              default: '',
-            },
-          }),
-          addFieldAction({ label: t('base.defaultDateField'), type: 'datetime', metadata: defaultMetadata('datetime') }),
-          ...Array.from({ length: 5 }, (): Action => ({ action: 'record.add', recordUID: newRecordUID(), values: {} })),
-          addViewAction(viewTypeInfo('grid').defaultName, 'grid', defaultViewConfig()),
+          ...content.fields.map(({ uid, ...field }) => addFieldAction(field, undefined, uid)),
+          ...Array.from({ length: content.records ?? 0 }, (): Action => ({ action: 'record.add', recordUID: newRecordUID(), values: {} })),
+          ...content.views.map((view) => addViewAction(view.name, view.type, view.config)),
         ]),
       ],
       sync,
@@ -844,7 +839,7 @@ export const useBaseStore = defineStore('base', () => {
       return remapKeys({ ...r.data, ...Object.fromEntries(links) })
     }
     const actions: Action[] = [
-      ...data.fields.map((f) => addFieldAction({ label: f.label, type: f.type, metadata: copyMetadata(f), writers: f.writers }, undefined, map.get(f.uid))),
+      ...data.fields.map((f) => addFieldAction({ label: f.label, type: f.type, metadata: copyMetadata(f), writers: f.writers, role: f.role }, undefined, map.get(f.uid))),
       ...shortcutActions,
       ...data.records.map((r): Action => ({ action: 'record.add', recordUID: recordMap.get(r.uid), values: copyData(r) })),
       ...data.views.map((v) => {

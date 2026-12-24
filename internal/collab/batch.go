@@ -203,6 +203,28 @@ func (b *Batch) CreateRecord(table *db.SLTable, data map[string]interface{}) (*d
 	return record, b.hub.settle(b.ctx, b.tx, b.events)
 }
 
+// CreateRecordWithDefaults creates the record like CreateRecord, the fields not in data take their default values as in the web app.
+func (b *Batch) CreateRecordWithDefaults(table *db.SLTable, data map[string]interface{}) (*db.SLRecord, error) {
+	fields, err := b.Fields(table)
+	if err != nil {
+		return nil, err
+	}
+	directory, err := routeutil.LoadDirectory(b.ctx, b.tx, table.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	data = lo.Assign(data)
+	for _, field := range fields {
+		if _, given := data[field.UID]; given || field.Shortcut != nil {
+			continue
+		}
+		if value := routeutil.DefaultValue(field, directory, b.writer.UserID); value != nil {
+			data[field.UID] = value
+		}
+	}
+	return b.CreateRecord(table, data)
+}
+
 // UpdateRecord re-reads the record in the transaction and replaces its values, it returns db.ErrSLRecordNotFound if the record does not belong to the table.
 func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(current map[string]interface{}) map[string]interface{}) (*db.SLRecord, error) {
 	bt, err := b.table(table)

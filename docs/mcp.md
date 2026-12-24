@@ -29,7 +29,7 @@ The scopes decide which tools the agent sees:
 | Scope | Tools |
 | --- | --- |
 | `read` | `list_projects`, `list_tables`, `list_members`, `get_table_schema`, `query_records`, `get_record`, `get_record_timeline`, `get_timeline_item` |
-| `write` | `create_record`, `update_record`, `add_comment` |
+| `write` | `create_record`, `update_record`, `add_comment`, and `write_report` for bots |
 | `events` | `read_events`, `get_event` |
 
 No scope includes another. Most agents need `read` and `write`.
@@ -131,17 +131,39 @@ curl https://sayrud.example.com/_/mcp \
 | --- | --- |
 | `list_projects`, `list_tables`, `list_members` | Find the UIDs of projects and tables, and the IDs of users. |
 | `get_table_schema` | Fields of a table with their types and select options. Record data is keyed by field UID, and select values are option UIDs. |
-| `query_records` | Filter, sort and page through records. `@me` in a filter is the user of the token. |
+| `query_records` | Filter, sort and page through records. `@me` in a filter is the user of the token, and `or` adds alternatives to a condition. |
 | `get_record` | One record with complete values. |
 | `get_record_timeline` | Comments and field changes of a record in one timeline. |
 | `get_timeline_item` | Full text of a comment, or the complete old and new values of a change. |
 | `read_events`, `get_event` | What happened in a project after a cursor. It does not wait for new events; to long-poll, use `GET /_/projects/{projectUID}/events`. |
-| `create_record`, `update_record` | Write records. An update changes only the fields it is given, and `null` clears one. A field limited to other writers can not be changed. |
+| `create_record`, `update_record` | Write records. A new record takes the default values of the fields left out, and an update changes only the fields it is given, and `null` clears one. A field limited to other writers can not be changed. |
 | `add_comment` | Comment on a record or reply. `<@ID>` mentions a member. |
+| `write_report` | Report on a task, only for bots. See [Agent tasks](#agent-tasks). |
 
 Writes go through the same path as the web app and the REST API: they appear in the history and the event stream under
 the user of the token, reach open browsers at once, and trigger workflows and field shortcuts. The tools do not delete
 anything, change fields or upload files; use the REST API for that.
+
+### Agent tasks
+
+Create a table from the template **Agent tasks** in the web app to give work to agents. A person adds a task and assigns it to
+a bot, and the bot reports on it with `write_report`:
+
+| `status` | When | Stage of the task |
+| --- | --- | --- |
+| `progress` | The agent goes on working | Working |
+| `waiting` | Nothing to do until something else happens, such as a CI run | Waiting for a trigger |
+| `ready` | The result is ready for a person | Awaiting review |
+| `blocked`, `failed` | The agent can not go on without a person | Blocked, Failed |
+| `ended` | The task is over, with an `outcome`: `completed` (default), `merged`, `closed`, `stopped` or `dropped` | Ended |
+
+A report is a comment, and it updates the stage, the latest report, the outcome and the end time of the task in the same
+step. Those fields are locked for people, who answer in the comments instead. The option UIDs of the stage do not change when
+the options are renamed: `optQueued`, `optWorking`, `optAnswer`, `optReview`, `optBlocked`, `optFailed`, `optWaiting` and
+`optEnded`.
+
+To find its work, an agent queries the tasks whose field with the role `agent` is `@me`, or reads the events with its ID in
+`addressed`. Use the token of a bot with the editor role: a personal token acts as a person, who can not write reports.
 
 ### Summaries first, details on demand
 

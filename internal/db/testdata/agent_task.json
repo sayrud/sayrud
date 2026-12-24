@@ -1,0 +1,27 @@
+{
+  "roles": {
+    "stage": "single_select",
+    "outcome": "single_select",
+    "report": "long_text",
+    "ended_at": "datetime",
+    "agent": "member",
+    "requester": "member",
+    "watchers": "member"
+  },
+  "stages": ["optQueued", "optWorking", "optAnswer", "optReview", "optBlocked", "optFailed", "optWaiting", "optEnded"],
+  "reports": {
+    "progress": "optWorking",
+    "waiting": "optWaiting",
+    "ready": "optReview",
+    "blocked": "optBlocked",
+    "failed": "optFailed",
+    "ended": "optEnded"
+  },
+  "outcomes": {
+    "completed": "optCompleted",
+    "merged": "optMerged",
+    "closed": "optClosed",
+    "stopped": "optStopped",
+    "dropped": "optDropped"
+  }
+}

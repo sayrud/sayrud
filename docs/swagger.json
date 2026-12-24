@@ -7879,7 +7879,7 @@
                 }
             },
             "post": {
-                "description": "Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.\nMention a member with \u003c@userID\u003e, the online members mentioned are told over WebSocket.",
+                "description": "Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.\nMention a member with \u003c@userID\u003e, the online members mentioned are told over WebSocket.\nThe bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage,\nthe latest report and the outcome of the record in the same transaction, and it can not be edited afterwards.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7943,13 +7943,13 @@
                         }
                     },
                     "400": {
-                        "description": "Empty or too long body, unsupported kind, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key",
+                        "description": "Empty or too long body, unsupported kind, invalid report, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, or a report not written by a bot",
                         "schema": {
                             "type": "string"
                         }
@@ -8056,7 +8056,7 @@
                 }
             },
             "put": {
-                "description": "Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told.",
+                "description": "Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports can not be edited.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8115,7 +8115,7 @@
                         }
                     },
                     "400": {
-                        "description": "Empty or too long body, deleted comment or user mentioned out of the project",
+                        "description": "Empty or too long body, deleted comment, report or user mentioned out of the project",
                         "schema": {
                             "type": "string"
                         }
@@ -12217,6 +12217,41 @@
                 }
             }
         },
+        "CommentReport": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "outcome": {
+                    "description": "Outcome is how the task ended, only for ended and completed by default.",
+                    "type": "string",
+                    "enum": [
+                        "completed",
+                        "merged",
+                        "closed",
+                        "stopped",
+                        "dropped"
+                    ]
+                },
+                "status": {
+                    "description": "Status decides the stage of the task.",
+                    "type": "string",
+                    "enum": [
+                        "progress",
+                        "waiting",
+                        "ready",
+                        "blocked",
+                        "failed",
+                        "ended"
+                    ]
+                },
+                "url": {
+                    "description": "URL is an optional web address of the details.",
+                    "type": "string"
+                }
+            }
+        },
         "CreateAccessToken": {
             "type": "object",
             "required": [
@@ -12408,6 +12443,19 @@
                     "type": "object",
                     "additionalProperties": true
                 },
+                "role": {
+                    "description": "Role is the part the field plays in a table of agent tasks, by which the reports of the agents find the fields to write. stage and outcome are\nsingle_select, report is long_text, ended_at is datetime, and the others are member fields.",
+                    "type": "string",
+                    "enum": [
+                        "stage",
+                        "outcome",
+                        "report",
+                        "ended_at",
+                        "agent",
+                        "requester",
+                        "watchers"
+                    ]
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -12489,15 +12537,24 @@
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind must be comment if set, the other kinds are reserved.",
+                    "description": "Kind is comment by default. The bots write a report with report, whose body tells what is done or needed.",
                     "type": "string",
                     "enum": [
-                        "comment"
+                        "comment",
+                        "report"
                     ]
                 },
                 "replyToId": {
                     "description": "ReplyToID is the comment of the record replied to, omitted for a root comment.",
                     "type": "integer"
+                },
+                "report": {
+                    "description": "Report is the status of the task, only for a report.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentReport"
+                        }
+                    ]
                 }
             }
         },
@@ -12797,6 +12854,19 @@
                     "description": "Metadata is the type-specific configuration, e.g. select options or the formula expression.",
                     "type": "object",
                     "additionalProperties": true
+                },
+                "role": {
+                    "description": "Role is the part the field plays in the agent tasks of the table for field.add, omitted for the ordinary fields.",
+                    "type": "string",
+                    "enum": [
+                        "stage",
+                        "outcome",
+                        "report",
+                        "ended_at",
+                        "agent",
+                        "requester",
+                        "watchers"
+                    ]
                 },
                 "shortcut": {
                     "description": "Shortcut is the optional shortcut of the new field for field.add.",
@@ -14462,6 +14532,14 @@
                 "replyToId": {
                     "type": "integer"
                 },
+                "report": {
+                    "description": "Report is the status of a report, absent for the other kinds and the deleted reports.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentReport"
+                        }
+                    ]
+                },
                 "rootId": {
                     "type": "integer"
                 }
@@ -14693,6 +14771,13 @@
                         "like"
                     ]
                 },
+                "or": {
+                    "description": "Or are the alternatives, the condition is met if it or any of them is.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QueryRecordsFilter"
+                    }
+                },
                 "value": {
                     "description": "Value is a JSON array (e.g. `[\"a\",\"b\"]`) for in / nin, and a single value for other operations.\nThe member, created_by and updated_by fields take user IDs, and `@me` stands for the requester. The relation fields take record UIDs.",
                     "type": "string"
@@ -14816,7 +14901,7 @@
                     "type": "integer"
                 },
                 "kind": {
-                    "description": "Kind is comment, the other kinds are reserved.",
+                    "description": "Kind is comment, report, or the reserved attention.",
                     "type": "string",
                     "enum": [
                         "comment",
@@ -14845,6 +14930,14 @@
                 "replyToId": {
                     "description": "ReplyToID is the comment replied to, 0 for the roots.",
                     "type": "integer"
+                },
+                "report": {
+                    "description": "Report is the status of a report, absent for the other kinds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentReport"
+                        }
+                    ]
                 },
                 "rootId": {
                     "description": "RootID is the root comment of a reply, 0 for the roots.",
@@ -14969,6 +15062,14 @@
                 },
                 "replyToId": {
                     "type": "integer"
+                },
+                "report": {
+                    "description": "Report is the status of a report, absent for the other kinds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentReport"
+                        }
+                    ]
                 },
                 "rootId": {
                     "type": "integer"
@@ -15256,6 +15357,19 @@
                 "position": {
                     "description": "Position is the order of the field in the table, starting from 0. The first field is the primary field.",
                     "type": "integer"
+                },
+                "role": {
+                    "description": "Role is the part the field plays in a table of agent tasks, absent for the ordinary fields.",
+                    "type": "string",
+                    "enum": [
+                        "stage",
+                        "outcome",
+                        "report",
+                        "ended_at",
+                        "agent",
+                        "requester",
+                        "watchers"
+                    ]
                 },
                 "shortcut": {
                     "description": "Shortcut generates the cell values from the other fields, it is absent if the values are edited by the users.",

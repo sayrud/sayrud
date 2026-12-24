@@ -199,6 +199,20 @@ type FormulaMetadata struct {
 type MemberMetadata struct {
 	// Multiple allows more than one member in a cell.
 	Multiple bool `json:"multiple"`
+	// BotsOnly only allows the bots.
+	BotsOnly bool `json:"botsOnly,omitempty"`
+	// Default is the default value of the new records: user IDs, or MeFilterValue for the user creating the record.
+	Default []interface{} `json:"default,omitempty"`
+}
+
+// MemberOf returns the metadata of the member field.
+func MemberOf(field *SLField) MemberMetadata {
+	metadata, _ := field.Metadata.Data().(map[string]interface{})
+	var member MemberMetadata
+	member.Multiple, _ = metadata["multiple"].(bool)
+	member.BotsOnly, _ = metadata["botsOnly"].(bool)
+	member.Default, _ = metadata["default"].([]interface{})
+	return member
 }
 
 // SystemTimeMetadata is the metadata of the created_at and updated_at fields, the other system fields have no configuration.
@@ -207,11 +221,4 @@ type SystemTimeMetadata struct {
 	Format string `json:"format"`
 	// WithTime reports whether the time is displayed along with the date.
 	WithTime bool `json:"with_time"`
-}
-
-// MemberMultiple reports whether the member field allows more than one member.
-func MemberMultiple(field *SLField) bool {
-	metadata, _ := field.Metadata.Data().(map[string]interface{})
-	multiple, _ := metadata["multiple"].(bool)
-	return multiple
 }

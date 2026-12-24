@@ -2,6 +2,8 @@ package dto
 
 import (
 	"time"
+
+	"github.com/wuhan005/sayrud/internal/db"
 )
 
 // Event is an event of the project stream, the same object is posted by the webhooks.
@@ -69,6 +71,8 @@ type EventComment struct {
 	Kind      string     `json:"kind" enums:"comment,report,attention"`
 	Mentions  []Mention  `json:"mentions"`
 	EditedAt  *time.Time `json:"editedAt" extensions:"x-nullable"`
+	// Report is the status of a report, absent for the other kinds and the deleted reports.
+	Report *db.CommentReport `json:"report,omitempty"`
 	// Deleted reports the comment has been deleted, its body is no longer available.
 	Deleted bool `json:"deleted"`
 } // @name ProjectEventComment

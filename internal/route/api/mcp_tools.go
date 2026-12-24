@@ -53,7 +53,7 @@ var mcpTools = []mcpTool{
 		"Get an event with the complete values of its changed fields.",
 		(*mcpCaller).getEvent),
 	newMCPWriteTool("create_record",
-		"Create a record. The result is a summary like in query_records.", false,
+		"Create a record, the fields left out of data take their default values. The result is a summary like in query_records.", false,
 		(*mcpCaller).createRecord),
 	newMCPWriteTool("update_record",
 		"Change some fields of a record, the fields not in data keep their values. The result is a summary like in query_records.", true,
@@ -61,6 +61,10 @@ var mcpTools = []mcpTool{
 	newMCPWriteTool("add_comment",
 		"Comment on a record as yourself, or reply to a comment. The people and the bots you mention are told.", false,
 		(*mcpCaller).addComment),
+	newMCPWriteTool("write_report",
+		"Report on a task you work on, as a comment on its record. In a table of agent tasks it also updates the stage, the latest report and the outcome, so do not write those fields yourself. "+
+			"Report progress sparingly: people read the board to find what needs them.", false,
+		(*mcpCaller).writeReport).forBots(),
 }
 
 // mcpPageSize is the number of the projects or the tables of a page.
@@ -214,8 +218,12 @@ type mcpField struct {
 	Writers []db.WriterKind `json:"writers,omitempty"`
 	// Generated marks the fields whose values are written by a field shortcut.
 	Generated bool `json:"generated,omitempty"`
+	// Role is the part of the field in a table of agent tasks.
+	Role db.FieldRole `json:"role,omitempty"`
 	// Multiple allows more than one user in a member field, or more than one record in a relation field.
 	Multiple bool `json:"multiple,omitempty"`
+	// BotsOnly only allows the bots in a member field.
+	BotsOnly bool `json:"botsOnly,omitempty"`
 	// LinkedTableUID is the table of the records linked by a relation field, and TwoWay reports whether it has a field linking back.
 	LinkedTableUID string `json:"linkedTableUID,omitempty"`
 	TwoWay         bool   `json:"twoWay,omitempty"`
@@ -254,7 +262,11 @@ func toMCPField(f *db.SLField, kind db.WriterKind) mcpField {
 		ReadOnly:  f.Type.IsSystem() || f.Type == db.FormulaFieldType || !f.WritableBy(kind),
 		Writers:   f.Writers,
 		Generated: f.Shortcut != nil,
-		Multiple:  f.Type == db.MemberFieldType && db.MemberMultiple(f),
+		Role:      f.Role,
+	}
+	if f.Type == db.MemberFieldType {
+		member := db.MemberOf(f)
+		field.Multiple, field.BotsOnly = member.Multiple, member.BotsOnly
 	}
 	if f.Type == db.RelationFieldType {
 		relation := db.RelationOf(f)
@@ -338,9 +350,18 @@ type mcpQueryRecordsInput struct {
 }
 
 type mcpFilter struct {
+	mcpCondition
+	Or []mcpCondition `json:"or,omitempty" jsonschema:"Alternatives, the condition is met if it or any of them is"`
+}
+
+type mcpCondition struct {
 	FieldUID  string             `json:"fieldUID"`
 	Operation db.FilterOperation `json:"operation" jsonschema:"like finds a part of a text, long_text or url. For multi_select, member and relation fields eq and in mean contains"`
 	Value     string             `json:"value,omitempty" jsonschema:"A single value, or for in and nin a JSON array such as [\"a\",\"b\"]. Dates are RFC 3339, users are IDs or @me for yourself, relations are record UIDs. Leave it out for empty and not_empty"`
+}
+
+func (c mcpCondition) filter() db.QuerySLRecordsFilter {
+	return db.QuerySLRecordsFilter{FieldUID: c.FieldUID, Operation: c.Operation, Value: c.Value}
 }
 
 type mcpSort struct {
@@ -367,7 +388,9 @@ func (c *mcpCaller) queryRecords(in mcpQueryRecordsInput) (interface{}, error) {
 	offset := max(in.Offset, 0)
 	records, total, err := db.SLRecords.Query(c.ctx, table.ID, db.QuerySLRecordsOptions{
 		Filter: lo.Map(in.Filter, func(f mcpFilter, _ int) db.QuerySLRecordsFilter {
-			return db.QuerySLRecordsFilter{FieldUID: f.FieldUID, Operation: f.Operation, Value: f.Value}
+			filter := f.filter()
+			filter.Or = lo.Map(f.Or, func(c mcpCondition, _ int) db.QuerySLRecordsFilter { return c.filter() })
+			return filter
 		}),
 		Order: lo.Map(in.Order, func(s mcpSort, _ int) db.QuerySLRecordsSort {
 			return db.QuerySLRecordsSort{FieldUID: s.FieldUID, Order: string(s.Order)}
@@ -546,7 +569,7 @@ func (c *mcpCaller) getEvent(in mcpEventInput) (interface{}, error) {
 
 type mcpCreateRecordInput struct {
 	mcpTableInput
-	Data map[string]interface{} `json:"data" jsonschema:"Values by field UID: text is a string, long_text a Markdown string, number a number (0.5 is 50%), checkbox a boolean, datetime an RFC 3339 string, single_select an option UID, multi_select an array of option UIDs, member an array of user IDs, url an object {\"url\": \"https://…\", \"title\": \"optional\"} or just the address, relation an array of record UIDs of linkedTableUID, attachment an array of attachments already in the project. The fields left out are empty"`
+	Data map[string]interface{} `json:"data" jsonschema:"Values by field UID: text is a string, long_text a Markdown string, number a number (0.5 is 50%), checkbox a boolean, datetime an RFC 3339 string, single_select an option UID, multi_select an array of option UIDs, member an array of user IDs, url an object {\"url\": \"https://…\", \"title\": \"optional\"} or just the address, relation an array of record UIDs of linkedTableUID, attachment an array of attachments already in the project"`
 	mcpWriteKey
 }
 
@@ -557,7 +580,7 @@ func (c *mcpCaller) createRecord(in mcpCreateRecordInput) (mcpWrite, error) {
 	}
 	return func(ctx context.Context) (interface{}, error) {
 		return c.writeRecord(ctx, project, table, func(b *collab.Batch) (*db.SLRecord, error) {
-			return b.CreateRecord(table, in.Data)
+			return b.CreateRecordWithDefaults(table, in.Data)
 		})
 	}, nil
 }
@@ -628,8 +651,36 @@ func (c *mcpCaller) addComment(in mcpAddCommentInput) (mcpWrite, error) {
 		if err != nil {
 			return nil, err
 		}
-		summary := mcpComment{Comment: comment}
-		summary.Body, summary.Truncated = eventstream.TruncateText(comment.Body, eventstream.SummaryLength)
-		return summary, nil
+		return newMCPComment(comment), nil
+	}, nil
+}
+
+func newMCPComment(comment *collab.Comment) mcpComment {
+	summary := mcpComment{Comment: comment}
+	summary.Body, summary.Truncated = eventstream.TruncateText(comment.Body, eventstream.SummaryLength)
+	return summary
+}
+
+type mcpWriteReportInput struct {
+	mcpRecordInput
+	Status  db.ReportStatus `json:"status" jsonschema:"progress: you go on working. waiting: nothing to do until something else happens, such as a CI run. ready: the result is ready for a person to review. blocked or failed: you can not go on without a person. ended: the task is over"`
+	Body    string          `json:"body" jsonschema:"What is done, or what you need from a person: Markdown text of at most 10000 characters, but the shorter the better. Mention a member as <@ID>"`
+	Outcome db.TaskOutcome  `json:"outcome,omitempty" jsonschema:"How the task ended, only with the status ended: completed by default, merged or closed for its pull request, stopped by a person, or dropped if there was nothing to do"`
+	URL     string          `json:"url,omitempty" jsonschema:"Web address of the details, such as a pull request"`
+	mcpWriteKey
+}
+
+func (c *mcpCaller) writeReport(in mcpWriteReportInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		report := db.CommentReport{Status: in.Status, Outcome: in.Outcome, URL: in.URL}
+		comment, err := c.hub.CreateReport(ctx, project, table, record, collab.Origin{UserID: c.user.ID}, in.Body, report)
+		if err != nil {
+			return nil, err
+		}
+		return newMCPComment(comment), nil
 	}, nil
 }
