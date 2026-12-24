@@ -1247,7 +1247,7 @@ const zhTW: typeof zhCN = {
     fields: '表單欄位',
     fieldsTip: '拖曳調整順序，點選眼睛圖示以顯示或隱藏欄位',
     requiredLabel: '必填',
-    formulaNote: '公式欄位和欄位捷徑由系統產生，不會顯示於表單中。',
+    formulaNote: '公式欄位、欄位捷徑和不允許人寫入的欄位不會顯示於表單中。',
   },
   toolbar: {
     sortTitle: '排序依據',
@@ -1392,6 +1392,18 @@ const zhTW: typeof zhCN = {
     missing: '記錄無法使用',
     open: '開啟這筆記錄',
     count: '{n} 筆關聯記錄',
+  },
+  writers: {
+    title: '誰可以寫入',
+    human: '人',
+    bot: 'Bot',
+    workflow: '工作流程',
+    separator: '、',
+    locked: '「{name}」無法手動修改，填寫者：{writers}',
+    required: '至少選擇一種寫入者',
+    shortcutNeedsHuman: '使用欄位捷徑的欄位必須允許人寫入',
+    managerOnly: '只有可管理的成員才能修改',
+    lockHint: '人只能檢視，表格和記錄詳情裡會顯示鎖',
   },
   sso: {
     login: {

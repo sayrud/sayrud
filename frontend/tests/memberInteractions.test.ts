@@ -8,6 +8,8 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 
 import type { SLField, SLRecord, UserBrief } from '../src/types/bitable.ts'
 import * as directory from '../src/utils/directory.ts'
+import * as format from '../src/utils/format.ts'
+import * as writers from '../src/utils/writers.ts'
 
 function setup<T>(t: TestContext, path: string, props: object, overrides: Record<string, unknown>) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -21,6 +23,7 @@ function setup<T>(t: TestContext, path: string, props: object, overrides: Record
     vue: { ...vue, useModel: () => vue.ref(), onMounted: (callback: () => Promise<void>) => { mount = callback }, onBeforeUnmount: (callback: () => void) => { unmount = callback } },
     'vue-i18n': { useI18n: () => ({ t: (key: string) => key }) },
     '@/utils/directory': directory,
+    '@/utils/writers': writers,
     '@/utils/fieldTypes': { isKanbanGroupField: (f: SLField) => f.type === 'member', isUserField: (f: SLField) => f.type === 'member' },
     ...overrides,
   }
@@ -82,6 +85,37 @@ test('historical member columns keep their cards but reject creation and incomin
   await state.addCard(current)
   await state.addCard(state.columns.value[0]!)
   assert.deepEqual(creations, [{ member: [1] }, {}], 'current members and unassigned columns accept new cards')
+})
+
+test('the cards of a field written by others are not moved, and the new ones start in its default column', async (t) => {
+  const stage = { uid: 'stage', type: 'single_select', writers: ['bot'], metadata: { options: [{ uid: 'queued', name: 'Queued' }, { uid: 'done', name: 'Done' }], default: 'queued' } } as unknown as SLField
+  const record = { uid: 'record', data: { stage: 'queued' } } as unknown as SLRecord
+  const updates: unknown[][] = []
+  const creations: unknown[] = []
+  const store = {
+    canEdit: true, fields: [stage], recordMap: new Map([[record.uid, record]]),
+    updateCell: (...args: unknown[]) => updates.push(args),
+    createRecord: async (data: unknown) => { creations.push(data) },
+  }
+  const { state } = setup<{
+    columns: vue.ComputedRef<Column[]>
+    dragRecord: vue.Ref<string | null>
+    addCard: (col: Column) => Promise<void>
+    onColumnDrop: (col: Column) => void
+  }>(t, '../src/components/kanban/KanbanView.vue', { view: { config: { kanbanFieldUID: stage.uid } } }, {
+    '@/stores/base': { useBaseStore: () => store },
+    '@/composables/useViewData': { useViewData: () => ({ visibleFields: vue.ref([stage]), searchedRows: vue.ref([record]) }) },
+    '@/utils/fieldTypes': { isKanbanGroupField: () => true, isUserField: () => false },
+    '@/utils/format': format,
+  })
+  for (const col of state.columns.value) {
+    state.dragRecord.value = record.uid
+    state.onColumnDrop(col)
+    await state.addCard(col)
+  }
+  assert.equal(state.columns.value.length, 3)
+  assert.deepEqual(updates, [])
+  assert.deepEqual(creations, [{}], 'only the default column accepts new cards')
 })
 
 test('a late member response from the previous project cannot replace the current directory', async (t) => {

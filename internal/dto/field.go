@@ -22,6 +22,8 @@ type Field struct {
 	Position int `json:"position"`
 	// Shortcut generates the cell values from the other fields, it is absent if the values are edited by the users.
 	Shortcut *db.FieldShortcut `json:"shortcut,omitempty"`
+	// Writers are the kinds of the writers who can change the values, absent for everyone who can edit the records.
+	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
 	// CreatedAt is the time the field was created.
 	CreatedAt time.Time `json:"createdAt"`
 	// UpdatedAt is the time the field was last updated.
@@ -42,6 +44,7 @@ func ToField(table *db.SLTable, field *db.SLField) *Field {
 		Metadata:  metadata,
 		Position:  field.Position,
 		Shortcut:  field.Shortcut,
+		Writers:   field.Writers,
 		CreatedAt: field.CreatedAt,
 		UpdatedAt: field.UpdatedAt,
 	}

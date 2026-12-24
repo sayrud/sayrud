@@ -4,6 +4,10 @@
 
 package form
 
+import (
+	"github.com/wuhan005/sayrud/internal/db"
+)
+
 type CreateTable struct {
 	Name string `json:"name" valid:"required"`
 } // @name CreateTable
@@ -29,6 +33,8 @@ type CreateField struct {
 	// Metadata is the type-specific configuration, e.g. select options or the formula expression.
 	// A relation field takes `{"tableUID": "...", "multiple": true, "twoWay": false}`, twoWay adds a field linking back to the linked table.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
+	// Writers restricts who can change the values, omitted for everyone who can edit the records.
+	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
 } // @name CreateField
 
 // UpdateField only updates the non-null properties.
@@ -37,6 +43,8 @@ type UpdateField struct {
 	Type  *string `json:"type,omitempty" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,relation,attachment,formula,created_by,created_at,updated_by,updated_at"`
 	// Metadata replaces the whole field configuration, it is required when the type changes.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
+	// Writers replaces the kinds of the writers who can change the values, all the kinds remove the restriction. It needs the manage permission, and bots can not change it.
+	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
 } // @name UpdateField
 
 type UpdateFieldPosition struct {

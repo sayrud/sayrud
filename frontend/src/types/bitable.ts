@@ -190,6 +190,9 @@ export interface FieldShortcut {
   autoUpdate: boolean
 }
 
+/** A kind of writers which the values of a field can be restricted to. The people using the app are always human. */
+export type WriterKind = 'human' | 'bot' | 'workflow'
+
 export interface SLField<T extends FieldType = FieldType> {
   /** Identifier of the field, which is also the key of its values in the record data. */
   uid: string
@@ -205,6 +208,8 @@ export interface SLField<T extends FieldType = FieldType> {
   position: number
   /** Absent if the values are edited by the users. */
   shortcut?: FieldShortcut
+  /** Kinds of the writers who can change the values, absent for everyone who can edit the records. */
+  writers?: WriterKind[]
   /** Time the field was created, in ISO 8601. */
   createdAt: string
   /** Time the field was last updated, in ISO 8601. */

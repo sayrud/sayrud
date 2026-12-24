@@ -87,6 +87,8 @@ type FieldAttrs struct {
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
 	// Shortcut is the optional shortcut of the new field for field.add.
 	Shortcut *db.FieldShortcut `json:"shortcut,omitempty"`
+	// Writers are the kinds of the writers who can change the values for field.add / field.set, all the kinds remove the restriction.
+	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
 } // @name FieldAttrs
 
 // ViewAttrs are the view properties for view.add / view.set, the null ones are unchanged.

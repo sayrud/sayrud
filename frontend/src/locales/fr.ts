@@ -1247,7 +1247,7 @@ const fr: typeof zhCN = {
     fields: 'Champs du formulaire',
     fieldsTip: 'Glissez pour réordonner. Cliquez sur l’œil pour afficher ou masquer un champ',
     requiredLabel: 'Obligatoire',
-    formulaNote: 'Les champs de formule et de raccourci sont générés et n’apparaissent pas dans le formulaire.',
+    formulaNote: 'Les champs de formule et de raccourci, ainsi que ceux que les personnes ne peuvent pas remplir, n’apparaissent pas dans le formulaire.',
   },
   toolbar: {
     sortTitle: 'Trier par',
@@ -1392,6 +1392,18 @@ const fr: typeof zhCN = {
     missing: 'Enregistrement indisponible',
     open: 'Ouvrir cet enregistrement',
     count: '{n} enregistrement lié | {n} enregistrements liés',
+  },
+  writers: {
+    title: 'Qui peut écrire',
+    human: 'Personnes',
+    bot: 'Bots',
+    workflow: 'Workflows',
+    separator: ', ',
+    locked: '« {name} » est rempli par {writers} et ne peut pas être modifié à la main',
+    required: 'Choisissez au moins un type d’auteur',
+    shortcutNeedsHuman: 'Un champ avec un raccourci de champ doit pouvoir être rempli par des personnes',
+    managerOnly: 'Seuls les gestionnaires peuvent modifier ce réglage',
+    lockHint: 'Les personnes peuvent seulement consulter les valeurs, affichées avec un cadenas',
   },
   sso: {
     login: {

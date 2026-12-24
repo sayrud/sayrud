@@ -68,16 +68,22 @@ func fieldOptions(field *db.SLField) []selectOption {
 	return options
 }
 
-// WritableField reports whether the field can be written by the API: formula, attachment, system and shortcut-generated fields are not writable.
+// WritableField reports whether the field can be written by the workflows: formula, attachment, system and shortcut-generated fields are not writable,
+// and neither are the ones restricted to other writers.
 func WritableField(field *db.SLField) bool {
+	return editableField(field) && field.WritableBy(db.WriterWorkflow)
+}
+
+// editableField reports whether the values of the field are given by the writers of the records.
+func editableField(field *db.SLField) bool {
 	return field.Type != db.FormulaFieldType && field.Type != db.AttachmentFieldType && !field.Type.IsSystem() && field.Shortcut == nil && !field.Type.IsUnknown()
 }
 
-// applyDefaults fills only unmapped writable fields when a workflow creates a record.
+// applyDefaults fills the unmapped fields when a workflow creates a record, including the ones restricted to other writers.
 func (info *tableInfo) applyDefaults(values map[string]interface{}) {
 	var currentDate string
 	for _, field := range info.fields {
-		if _, mapped := values[field.UID]; mapped || !WritableField(field) {
+		if _, mapped := values[field.UID]; mapped || !editableField(field) {
 			continue
 		}
 

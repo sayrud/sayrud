@@ -32,6 +32,9 @@ type SLRecordsStore interface {
 	// GetByUID returns the record with the given UID.
 	// It returns ErrSLRecordNotFound if the record does not exist.
 	GetByUID(ctx context.Context, slRecordUID string) (*SLRecord, error)
+	// GetDeletedByUID returns the record of the table with the given UID as it was when last deleted.
+	// It returns ErrSLRecordNotFound if no such record has been deleted.
+	GetDeletedByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error)
 	// ListByUIDs returns the records of the table with the given UIDs in creation order, the missing ones are skipped.
 	ListByUIDs(ctx context.Context, slTableID int64, uids []string) ([]*SLRecord, error)
 	// ListLinking returns the records of the table whose value of the relation field has any of the record UIDs, in creation order.
@@ -171,6 +174,18 @@ func (db *slRecords) GetByID(ctx context.Context, slRecordID int64) (*SLRecord, 
 
 func (db *slRecords) GetByUID(ctx context.Context, slRecordUID string) (*SLRecord, error) {
 	return db.getBy(ctx, "uid = ?", slRecordUID)
+}
+
+func (db *slRecords) GetDeletedByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error) {
+	var slRecord SLRecord
+	if err := db.WithContext(ctx).Unscoped().Where("sl_table_id = ? AND uid = ? AND deleted_at IS NOT NULL", slTableID, slRecordUID).
+		Order("deleted_at DESC, id DESC").First(&slRecord).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSLRecordNotFound
+		}
+		return nil, errors.Wrap(err, "get")
+	}
+	return &slRecord, nil
 }
 
 // FilterOperation is the comparison operation of a record filter.

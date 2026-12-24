@@ -232,6 +232,7 @@ func (h *Hub) commit(ctx context.Context, project *db.Project, table *db.SLTable
 			}
 		}
 
+		manages := sender == nil
 		if sender != nil {
 			role, err := sender.currentRole(ctx, tx)
 			if err != nil {
@@ -243,6 +244,7 @@ func (h *Hub) commit(ctx context.Context, project *db.Project, table *db.SLTable
 			if !role.AtLeast(db.ProjectRoleEditor) {
 				return rejectf("collab::no_edit_permission")
 			}
+			manages = role.AtLeast(db.ProjectRoleManager)
 		}
 
 		if guard != nil {
@@ -259,6 +261,7 @@ func (h *Hub) commit(ctx context.Context, project *db.Project, table *db.SLTable
 		if err != nil {
 			return err
 		}
+		a.manageWriters = manages
 		applied, err := a.apply(operations)
 		if err != nil {
 			return err

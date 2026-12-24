@@ -20,10 +20,16 @@ import (
 type OperationError struct {
 	Key  string
 	Args []interface{}
+	// cause is the sentinel of the errors which are not only shown to the user.
+	cause error
 }
 
 func (e *OperationError) Error() string {
 	return e.Key
+}
+
+func (e *OperationError) Unwrap() error {
+	return e.cause
 }
 
 func rejectf(key string, args ...interface{}) error {
@@ -58,6 +64,9 @@ type applier struct {
 	directory *routeutil.Directory
 	// pending collects the changes of the other tables made through the relation fields.
 	pending *txEvents
+
+	// manageWriters reports whether the source of the operations can change the writers of the existing fields.
+	manageWriters bool
 
 	// boolText returns the text of the checkbox values when converting them to text.
 	boolText func(bool) string
@@ -414,6 +423,14 @@ func (a *applier) addField(action Action) (*Action, error) {
 		metadata = db.RelationMetadata{TableUID: relation.TableUID, Multiple: relation.Multiple}.Map()
 	}
 
+	var writers db.FieldWriters
+	if len(action.Field.Writers) > 0 {
+		var err error
+		if writers, err = fieldWriters(action.Field.Writers, action.Field.Shortcut != nil); err != nil {
+			return nil, err
+		}
+	}
+
 	var shortcut *db.FieldShortcut
 	if action.Field.Shortcut != nil {
 		var err error
@@ -442,6 +459,7 @@ func (a *applier) addField(action Action) (*Action, error) {
 		Metadata:  metadata,
 		Position:  len(a.fields),
 		Shortcut:  shortcut,
+		Writers:   writers,
 	})
 	if err != nil {
 		switch {
@@ -459,6 +477,7 @@ func (a *applier) addField(action Action) (*Action, error) {
 		}
 	}
 	action.Field.Label = &label
+	a.pending.addNewField(field.UID)
 	if err := a.reloadFields(); err != nil {
 		return nil, err
 	}
@@ -486,6 +505,16 @@ func (a *applier) setField(action Action) (*Action, error) {
 			return nil, errors.Wrap(err, "set label")
 		}
 		action.Field.Label = &label
+	}
+
+	if len(action.Field.Writers) > 0 {
+		if err := a.setWriters(field, action.Field.Writers); err != nil {
+			return nil, err
+		}
+		if err := a.reloadFields(); err != nil {
+			return nil, err
+		}
+		field = a.field(field.UID)
 	}
 
 	if action.Field.Metadata != nil && field.Type == db.RelationFieldType {
@@ -545,6 +574,9 @@ func (a *applier) setFieldShortcut(action Action) (*Action, error) {
 
 	var shortcut *db.FieldShortcut
 	if action.Shortcut != nil {
+		if !field.WritableBy(db.WriterHuman) {
+			return nil, rejectf("field::writers_with_shortcut")
+		}
 		draft := *field
 		draft.Shortcut = action.Shortcut
 		var err error

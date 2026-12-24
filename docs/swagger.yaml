@@ -950,6 +950,16 @@ definitions:
         - updated_by
         - updated_at
         type: string
+      writers:
+        description: Writers restricts who can change the values, omitted for everyone
+          who can edit the records.
+        items:
+          enum:
+          - human
+          - bot
+          - workflow
+          type: string
+        type: array
     required:
     - label
     - type
@@ -1236,6 +1246,16 @@ definitions:
         - updated_by
         - updated_at
         type: string
+      writers:
+        description: Writers are the kinds of the writers who can change the values
+          for field.add / field.set, all the kinds remove the restriction.
+        items:
+          enum:
+          - human
+          - bot
+          - workflow
+          type: string
+        type: array
     type: object
   FieldShortcut:
     properties:
@@ -3068,6 +3088,16 @@ definitions:
       updatedAt:
         description: UpdatedAt is the time the field was last updated.
         type: string
+      writers:
+        description: Writers are the kinds of the writers who can change the values,
+          absent for everyone who can edit the records.
+        items:
+          enum:
+          - human
+          - bot
+          - workflow
+          type: string
+        type: array
     required:
     - createdAt
     - label
@@ -4239,6 +4269,17 @@ definitions:
         - updated_by
         - updated_at
         type: string
+      writers:
+        description: Writers replaces the kinds of the writers who can change the
+          values, all the kinds remove the restriction. It needs the manage permission,
+          and bots can not change it.
+        items:
+          enum:
+          - human
+          - bot
+          - workflow
+          type: string
+        type: array
     type: object
   UpdateFieldPosition:
     properties:
@@ -10468,11 +10509,11 @@ paths:
           schema:
             $ref: '#/definitions/SLField'
         "400":
-          description: Invalid label or type
+          description: Invalid label, type or writers
           schema:
             type: string
         "403":
-          description: Permission denied
+          description: Permission denied, or only the managers can change the writers
           schema:
             type: string
         "404":
@@ -10786,7 +10827,7 @@ paths:
           schema:
             type: string
         "403":
-          description: Permission denied
+          description: Permission denied, or a field is restricted to other writers
           schema:
             type: string
         "404":
@@ -10937,7 +10978,7 @@ paths:
           schema:
             type: string
         "403":
-          description: Permission denied
+          description: Permission denied, or a field is restricted to other writers
           schema:
             type: string
         "404":
@@ -11459,7 +11500,7 @@ paths:
           schema:
             type: string
         "403":
-          description: Permission denied
+          description: Permission denied, or a field is restricted to other writers
           schema:
             type: string
         "404":

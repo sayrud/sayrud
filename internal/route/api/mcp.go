@@ -180,8 +180,8 @@ func mcpErrorKey(err error) (key string, args []interface{}, ok bool) {
 	if key, ok := queryErrorResponse(err); ok {
 		return key, nil, true
 	}
-	if _, key, ok := recordErrorResponse(err); ok {
-		return key, nil, true
+	if _, key, args, ok := recordErrorResponse(err); ok {
+		return key, args, true
 	}
 	if _, key, args, ok := commentErrorKey(err); ok {
 		return key, args, true

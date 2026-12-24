@@ -159,6 +159,8 @@ func publicError(err error) string {
 		return "the value mismatches the field type"
 	case errors.Is(err, routeutil.ErrInvalidAttachment):
 		return "invalid attachment reference"
+	case errors.Is(err, collab.ErrFieldNotWritable):
+		return "a field is restricted to other writers"
 	case errors.Is(err, routeutil.ErrInvalidLink):
 		return "a linked record does not exist"
 	case errors.Is(err, db.ErrSLRecordNotFound):
@@ -348,6 +350,7 @@ func classify(step *Step, err error) error {
 	var fieldErr *FieldValueError
 	switch {
 	case errors.As(err, &fieldErr), errors.Is(err, routeutil.ErrFieldTypeMismatch), errors.Is(err, routeutil.ErrInvalidAttachment), errors.Is(err, routeutil.ErrInvalidLink),
+		errors.Is(err, collab.ErrFieldNotWritable),
 		errors.Is(err, collab.ErrCommentEmpty), errors.Is(err, collab.ErrCommentTooLong), errors.Is(err, collab.ErrInvalidMention):
 		return &StepError{StepID: step.ID, Code: ErrCodeInvalidFieldValue, Status: http.StatusUnprocessableEntity, Err: err}
 	case errors.Is(err, db.ErrSLRecordNotFound):

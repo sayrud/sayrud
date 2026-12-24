@@ -1,8 +1,9 @@
 import type { Component } from 'vue'
 import { Calendar, CalendarClock, CalendarPlus, CircleChevronDown, Hash, Link, ListChecks, Paperclip, Sigma, SquareCheck, TextAlignStart, Type, UserRound, UserRoundPen, UserRoundPlus, Waypoints } from '@lucide/vue'
 
-import { t } from '@/i18n'
 import type { FieldMetadataMap, FieldType, SLField, SystemFieldType } from '@/types/bitable'
+import { t } from '../i18n/translate.ts'
+import { isLockedField } from './writers.ts'
 
 export interface FieldTypeInfo {
   type: FieldType
@@ -213,6 +214,11 @@ export function isSystemField(field: Pick<SLField, 'type'>): field is SLField<Sy
 /** Values of formula and system fields can not be edited. */
 export function isReadOnlyField(field: Pick<SLField, 'type'>): boolean {
   return field.type === 'formula' || isSystemField(field)
+}
+
+/** Whether the values can be edited in the app. */
+export function isEditableField(field: Pick<SLField, 'type' | 'writers'>): boolean {
+  return !isReadOnlyField(field) && !isLockedField(field)
 }
 
 /** Fields whose values are dates, including the creation and update times. */

@@ -19,6 +19,7 @@ import {
   rowCount,
 } from '@/utils/importer'
 import { viewTypeInfo } from '@/utils/view'
+import { isLockedField } from '@/utils/writers'
 
 /** Imports into the table, or into a new table if absent. */
 const props = defineProps<{ tableUid?: string }>()
@@ -103,7 +104,7 @@ const stepStatus = computed(() => {
 const sheet = computed(() => upload.value?.sheets[sheetIndex.value] ?? null)
 const sourceColumns = computed(() => (sheet.value ? buildColumns(sheet.value, headerRow.value) : []))
 const totalRows = computed(() => (sheet.value ? rowCount(sheet.value, headerRow.value) : 0))
-const importableFields = computed(() => targetFields.value.filter((f) => IMPORTABLE_TYPES.includes(f.type) || f.type === 'relation'))
+const importableFields = computed(() => targetFields.value.filter((f) => (IMPORTABLE_TYPES.includes(f.type) || f.type === 'relation') && !isLockedField(f)))
 const typeOptions = computed(() =>
   IMPORTABLE_TYPES.map((type) => ({
     value: type,

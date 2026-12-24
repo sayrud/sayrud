@@ -13,6 +13,7 @@ import AttachmentPanel from '@/components/cell/AttachmentPanel.vue'
 import FloatingPanel, { type Anchor } from '@/components/common/FloatingPanel.vue'
 import type { CellValue, SLField, SLRecord } from '@/types/bitable'
 import { formatNumber, parseNumber } from '@/utils/format'
+import { isLockedField } from '@/utils/writers'
 
 const { t } = useI18n()
 
@@ -176,7 +177,7 @@ function onDate(_v: unknown, date?: Date) {
     :hidden="attachmentPreview"
     @close="!attachmentBusy && !attachmentPreview && emit('cancel')"
   >
-    <AttachmentPanel :field="field" :value="value" :record-u-i-d="record.uid" autofocus @change="(v) => emit('change', v)" @busy="attachmentBusy = $event" @preview="attachmentPreview = $event" />
+    <AttachmentPanel :field="field" :value="value" :record-u-i-d="record.uid" :readonly="isLockedField(field)" autofocus @change="(v) => emit('change', v)" @busy="attachmentBusy = $event" @preview="attachmentPreview = $event" />
   </FloatingPanel>
 
   <FloatingPanel

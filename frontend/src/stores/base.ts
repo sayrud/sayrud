@@ -34,6 +34,7 @@ import type {
   SLView,
   ViewConfig,
   ViewType,
+  WriterKind,
 } from '@/types/bitable'
 import { mentionedIds, plainText, type CommentChange } from '@/utils/comments'
 import { addResolved, directory, resetDirectory, setMembers, unresolvedIds, userName, workflowName } from '@/utils/directory'
@@ -43,6 +44,7 @@ import { defaultValueOf, isEmptyValue } from '@/utils/format'
 import { newFieldUID, newOptionUID, newRecordUID, newViewUID } from '@/utils/id'
 import { linkedTables, newLinkedTable, recordUIDs, relationOf } from '@/utils/linkedTables'
 import { recordTitle } from '@/utils/recordTitle'
+import { isLockedField, lockedHint } from '@/utils/writers'
 import { ROLE_LABELS, roleAtLeast } from '@/utils/role'
 import type { Appearance } from '@/utils/appearance'
 import { defaultViewConfig, viewTypeInfo } from '@/utils/view'
@@ -52,6 +54,8 @@ export interface CreateFieldInput {
   type: FieldType
   metadata: FieldMetadata
   shortcut?: FieldShortcut
+  /** Kinds of the writers who can change the values, undefined for everyone. */
+  writers?: WriterKind[]
 }
 
 export interface UpdateFieldInput {
@@ -63,6 +67,8 @@ export interface UpdateFieldInput {
   metadata?: FieldMetadata
   /** Undefined keeps the shortcut, null removes it. */
   shortcut?: FieldShortcut | null
+  /** New kinds of the writers, all of them remove the restriction, undefined keeps them. */
+  writers?: WriterKind[]
 }
 
 /** An import running on the server, polled until it finishes. */
@@ -195,6 +201,11 @@ export const useBaseStore = defineStore('base', () => {
   const localViewConfigs = ref<Record<string, ViewConfig>>({})
   let deniedToastAt = 0
   let localConfigTipShown = false
+
+  /** Tells the user who fills the locked field. */
+  function tellLocked(field: SLField) {
+    Message.info({ id: 'field-locked', content: lockedHint(field), duration: 2000 })
+  }
 
   /** Returns whether the user can edit, and tells the user otherwise. */
   function ensureEditable(): boolean {
@@ -729,7 +740,7 @@ export const useBaseStore = defineStore('base', () => {
       action: 'field.add',
       fieldUID: uid,
       index,
-      field: { label: field.label, type: field.type, metadata: field.metadata as unknown as Record<string, unknown>, shortcut: field.shortcut },
+      field: { label: field.label, type: field.type, metadata: field.metadata as unknown as Record<string, unknown>, shortcut: field.shortcut, writers: field.writers },
       ...(keepValues && { keepValues }),
     }
   }
@@ -833,7 +844,7 @@ export const useBaseStore = defineStore('base', () => {
       return remapKeys({ ...r.data, ...Object.fromEntries(links) })
     }
     const actions: Action[] = [
-      ...data.fields.map((f) => addFieldAction({ label: f.label, type: f.type, metadata: copyMetadata(f) }, undefined, map.get(f.uid))),
+      ...data.fields.map((f) => addFieldAction({ label: f.label, type: f.type, metadata: copyMetadata(f), writers: f.writers }, undefined, map.get(f.uid))),
       ...shortcutActions,
       ...data.records.map((r): Action => ({ action: 'record.add', recordUID: recordMap.get(r.uid), values: copyData(r) })),
       ...data.views.map((v) => {
@@ -900,6 +911,7 @@ export const useBaseStore = defineStore('base', () => {
         field: { label, metadata: input.metadata as unknown as Record<string, unknown> | undefined },
       })
     }
+    if (input.writers) actions.push({ action: 'field.set', fieldUID, field: { writers: input.writers } })
     if (input.shortcut !== undefined && JSON.stringify(input.shortcut) !== JSON.stringify(old.shortcut ?? null)) {
       // The server validates the shortcut against the new type, so it is set after changing the type.
       actions.push({ action: 'field.setShortcut', fieldUID, ...(input.shortcut && { shortcut: input.shortcut }) })
@@ -1011,19 +1023,17 @@ export const useBaseStore = defineStore('base', () => {
 
   // ---- Records ----
 
-  /** The values of the new records, the read-only fields are dropped as the server rejects them. */
-  function writableData(data: RecordData): RecordData {
-    const readOnly = new Set(fields.value.filter(isReadOnlyField).map((f) => f.uid))
-    return Object.fromEntries(Object.entries(cleanData(data)).filter(([uid]) => !readOnly.has(uid)))
+  function defaultsOf(list: SLField[]): RecordData {
+    const defaults = list.map((f) => [f.uid, defaultValueOf(f)] as const)
+    return Object.fromEntries(defaults.filter(([, v]) => !isEmptyValue(v)))
   }
 
-  function defaultsFor(extra: RecordData = {}): RecordData {
-    const data: RecordData = {}
-    for (const f of fields.value) {
-      const v = defaultValueOf(f)
-      if (!isEmptyValue(v)) data[f.uid] = v
-    }
-    return writableData({ ...data, ...extra })
+  /** The values of a new record. The read-only fields are dropped as the server rejects them, and the locked ones only take their defaults. */
+  function newRecordData(data: RecordData, withDefaults: boolean): RecordData {
+    const locked = fields.value.filter(isLockedField)
+    const fixed = new Set([...fields.value.filter(isReadOnlyField), ...locked].map((f) => f.uid))
+    const given = Object.entries(withDefaults ? { ...defaultsOf(fields.value), ...data } : data).filter(([uid]) => !fixed.has(uid))
+    return cleanData({ ...Object.fromEntries(given), ...defaultsOf(locked) })
   }
 
   function pushHistory(entry: HistoryEntry) {
@@ -1036,7 +1046,7 @@ export const useBaseStore = defineStore('base', () => {
 
   async function createRecords(dataList: RecordData[], opts: { history?: boolean; withDefaults?: boolean } = {}) {
     if (!ensureEditable()) return []
-    const list = dataList.map((d) => ({ uid: newRecordUID(), data: opts.withDefaults === false ? writableData(d) : defaultsFor(d) }))
+    const list = dataList.map((d) => ({ uid: newRecordUID(), data: newRecordData(d, opts.withDefaults !== false) }))
     if (!list.length) return []
     const redo = [op('AddRecords', addRecordActions(list))]
     submit(redo)
@@ -1056,6 +1066,7 @@ export const useBaseStore = defineStore('base', () => {
     if (!ensureEditable()) return
     const before: Action[] = []
     const after: Action[] = []
+    let locked: SLField | undefined
     for (const p of patches) {
       const r = recordMap.value.get(p.uid)
       if (!r) continue
@@ -1066,6 +1077,10 @@ export const useBaseStore = defineStore('base', () => {
         const field = fields.value.find((f) => f.uid === uid)
         if (field && isReadOnlyField(field)) continue
         if (JSON.stringify(r.data[uid] ?? null) === JSON.stringify(next[uid] ?? null)) continue
+        if (field && isLockedField(field)) {
+          locked = field
+          continue
+        }
         prevValues[uid] = r.data[uid] ?? null
         nextValues[uid] = next[uid] ?? null
       }
@@ -1073,6 +1088,7 @@ export const useBaseStore = defineStore('base', () => {
       before.push({ action: 'record.set', recordUID: r.uid, values: prevValues })
       after.push({ action: 'record.set', recordUID: r.uid, values: nextValues })
     }
+    if (locked) tellLocked(locked)
     if (!after.length) return
     const redo = [op('SetRecord', after)]
     submit(redo)
@@ -1288,6 +1304,7 @@ export const useBaseStore = defineStore('base', () => {
     canEdit,
     canManage,
     ensureEditable,
+    tellLocked,
     tables: tableList,
     activeTableUID,
     fields,

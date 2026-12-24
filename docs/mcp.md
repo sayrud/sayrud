@@ -136,7 +136,7 @@ curl https://sayrud.example.com/_/mcp \
 | `get_record_timeline` | Comments and field changes of a record in one timeline. |
 | `get_timeline_item` | Full text of a comment, or the complete old and new values of a change. |
 | `read_events`, `get_event` | What happened in a project after a cursor. It does not wait for new events; to long-poll, use `GET /_/projects/{projectUID}/events`. |
-| `create_record`, `update_record` | Write records. An update changes only the fields it is given, and `null` clears one. |
+| `create_record`, `update_record` | Write records. An update changes only the fields it is given, and `null` clears one. A field limited to other writers can not be changed. |
 | `add_comment` | Comment on a record or reply. `<@ID>` mentions a member. |
 
 Writes go through the same path as the web app and the REST API: they appear in the history and the event stream under

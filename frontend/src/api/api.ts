@@ -472,6 +472,8 @@ export interface CreateField {
     | "created_at"
     | "updated_by"
     | "updated_at";
+  /** Writers restricts who can change the values, omitted for everyone who can edit the records. */
+  writers?: ("human" | "bot" | "workflow")[];
 }
 
 export interface CreateFields {
@@ -613,6 +615,8 @@ export interface FieldAttrs {
     | "created_at"
     | "updated_by"
     | "updated_at";
+  /** Writers are the kinds of the writers who can change the values for field.add / field.set, all the kinds remove the restriction. */
+  writers?: ("human" | "bot" | "workflow")[];
 }
 
 export interface FieldShortcut {
@@ -1451,6 +1455,8 @@ export interface SLField {
   uid: string;
   /** UpdatedAt is the time the field was last updated. */
   updatedAt: string;
+  /** Writers are the kinds of the writers who can change the values, absent for everyone who can edit the records. */
+  writers?: ("human" | "bot" | "workflow")[];
 }
 
 export interface SLRecord {
@@ -1967,6 +1973,8 @@ export interface UpdateField {
     | "created_at"
     | "updated_by"
     | "updated_at";
+  /** Writers replaces the kinds of the writers who can change the values, all the kinds remove the restriction. It needs the manage permission, and bots can not change it. */
+  writers?: ("human" | "bot" | "workflow")[];
 }
 
 export interface UpdateFieldPosition {

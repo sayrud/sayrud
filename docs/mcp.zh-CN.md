@@ -128,7 +128,7 @@ curl https://sayrud.example.com/_/mcp \
 | `get_record_timeline` | 一条记录的评论和字段修改，合并在一条时间线里。 |
 | `get_timeline_item` | 一条评论的全文，或一次修改的完整新旧值。 |
 | `read_events`、`get_event` | 项目在某个游标之后发生的事。不会等待新事件，需要长轮询时用 `GET /_/projects/{projectUID}/events`。 |
-| `create_record`、`update_record` | 写记录。更新只改传入的字段，`null` 清空字段。 |
+| `create_record`、`update_record` | 写记录。更新只改传入的字段，`null` 清空字段；限定由其他写入者填写的字段不能修改。 |
 | `add_comment` | 在记录下评论或回复，`<@ID>` 提及成员。 |
 
 写入与网页和 REST API 走同一条路径：以令牌的用户记入修改历史和事件流，立即推送到打开的网页，并触发工作流和字段捷径。

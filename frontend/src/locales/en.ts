@@ -1247,7 +1247,7 @@ const en: typeof zhCN = {
     fields: 'Form fields',
     fieldsTip: 'Drag to reorder, click the eye to show or hide a field',
     requiredLabel: 'Required',
-    formulaNote: 'Formula and field shortcut values are generated and do not appear in the form.',
+    formulaNote: 'Formula and field shortcut fields, and the ones people can not write, do not appear in the form.',
   },
   toolbar: {
     sortTitle: 'Sort by',
@@ -1392,6 +1392,18 @@ const en: typeof zhCN = {
     missing: 'Unavailable record',
     open: 'Open this record',
     count: '{n} linked record | {n} linked records',
+  },
+  writers: {
+    title: 'Who can write',
+    human: 'People',
+    bot: 'Bots',
+    workflow: 'Workflows',
+    separator: ', ',
+    locked: '“{name}” is filled by {writers} and can not be edited by hand',
+    required: 'Choose at least one kind of writers',
+    shortcutNeedsHuman: 'A field with a field shortcut must be writable by people',
+    managerOnly: 'Only managers can change this',
+    lockHint: 'People can only view the values, which are shown with a lock',
   },
   sso: {
     login: {

@@ -40,6 +40,8 @@ type SLFieldsStore interface {
 	SetMetadata(ctx context.Context, fieldID int64, metadata SLFieldMetadata) error
 	// SetShortcut replaces the shortcut of the field, nil removes it.
 	SetShortcut(ctx context.Context, fieldID int64, shortcut *FieldShortcut) error
+	// SetWriters replaces the kinds of the writers of the field, nil removes the restriction.
+	SetWriters(ctx context.Context, fieldID int64, writers FieldWriters) error
 	// SetPosition sets the position of the field, the fields at or after the position are moved back by one.
 	SetPosition(ctx context.Context, fieldID int64, position int64) error
 	// Move moves the field to the zero-based index among the table fields, and renumbers all the field positions.
@@ -85,6 +87,8 @@ type SLField struct {
 	Position int
 	// Shortcut generates the cell values from the other fields, nil means the values are edited by the users.
 	Shortcut *FieldShortcut `gorm:"type:jsonb"`
+	// Writers are the kinds of the writers who can change the values, NULL for everyone who can edit the records.
+	Writers FieldWriters `gorm:"type:jsonb"`
 }
 
 func (slField *SLField) BeforeCreate(_ *gorm.DB) error {
@@ -123,6 +127,8 @@ type CreateSLFieldOptions struct {
 	Position int
 	// Shortcut is the optional shortcut of the field.
 	Shortcut *FieldShortcut
+	// Writers restricts who can change the values.
+	Writers FieldWriters
 }
 
 var (
@@ -149,6 +155,7 @@ func (db *slFields) Create(ctx context.Context, options CreateSLFieldOptions) (*
 		Metadata:  datatypes.NewJSONType(options.Metadata),
 		Position:  options.Position,
 		Shortcut:  options.Shortcut,
+		Writers:   options.Writers,
 	}
 	if err := db.WithContext(ctx).Create(slField).Error; err != nil {
 		if dbutil.IsUniqueViolation(err, "idx_sl_table_id_uid") {
@@ -260,6 +267,12 @@ func (db *slFields) prepareMetadata(ctx context.Context, fieldID int64, typ SLFi
 func (db *slFields) SetShortcut(ctx context.Context, fieldID int64, shortcut *FieldShortcut) error {
 	return db.set(ctx, fieldID, map[string]interface{}{
 		"shortcut": shortcut,
+	})
+}
+
+func (db *slFields) SetWriters(ctx context.Context, fieldID int64, writers FieldWriters) error {
+	return db.set(ctx, fieldID, map[string]interface{}{
+		"writers": writers,
 	})
 }
 

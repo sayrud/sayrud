@@ -11,7 +11,9 @@ import { useBaseStore } from '@/stores/base'
 import type { SelectOption, SLField, SLRecord, SLView } from '@/types/bitable'
 import { directory, memberIds } from '@/utils/directory'
 import { isKanbanGroupField } from '@/utils/fieldTypes'
+import { defaultValueOf } from '@/utils/format'
 import { newOptionUID } from '@/utils/id'
+import { isLockedField } from '@/utils/writers'
 import RecordCard from './RecordCard.vue'
 
 const { t } = useI18n()
@@ -70,8 +72,15 @@ function columnValue(col: Column) {
   return byMember.value ? [Number(col.key)] : col.key
 }
 
+/** The group field is written by others, so the cards can not be moved, and the new ones start in the column of the default value. */
+const locked = computed(() => !!groupField.value && isLockedField(groupField.value))
+
 function canAssign(col: Column) {
-  return store.canEdit && (!col.userId || directory.value.members.some((u) => u.id === col.userId))
+  return store.canEdit && !locked.value && (!col.userId || directory.value.members.some((u) => u.id === col.userId))
+}
+
+function canAdd(col: Column) {
+  return locked.value ? store.canEdit && col.key === String(defaultValueOf(groupField.value!) ?? '') : canAssign(col)
 }
 
 const allUIDs = computed(() => columns.value.flatMap((c) => c.records.map((r) => r.uid)))
@@ -123,8 +132,8 @@ function onColumnHeadDrop(col: Column) {
 }
 
 async function addCard(col: Column) {
-  if (!canAssign(col)) return
-  const data = groupField.value && col.key ? { [groupField.value.uid]: columnValue(col) } : {}
+  if (!canAdd(col)) return
+  const data = groupField.value && col.key && !locked.value ? { [groupField.value.uid]: columnValue(col) } : {}
   const r = await store.createRecord(data)
   if (r) {
     keepRecordInView(props.view.uid, r.uid)
@@ -260,7 +269,7 @@ const singleSelects = computed(() => store.fields.filter(isKanbanGroupField))
         </template>
         <span class="spacer" />
         <template v-if="store.canEdit">
-          <button v-if="canAssign(col)" class="icon-btn sm" :title="t('kanban.newRecord')" @click="addCard(col)"><Plus :size="14" /></button>
+          <button v-if="canAdd(col)" class="icon-btn sm" :title="t('kanban.newRecord')" @click="addCard(col)"><Plus :size="14" /></button>
           <button v-if="col.option" class="icon-btn sm" @click="openColumnMenu($event, col)"><Ellipsis :size="14" /></button>
         </template>
       </div>
@@ -270,13 +279,13 @@ const singleSelects = computed(() => store.fields.filter(isKanbanGroupField))
           :key="r.uid"
           :record="r"
           :fields="cardFields"
-          :draggable="store.canEdit"
+          :draggable="store.canEdit && !locked"
           :class="{ dragging: dragRecord === r.uid }"
           @dragstart="onCardDragStart($event, r)"
           @dragend="(dragRecord = null), (overColumn = null)"
           @open="store.expandRecord(r.uid, allUIDs)"
         />
-        <button v-if="canAssign(col)" class="add-card" @click="addCard(col)"><Plus :size="14" /> {{ t('kanban.newRecord') }}</button>
+        <button v-if="canAdd(col)" class="add-card" @click="addCard(col)"><Plus :size="14" /> {{ t('kanban.newRecord') }}</button>
       </div>
     </div>
 

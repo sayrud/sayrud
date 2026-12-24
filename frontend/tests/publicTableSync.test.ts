@@ -9,6 +9,7 @@ import type { ProjectSocket } from '../src/collab/socket.ts'
 import type { TableSync, TableSyncHooks } from '../src/collab/tableSync.ts'
 import type { Action, Changeset } from '../src/collab/types.ts'
 import { isEmptyValue } from '../src/utils/format.ts'
+import { isRestricted } from '../src/utils/writers.ts'
 
 const require = createRequire(import.meta.url)
 function compile(path: string, dependencies: Record<string, unknown>) {
@@ -18,7 +19,7 @@ function compile(path: string, dependencies: Record<string, unknown>) {
   new Function('require', 'module', 'exports', compiled)((id: string) => dependencies[id] ?? require(id), module, module.exports)
   return module.exports
 }
-const model = compile('../src/collab/model.ts', { '@/utils/format': { isEmptyValue } })
+const model = compile('../src/collab/model.ts', { '@/utils/format': { isEmptyValue }, '@/utils/writers': { isRestricted } })
 const { TableSync: Sync } = compile('../src/collab/tableSync.ts', {
   '@/api/bitable': { syncApi: new Proxy({}, { get: () => assert.fail('Public sync called a private read API') }) },
   '@/i18n': { t: (key: string) => key },

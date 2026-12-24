@@ -1,28 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import test from 'node:test'
-import { createPinia } from 'pinia'
-import ts from 'typescript'
-import { ref, shallowRef } from 'vue'
 
-import type { useBaseStore } from '../src/stores/base.ts'
 import type { SLField, SLRecord } from '../src/types/bitable.ts'
-import * as directory from '../src/utils/directory.ts'
-import * as engine from '../src/utils/engine.ts'
-import * as format from '../src/utils/format.ts'
 import * as linked from '../src/utils/linkedTables.ts'
-import * as titles from '../src/utils/recordTitle.ts'
+import { newBaseStore, record, settle } from './baseStore.ts'
 import { toField } from './fixtures.ts'
-
-const source = readFileSync(new URL('../src/stores/base.ts', import.meta.url), 'utf8')
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-const require = createRequire(import.meta.url)
-const settle = () => new Promise((resolve) => setTimeout(resolve))
 
 const text = (uid: string) => toField({ uid, type: 'text', metadata: { default: '' } })
 const relation = (uid: string, tableUID: string) => toField({ uid, type: 'relation', metadata: { tableUID, multiple: true } })
-const record = (uid: string, data: SLRecord['data'] = {}): SLRecord => ({ uid, tableUID: '', data, createdAt: '', updatedAt: '' })
 
 test('the tables linked by the current one are kept in sync and released', async (t) => {
   const data: Record<string, { fields: SLField[]; records: SLRecord[] }> = {
@@ -30,55 +15,10 @@ test('the tables linked by the current one are kept in sync and released', async
     people: { fields: [text('fldName0001'), relation('fldTeam0001', 'teams')], records: [record('recAnn', { fldName0001: 'Ann' })] },
     teams: { fields: [text('fldTeamName')], records: [] },
   }
-  const syncs: Sync[] = []
-  const loads = new Map<string, Promise<void>>()
-  class Sync {
-    loading = ref(true)
-    pendingCount = ref(0)
-    idle = true
-    disposed = false
-    views = ref([{ uid: 'view' }])
-    fields
-    records
-    constructor(_socket: unknown, _projectUID: string, readonly tableUID: string) {
-      this.fields = shallowRef(data[tableUID]!.fields)
-      this.records = shallowRef(data[tableUID]!.records)
-      syncs.push(this)
-    }
-    async start() {
-      await loads.get(this.tableUID)
-      this.loading.value = false
-    }
-    dispose() { this.disposed = true }
-  }
+  const { store, syncs, loads } = newBaseStore(t, data)
   const live = () => syncs.filter((s) => !s.disposed).map((s) => s.tableUID).sort()
   const syncOf = (uid: string) => syncs.findLast((s) => s.tableUID === uid && !s.disposed)!
 
-  const dependencies: Record<string, unknown> = {
-    '@arco-design/web-vue': { Message: { error: assert.fail } },
-    '@/api/bitable': {
-      projectsApi: { get: async (uid: string) => ({ uid, role: 'editor' }) },
-      tablesApi: { list: async () => ({ tables: ['tasks', 'people', 'teams'].map((uid) => ({ uid, name: uid })) }) },
-      membersApi: { list: async () => [] },
-      syncApi: { resolveMembers: async () => ({ users: [], workflows: [] }) },
-    },
-    '@/api/shortcut': { shortcutsApi: { list: async () => [], jobs: async () => [] } },
-    '@/collab/socket': { ProjectSocket: class { on() { return () => {} } connect() {} close() {} send() {} } },
-    '@/collab/tableSync': { TableSync: Sync },
-    '@/stores/auth': { useAuthStore: () => ({}) },
-    '@/stores/projectWorkflows': { useProjectWorkflowsStore: () => ({ load: async () => {} }) },
-    '@/i18n': { i18n: { global: { locale: ref('en') } }, t: (key: string) => key },
-    '@/utils/role': { roleAtLeast: () => true },
-    '@/utils/directory': directory,
-    '@/utils/engine': engine,
-    '@/utils/format': format,
-    '@/utils/linkedTables': linked,
-    '@/utils/recordTitle': titles,
-  }
-  const module = { exports: {} as { useBaseStore: typeof useBaseStore } }
-  new Function('require', 'module', 'exports', compiled)((id: string) => dependencies[id] ?? (id.startsWith('@/') ? {} : require(id)), module, module.exports)
-  const store = module.exports.useBaseStore(createPinia())
-  t.after(() => { store.closeProject(); store.$dispose() })
   const people = data.tasks!.fields[1]!
   const shown = () => store.ctx.text(store.records[0]!, people)
 

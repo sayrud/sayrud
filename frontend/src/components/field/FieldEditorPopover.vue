@@ -7,8 +7,8 @@ import { useI18n } from 'vue-i18n'
 import type { FieldShortcutManifest } from '@/api/shortcut'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { useBaseStore } from '@/stores/base'
-import type { FieldMetadata, FieldShortcut, FieldType, OptionReference, RelationMetadata, SelectOption } from '@/types/bitable'
-import { DATE_FORMATS, defaultMetadata, FIELD_TYPES, fieldTypeInfo, isSystemField, NUMBER_FORMATS, type FieldTypeInfo } from '@/utils/fieldTypes'
+import type { FieldMetadata, FieldShortcut, FieldType, OptionReference, RelationMetadata, SelectOption, WriterKind } from '@/types/bitable'
+import { DATE_FORMATS, defaultMetadata, FIELD_TYPES, fieldTypeInfo, isReadOnlyField, isSystemField, NUMBER_FORMATS, type FieldTypeInfo } from '@/utils/fieldTypes'
 import { formatNumber } from '@/utils/format'
 import { expToDisplay } from '@/utils/formula'
 import { newOptionUID } from '@/utils/id'
@@ -17,6 +17,7 @@ import WorkflowPluginIcon from '@/components/admin/WorkflowPluginIcon.vue'
 import { legacyOptionNames, missingInput, newShortcut, shortcutFields } from '@/utils/shortcut'
 import { localText, type LocalText } from '@/utils/localText'
 import { referenceComplete } from '@/utils/optionReference'
+import { isRestricted, WRITER_KINDS, writerKindName } from '@/utils/writers'
 import FieldTypeIcon from './FieldTypeIcon.vue'
 import FormulaModal from './FormulaModal.vue'
 import SelectOptionsEditor from './SelectOptionsEditor.vue'
@@ -40,6 +41,11 @@ const saving = ref(false)
 const formulaVisible = ref(false)
 const labelInput = ref<{ focus: () => void }>()
 
+/** Kinds of the writers who can change the values. */
+const writers = ref<WriterKind[]>([...WRITER_KINDS])
+/** The managers change the writers of the existing fields, anyone who can edit chooses them for a new one. */
+const writersEditable = computed(() => !editing.value || store.canManage)
+
 /** Shortcut generating the values of the field, null means the values are edited by the users. */
 const shortcut = ref<FieldShortcut | null>(null)
 
@@ -49,6 +55,7 @@ onMounted(() => {
     label.value = f.label
     type.value = f.type
     md.value = JSON.parse(JSON.stringify(f.metadata))
+    writers.value = [...(f.writers ?? WRITER_KINDS)]
     shortcut.value = f.shortcut ? JSON.parse(JSON.stringify(f.shortcut)) : null
   } else {
     type.value = state.value.type ?? 'text'
@@ -241,6 +248,14 @@ async function save() {
       return
     }
   }
+  if (!writers.value.length) {
+    Message.warning(t('writers.required'))
+    return
+  }
+  if (shortcut.value && !writers.value.includes('human')) {
+    Message.warning(t('writers.shortcutNeedsHuman'))
+    return
+  }
   const finalLabel = label.value.trim() || uniqueLabel(manifest.value ? text(manifest.value.name) : fieldTypeInfo(type.value).label)
   const metadata: Record<string, unknown> = type.value === 'attachment' ? {} : { ...md.value }
   if (type.value === 'single_select' || type.value === 'multi_select') {
@@ -261,11 +276,12 @@ async function save() {
         type: type.value !== f.type ? type.value : undefined,
         metadata: metadata as FieldMetadata,
         shortcut: shortcut.value,
+        writers: WRITER_KINDS.some((kind) => writers.value.includes(kind) !== (f.writers ?? WRITER_KINDS).includes(kind)) ? writers.value : undefined,
       })
       if (res) close()
     } else {
       const created = await store.createField(
-        { label: finalLabel, type: type.value, metadata: metadata as FieldMetadata, shortcut: shortcut.value ?? undefined },
+        { label: finalLabel, type: type.value, metadata: metadata as FieldMetadata, shortcut: shortcut.value ?? undefined, writers: isRestricted(writers.value) ? writers.value : undefined },
         state.value.insertIndex,
       )
       if (created) {
@@ -454,6 +470,15 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
           </div>
         </div>
       </template>
+
+      <div v-if="!isReadOnlyField({ type })" class="row">
+        <div class="row-label">{{ t('writers.title') }}</div>
+        <a-checkbox-group v-model="writers" :disabled="!writersEditable">
+          <a-checkbox v-for="kind in WRITER_KINDS" :key="kind" :value="kind">{{ writerKindName(kind) }}</a-checkbox>
+        </a-checkbox-group>
+        <div v-if="!writersEditable" class="hint">{{ t('writers.managerOnly') }}</div>
+        <div v-else-if="!writers.includes('human')" class="hint">{{ t('writers.lockHint') }}</div>
+      </div>
 
       <div v-if="isPrimary" class="hint primary-hint">{{ t('fieldEditor.primaryHint') }}</div>
 

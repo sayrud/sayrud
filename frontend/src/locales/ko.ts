@@ -1247,7 +1247,7 @@ const ko: typeof zhCN = {
     fields: '양식 필드',
     fieldsTip: '드래그하여 순서를 바꾸고 눈 아이콘을 눌러 필드를 표시하거나 숨기세요',
     requiredLabel: '필수',
-    formulaNote: '수식 필드와 필드 바로가기는 자동 생성되며 양식에 표시되지 않습니다.',
+    formulaNote: '수식 필드, 필드 바로가기, 사람이 쓸 수 없는 필드는 양식에 표시되지 않습니다.',
   },
   toolbar: {
     sortTitle: '정렬 기준',
@@ -1392,6 +1392,18 @@ const ko: typeof zhCN = {
     missing: '사용할 수 없는 레코드',
     open: '이 레코드 열기',
     count: '연결된 레코드 {n}개',
+  },
+  writers: {
+    title: '쓸 수 있는 대상',
+    human: '사람',
+    bot: 'Bot',
+    workflow: '워크플로',
+    separator: ', ',
+    locked: '"{name}"은(는) {writers}이(가) 채우며 직접 편집할 수 없습니다',
+    required: '작성자를 하나 이상 선택하세요',
+    shortcutNeedsHuman: '필드 바로가기를 사용하는 필드는 사람이 쓸 수 있어야 합니다',
+    managerOnly: '관리자만 변경할 수 있습니다',
+    lockHint: '사람은 값을 보기만 할 수 있으며 자물쇠가 표시됩니다',
   },
   sso: {
     login: {

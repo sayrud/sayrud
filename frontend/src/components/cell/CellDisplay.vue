@@ -11,6 +11,7 @@ import { isWriter, memberIds, userName } from '@/utils/directory'
 import { linkedRecords, linkedTableOf } from '@/utils/linkedTables'
 import { linkOf } from '@/utils/links'
 import { markdownText } from '@/utils/markdownText'
+import { isLockedField } from '@/utils/writers'
 import LinkTag from './LinkTag.vue'
 import MemberTag from './MemberTag.vue'
 import RecordTag from './RecordTag.vue'
@@ -35,8 +36,9 @@ const { t } = useI18n()
 
 const store = useBaseStore()
 
+const editable = computed(() => store.canEdit && !isLockedField(props.field))
 function toggle() {
-  if (store.canEdit) emit('toggle')
+  if (editable.value) emit('toggle')
 }
 const value = computed(() => cellValue(props.record, props.field))
 const members = computed(() => (props.field.type === 'member' ? memberIds(value.value) : []))
@@ -73,7 +75,7 @@ const isNumeric = computed(
 <template>
   <div class="cell-display" :class="[`type-${field.type}`, { numeric: isNumeric, wrap }]">
     <template v-if="field.type === 'checkbox'">
-      <span class="checkbox" :class="{ checked: !!value, readonly: !store.canEdit }" @click.stop="toggle">
+      <span class="checkbox" :class="{ checked: !!value, readonly: !editable }" @click.stop="toggle">
         <Check v-if="value" :size="12" :stroke-width="3" />
       </span>
     </template>
@@ -118,7 +120,7 @@ const isNumeric = computed(
     <template v-else-if="field.type === 'attachment'">
       <div class="attachment-thumbnails" :class="{ wrap }">
         <a-button
-          v-if="controls && store.canEdit"
+          v-if="controls && editable"
           type="text"
           size="small"
           class="attachment-add cell-control"
@@ -149,7 +151,7 @@ const isNumeric = computed(
         </a-button>
       </div>
       <a-button
-        v-if="controls && (attachments.length || store.canEdit)"
+        v-if="controls && (attachments.length || editable)"
         type="text"
         size="mini"
         class="attachment-arrow cell-control"

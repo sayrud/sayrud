@@ -163,24 +163,36 @@ func (schemalessRoute) GetRecord(ctx context.Context, table *db.SLTable, record 
 	return ctx.ApiSuccess(dto.ToRecord(table, record))
 }
 
-// recordErrorResponse returns the response of the record data validation errors, ok is false if the error is unexpected.
-func recordErrorResponse(err error) (statusCode int, msg string, ok bool) {
+// recordErrorResponse returns the response of the record validation errors, ok is false if the error is unexpected.
+func recordErrorResponse(err error) (statusCode int, key string, args []interface{}, ok bool) {
+	var opErr *collab.OperationError
 	switch {
+	case errors.Is(err, collab.ErrFieldNotWritable) && errors.As(err, &opErr):
+		return http.StatusForbidden, opErr.Key, opErr.Args, true
 	case errors.Is(err, routeutil.ErrFieldTypeMismatch):
-		return http.StatusBadRequest, "record::field_type_mismatch", true
+		return http.StatusBadRequest, "record::field_type_mismatch", nil, true
 	case errors.Is(err, db.ErrSLFieldNotFound):
-		return http.StatusBadRequest, "record::referenced_field_not_found", true
+		return http.StatusBadRequest, "record::referenced_field_not_found", nil, true
 	case errors.Is(err, routeutil.ErrInvalidAttachment):
-		return http.StatusBadRequest, "attachment::invalid_reference", true
+		return http.StatusBadRequest, "attachment::invalid_reference", nil, true
 	case errors.Is(err, routeutil.ErrFieldReadOnly):
-		return http.StatusBadRequest, "record::field_read_only", true
+		return http.StatusBadRequest, "record::field_read_only", nil, true
 	case errors.Is(err, routeutil.ErrInvalidMember):
-		return http.StatusBadRequest, "record::invalid_member", true
+		return http.StatusBadRequest, "record::invalid_member", nil, true
 	case errors.Is(err, routeutil.ErrInvalidLink):
-		return http.StatusBadRequest, "record::invalid_link", true
+		return http.StatusBadRequest, "record::invalid_link", nil, true
 	default:
-		return 0, "", false
+		return 0, "", nil, false
 	}
+}
+
+// recordError responds with the error of writing the records, the unexpected ones are logged with the message.
+func recordError(ctx context.Context, err error, message string) error {
+	if statusCode, key, args, ok := recordErrorResponse(err); ok {
+		return ctx.ApiError(statusCode, key, args...)
+	}
+	logrus.WithContext(ctx.Request().Context()).WithError(err).Error(message)
+	return ctx.ApiServerError()
 }
 
 // CreateRecord
@@ -195,7 +207,7 @@ func recordErrorResponse(err error) (statusCode int, msg string, ok bool) {
 // @Success 200 {object} dto.Record
 // @Header 200 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
 // @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied, or a field is restricted to other writers"
 // @Failure 404 {string} string "Project or table not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
 // @Failure 413 {string} string "Request body too large for an Idempotency-Key"
@@ -218,11 +230,7 @@ func (schemalessRoute) CreateRecord(ctx context.Context, hub *collab.Hub, user *
 		}
 		return []collab.RecordEvent{{Kind: collab.RecordCreated, Record: slRecord}}, nil
 	}, func() collab.DirtyScope { return collab.DirtyScope{Records: []string{slRecord.UID}} }); err != nil {
-		if statusCode, msg, ok := recordErrorResponse(err); ok {
-			return ctx.ApiError(statusCode, msg)
-		}
-		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to create sl record")
-		return ctx.ApiServerError()
+		return recordError(ctx, err, "Failed to create sl record")
 	}
 
 	notifyRecordsChange(ctx, hub, project, table, map[string][]string{slRecord.UID: dataKeys(slRecord.Data)}, true, origin.Writer())
@@ -243,7 +251,7 @@ func (schemalessRoute) CreateRecord(ctx context.Context, hub *collab.Hub, user *
 // @Success 200 {array} dto.Record
 // @Header 200 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
 // @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied, or a field is restricted to other writers"
 // @Failure 404 {string} string "Project or table not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
 // @Failure 413 {string} string "Request body too large for an Idempotency-Key"
@@ -276,11 +284,7 @@ func (schemalessRoute) BatchCreateRecords(ctx context.Context, hub *collab.Hub, 
 			return collab.RecordEvent{Kind: collab.RecordCreated, Record: r}
 		}), nil
 	}, func() collab.DirtyScope { return collab.DirtyScope{AllRecords: true} }); err != nil {
-		if statusCode, msg, ok := recordErrorResponse(err); ok {
-			return ctx.ApiError(statusCode, msg)
-		}
-		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to batch create sl records")
-		return ctx.ApiServerError()
+		return recordError(ctx, err, "Failed to batch create sl records")
 	}
 
 	notifyRecordsChange(ctx, hub, project, table, lo.SliceToMap(slRecords, func(r *db.SLRecord) (string, []string) { return r.UID, dataKeys(r.Data) }), true, origin.Writer())
@@ -301,7 +305,7 @@ func (schemalessRoute) BatchCreateRecords(ctx context.Context, hub *collab.Hub, 
 // @Success 204 "No Content"
 // @Header 204 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
 // @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 403 {string} string "Permission denied, or a field is restricted to other writers"
 // @Failure 404 {string} string "Project, table or record not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
 // @Failure 413 {string} string "Request body too large for an Idempotency-Key"
@@ -332,11 +336,7 @@ func (schemalessRoute) UpdateRecord(ctx context.Context, hub *collab.Hub, user *
 		updated.SetUpdatedBy(origin.Writer())
 		return []collab.RecordEvent{{Kind: collab.RecordUpdated, Record: &updated, Previous: latest.Data, Fields: changed}}, nil
 	}, func() collab.DirtyScope { return collab.DirtyScope{Records: []string{record.UID}} }); err != nil {
-		if statusCode, msg, ok := recordErrorResponse(err); ok {
-			return ctx.ApiError(statusCode, msg)
-		}
-		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to update sl record")
-		return ctx.ApiServerError()
+		return recordError(ctx, err, "Failed to update sl record")
 	}
 
 	notifyRecordsChange(ctx, hub, project, table, map[string][]string{record.UID: changed}, false, origin.Writer())

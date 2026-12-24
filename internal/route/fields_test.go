@@ -155,3 +155,72 @@ func TestRelationFields(t *testing.T) {
 	c.call("get_record", args{"tableUID": people.UID, "recordUID": ann.UID}, &linked)
 	assert.Equal(t, "Fix login", linked.Data[tasks.UID])
 }
+
+// TestFieldWriters restricts a field to the bots by the REST API and writes it by REST and by MCP.
+func TestFieldWriters(t *testing.T) {
+	ctx := context.Background()
+	f := newMCPFixture(t)
+	send := func(token, method, path string, body interface{}, out interface{}) (int, string) {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		response := call(t, f.router, token, method, f.base+"/tables/"+f.table.UID+path, string(raw))
+		if out != nil {
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &struct{ Data interface{} }{out}), response.Body.String())
+		}
+		return response.Code, response.Body.String()
+	}
+	var created []*dto.Field
+	code, body := send(f.token, http.MethodPost, "/fields", args{"fields": []args{
+		{"label": "Stage", "type": "text", "writers": []string{"workflow", "bot"}},
+		{"label": "Scope", "type": "text", "writers": []string{"human", "bot", "workflow"}},
+	}}, &created)
+	require.Equal(t, http.StatusOK, code, body)
+	stage, scope := created[0], created[1]
+	assert.Equal(t, []db.WriterKind{db.WriterBot, db.WriterWorkflow}, stage.Writers)
+	assert.Nil(t, scope.Writers)
+	code, _ = send(f.token, http.MethodPost, "/fields", args{"fields": []args{{"label": "Other", "type": "text", "writers": []string{"robot"}}}}, nil)
+	assert.Equal(t, http.StatusBadRequest, code)
+
+	c := f.connect(f.botAll)
+	task := c.createRecord(args{f.field.UID: "task", stage.UID: "working"})
+	record := "/records/" + task.UID
+	code, body = send(f.token, http.MethodPut, record, args{"data": args{f.field.UID: "task", stage.UID: "done"}}, nil)
+	assert.Equal(t, http.StatusForbidden, code)
+	assert.Contains(t, body, `The field \"Stage\" can only be written by others`)
+	code, _ = send(f.token, http.MethodPut, record, args{"data": args{f.field.UID: "task"}}, nil)
+	assert.Equal(t, http.StatusForbidden, code, "leaving the field out clears it")
+	code, body = send(f.token, http.MethodPut, record, args{"data": args{f.field.UID: "renamed", stage.UID: "working"}}, nil)
+	assert.Equal(t, http.StatusNoContent, code, body)
+	code, _ = send(f.token, http.MethodPost, "/records/batch", args{"data": []args{{f.field.UID: "a"}, {stage.UID: "done"}}}, nil)
+	assert.Equal(t, http.StatusForbidden, code)
+
+	// Only the people who can manage the project change the writers, a bot can not even as a manager.
+	require.NoError(t, db.ProjectMembers.Set(ctx, f.project.ID, f.bot.ID, db.ProjectRoleManager))
+	editor := f.tokenOf(f.member("editor", db.ProjectRoleEditor), allScopes)
+	for name, token := range map[string]string{"bot": f.botAll, "editor": editor} {
+		code, body = send(token, http.MethodPut, "/fields/"+scope.UID, args{"writers": []string{"bot"}}, nil)
+		assert.Equal(t, http.StatusForbidden, code, name)
+		assert.Contains(t, body, "Only the people who can manage the base", name)
+	}
+	var updated dto.Field
+	code, body = send(f.token, http.MethodPut, "/fields/"+scope.UID, args{"label": "Allowed", "writers": []string{"human"}}, &updated)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, "Allowed", updated.Label)
+	assert.Equal(t, []db.WriterKind{db.WriterHuman}, updated.Writers)
+
+	assert.Equal(t, `The field "Allowed" can only be written by others`, c.fail("update_record", args{"recordUID": task.UID, "data": args{scope.UID: "all"}, "idempotencyKey": newKey()}))
+	var schema struct {
+		Fields []struct {
+			Label    string
+			ReadOnly bool
+			Writers  []string
+		}
+	}
+	c.call("get_table_schema", nil, &schema)
+	readOnly := map[string]bool{}
+	for _, field := range schema.Fields {
+		readOnly[field.Label] = field.ReadOnly
+	}
+	assert.Equal(t, map[string]bool{"Title": false, "Stage": false, "Allowed": true}, readOnly)
+}

@@ -1245,7 +1245,7 @@ export default {
     fields: '表单字段',
     fieldsTip: '拖拽调整顺序，点击眼睛显示或隐藏字段',
     requiredLabel: '必填',
-    formulaNote: '公式字段和字段捷径由系统生成，不出现在表单中。',
+    formulaNote: '公式字段、字段捷径和不允许人写入的字段不出现在表单中。',
   },
   toolbar: {
     sortTitle: '设置排序条件',
@@ -1390,6 +1390,18 @@ export default {
     missing: '记录不可用',
     open: '打开这条记录',
     count: '{n} 条关联记录',
+  },
+  writers: {
+    title: '谁可以写入',
+    human: '人',
+    bot: 'Bot',
+    workflow: '工作流',
+    separator: '、',
+    locked: '「{name}」不能手动修改，填写者：{writers}',
+    required: '至少选择一种写入者',
+    shortcutNeedsHuman: '使用字段捷径的字段必须允许人写入',
+    managerOnly: '只有可管理的成员才能修改',
+    lockHint: '人只能查看，表格和记录详情里会显示锁',
   },
   sso: {
     login: {

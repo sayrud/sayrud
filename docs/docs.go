@@ -6698,13 +6698,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid label or type",
+                        "description": "Invalid label, type or writers",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, or only the managers can change the writers",
                         "schema": {
                             "type": "string"
                         }
@@ -7156,7 +7156,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, or a field is restricted to other writers",
                         "schema": {
                             "type": "string"
                         }
@@ -7262,7 +7262,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, or a field is restricted to other writers",
                         "schema": {
                             "type": "string"
                         }
@@ -7576,7 +7576,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, or a field is restricted to other writers",
                         "schema": {
                             "type": "string"
                         }
@@ -12436,6 +12436,18 @@ const docTemplate = `{
                         "updated_by",
                         "updated_at"
                     ]
+                },
+                "writers": {
+                    "description": "Writers restricts who can change the values, omitted for everyone who can edit the records.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "human",
+                            "bot",
+                            "workflow"
+                        ]
+                    }
                 }
             }
         },
@@ -12823,6 +12835,18 @@ const docTemplate = `{
                         "updated_by",
                         "updated_at"
                     ]
+                },
+                "writers": {
+                    "description": "Writers are the kinds of the writers who can change the values for field.add / field.set, all the kinds remove the restriction.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "human",
+                            "bot",
+                            "workflow"
+                        ]
+                    }
                 }
             }
         },
@@ -15282,6 +15306,18 @@ const docTemplate = `{
                 "updatedAt": {
                     "description": "UpdatedAt is the time the field was last updated.",
                     "type": "string"
+                },
+                "writers": {
+                    "description": "Writers are the kinds of the writers who can change the values, absent for everyone who can edit the records.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "human",
+                            "bot",
+                            "workflow"
+                        ]
+                    }
                 }
             }
         },
@@ -16819,6 +16855,18 @@ const docTemplate = `{
                         "updated_by",
                         "updated_at"
                     ]
+                },
+                "writers": {
+                    "description": "Writers replaces the kinds of the writers who can change the values, all the kinds remove the restriction. It needs the manage permission, and bots can not change it.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "human",
+                            "bot",
+                            "workflow"
+                        ]
+                    }
                 }
             }
         },

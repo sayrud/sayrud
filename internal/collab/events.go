@@ -40,8 +40,11 @@ type txEvents struct {
 	// project and origin are the project of the tables and the source of the writes, by which the changes of the related tables are announced.
 	project *db.Project
 	origin  Origin
-	// synced is the number of the pending events whose changes the relations have followed.
-	synced int
+	// newFields are the fields added by the transaction, whose values are not restricted to their writers yet.
+	newFields map[string]bool
+	// checked and synced are the numbers of the pending events whose writers are checked, and whose changes the relations have followed.
+	checked int
+	synced  int
 	// related are the tables changed through the relations keyed by ID, besides the ones written.
 	related map[int64]*batchTable
 	// changesets are the ones appended to the related tables, and queued reports whether their changes enqueued workflow runs.
@@ -56,6 +59,14 @@ func newTxEvents(projectID int64) *txEvents {
 // newWriteEvents is newTxEvents for the writes of the records and the fields.
 func newWriteEvents(project *db.Project, table *db.SLTable, origin Origin) *txEvents {
 	return &txEvents{projectID: table.ProjectID, project: project, origin: origin}
+}
+
+// addNewField records a field added by the transaction.
+func (e *txEvents) addNewField(uid string) {
+	if e.newFields == nil {
+		e.newFields = map[string]bool{}
+	}
+	e.newFields[uid] = true
 }
 
 // relatedTable returns the changes of the table made through the relations.
@@ -336,8 +347,8 @@ func (h *Hub) Draining() <-chan struct{} {
 // maxTransactionAttempts limits the restarts of a transaction whose tables are being related to other tables.
 const maxTransactionAttempts = 5
 
-// transaction runs fn in a write transaction, lets the relations follow the record changes it collects, and saves the events as the last statement before
-// committing. It is restarted if lockTables, the first statement of fn, finds the relations of the tables changed.
+// transaction runs fn in a write transaction, checks the writers of the record changes it collects, lets the relations follow them, and saves the events as the
+// last statement before committing. It is restarted if lockTables, the first statement of fn, finds the relations of the tables changed.
 func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gorm.DB) error) error {
 	var err error
 	for range maxTransactionAttempts {
@@ -345,8 +356,8 @@ func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gor
 			if err := fn(tx); err != nil {
 				return err
 			}
-			if err := h.syncRelations(ctx, tx, events); err != nil {
-				return errors.Wrap(err, "sync relations")
+			if err := h.settle(ctx, tx, events); err != nil {
+				return err
 			}
 			if err := h.saveRelated(ctx, tx, events); err != nil {
 				return err
@@ -363,6 +374,14 @@ func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gor
 	h.eventsCommitted(events)
 	h.notifyRelated(ctx, events)
 	return nil
+}
+
+// settle checks the record changes collected since the last call, and lets the relations follow them.
+func (h *Hub) settle(ctx context.Context, tx *gorm.DB, events *txEvents) error {
+	if err := h.checkWriters(ctx, tx, events); err != nil {
+		return err
+	}
+	return errors.Wrap(h.syncRelations(ctx, tx, events), "sync relations")
 }
 
 // DeleteTable deletes the table with a table.deleted event by origin; the records are not announced one by one. The relation fields of the other tables

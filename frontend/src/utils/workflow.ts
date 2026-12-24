@@ -813,9 +813,9 @@ export function filterOpLabel(op: string) {
   return OP_LABELS[op]?.() ?? op
 }
 
-/** Fields writable via the API: formula, attachment, system, and shortcut-generated fields are not writable. */
+/** Fields writable by the workflows: formula, attachment, system, and shortcut-generated fields are not writable, and neither are the ones restricted to other writers. */
 export function writableField(field: SLField) {
-  return field.type !== 'formula' && field.type !== 'attachment' && !TRIGGER_EXCLUDED_TYPES.includes(field.type) && !field.shortcut
+  return field.type !== 'formula' && field.type !== 'attachment' && !TRIGGER_EXCLUDED_TYPES.includes(field.type) && !field.shortcut && (!field.writers?.length || field.writers.includes('workflow'))
 }
 
 // ---- Summaries and issues ----

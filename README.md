@@ -28,7 +28,7 @@ Sayrud is a self-hosted collaborative spreadsheet database for organizing shared
 
 - Grid, kanban, gallery, and form views, each with its own filters, sorting, grouping, and visible fields.
 - Text, long text (Markdown), number, date, single-select, multi-select, checkbox, member, URL, attachment, and formula fields,
-  and one-way or two-way links between the records of tables.
+  and one-way or two-way links between the records of tables. Each field can be limited to people, bots, or workflows.
 - Real-time collaboration with online presence and cell editing indicators, including across server instances.
 - Visual workflows triggered by API requests, record changes, dates, or schedules. Query, create, and update records,
   branch on conditions, send email, and call HTTP services, with debugging, run history, and version rollback.

@@ -1247,7 +1247,7 @@ const es: typeof zhCN = {
     fields: 'Campos del formulario',
     fieldsTip: 'Arrastra para cambiar el orden. Haz clic en el ojo para mostrar u ocultar un campo',
     requiredLabel: 'Obligatorio',
-    formulaNote: 'Los campos de fórmula y de atajo se generan y no aparecen en el formulario.',
+    formulaNote: 'Los campos de fórmula y de atajo, y los que las personas no pueden rellenar, no aparecen en el formulario.',
   },
   toolbar: {
     sortTitle: 'Ordenar por',
@@ -1392,6 +1392,18 @@ const es: typeof zhCN = {
     missing: 'Registro no disponible',
     open: 'Abrir este registro',
     count: '{n} registro vinculado | {n} registros vinculados',
+  },
+  writers: {
+    title: 'Quién puede escribir',
+    human: 'Personas',
+    bot: 'Bots',
+    workflow: 'Flujos de trabajo',
+    separator: ', ',
+    locked: '«{name}» lo rellenan {writers} y no se puede editar a mano',
+    required: 'Elige al menos un tipo de autor',
+    shortcutNeedsHuman: 'Un campo con un atajo de campo debe poder escribirlo una persona',
+    managerOnly: 'Solo los administradores pueden cambiarlo',
+    lockHint: 'Las personas solo pueden ver los valores, que se muestran con un candado',
   },
   sso: {
     login: {

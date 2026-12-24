@@ -1247,7 +1247,7 @@ const ptBR: typeof zhCN = {
     fields: 'Campos do formulário',
     fieldsTip: 'Arraste para reordenar. Clique no olho para mostrar ou ocultar um campo',
     requiredLabel: 'Obrigatório',
-    formulaNote: 'Campos de fórmula e de atalho são gerados e não aparecem no formulário.',
+    formulaNote: 'Campos de fórmula e de atalho, e os que as pessoas não podem preencher, não aparecem no formulário.',
   },
   toolbar: {
     sortTitle: 'Ordenar por',
@@ -1392,6 +1392,18 @@ const ptBR: typeof zhCN = {
     missing: 'Registro indisponível',
     open: 'Abrir este registro',
     count: '{n} registro vinculado | {n} registros vinculados',
+  },
+  writers: {
+    title: 'Quem pode escrever',
+    human: 'Pessoas',
+    bot: 'Bots',
+    workflow: 'Fluxos de trabalho',
+    separator: ', ',
+    locked: '“{name}” é preenchido por {writers} e não pode ser editado manualmente',
+    required: 'Escolha pelo menos um tipo de autor',
+    shortcutNeedsHuman: 'Um campo com atalho de campo precisa poder ser escrito por pessoas',
+    managerOnly: 'Somente gerentes podem alterar isto',
+    lockHint: 'As pessoas só podem ver os valores, que aparecem com um cadeado',
   },
   sso: {
     login: {

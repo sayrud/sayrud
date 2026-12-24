@@ -12,6 +12,7 @@ import type {
   ViewType,
 } from '@/types/bitable'
 import { isEmptyValue } from '@/utils/format'
+import { isRestricted } from '@/utils/writers'
 import type { Action, Operation } from './types'
 
 export interface TableData {
@@ -187,6 +188,7 @@ class Draft {
       metadata: (a.field.metadata ?? {}) as FieldMetadata,
       position: 0,
       ...(a.field.shortcut && { shortcut: a.field.shortcut as FieldShortcut }),
+      ...(isRestricted(a.field.writers) && { writers: a.field.writers }),
       createdAt: this.now,
       updatedAt: this.now,
     }
@@ -204,6 +206,10 @@ class Draft {
       field.metadata = (a.field.metadata ?? {}) as FieldMetadata
     } else if (a.field.metadata !== undefined) {
       field.metadata = a.field.metadata as FieldMetadata
+    }
+    if (a.field.writers) {
+      if (isRestricted(a.field.writers)) field.writers = a.field.writers
+      else delete field.writers
     }
     fields[i] = field as SLField
   }

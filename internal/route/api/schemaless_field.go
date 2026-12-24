@@ -104,6 +104,8 @@ func fieldErrorResponse(err error) (statusCode int, msg string, ok bool) {
 		return http.StatusConflict, "field::exists", true
 	case errors.Is(err, db.ErrUnexpectedType):
 		return http.StatusBadRequest, "field::invalid_type", true
+	case errors.Is(err, db.ErrInvalidFieldWriters):
+		return http.StatusBadRequest, "field::invalid_writers", true
 	default:
 		return 0, "", false
 	}
@@ -152,7 +154,7 @@ func createRelationFields(ctx context.Context, hub *collab.Hub, project *db.Proj
 		actions = append(actions, collab.Action{
 			Action:   collab.ActionAddField,
 			FieldUID: uids[i],
-			Field:    &collab.FieldAttrs{Label: &label, Type: &field.Type, Metadata: field.Metadata},
+			Field:    &collab.FieldAttrs{Label: &label, Type: &field.Type, Metadata: field.Metadata, Writers: field.Writers},
 		})
 	}
 	if err := commitFields(ctx, hub, project, table, actions...); err != nil {
@@ -293,12 +295,19 @@ func (schemalessRoute) CreateFields(ctx context.Context, hub *collab.Hub, projec
 				metadata = map[string]interface{}{}
 			}
 
+			var writers db.FieldWriters
+			if len(field.Writers) > 0 {
+				if writers, err = db.NewFieldWriters(field.Writers); err != nil {
+					return err
+				}
+			}
 			slField, err := slFieldsStore.Create(ctx.Request().Context(), db.CreateSLFieldOptions{
 				SLTableID: table.ID,
 				Label:     label,
 				Type:      db.SLFieldType(field.Type),
 				Metadata:  metadata,
 				Position:  position,
+				Writers:   writers,
 			})
 			if err != nil {
 				return errors.Wrap(err, "create")
@@ -328,14 +337,24 @@ func (schemalessRoute) CreateFields(ctx context.Context, hub *collab.Hub, projec
 // @Param fieldUID path string true "Field UID"
 // @Param data body form.UpdateField true "Field properties"
 // @Success 200 {object} dto.Field
-// @Failure 400 {string} string "Invalid label or type"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 400 {string} string "Invalid label, type or writers"
+// @Failure 403 {string} string "Permission denied, or only the managers can change the writers"
 // @Failure 404 {string} string "Project, table or field not found"
 // @Failure 409 {string} string "Field label already exists"
 // @Failure 500 {string} string "Internal server error"
 // @ID updateField
 // @Router /projects/{projectUID}/tables/{tableUID}/fields/{fieldUID} [put]
-func (schemalessRoute) UpdateField(ctx context.Context, hub *collab.Hub, project *db.Project, table *db.SLTable, field *db.SLField, f form.UpdateField) error {
+func (schemalessRoute) UpdateField(ctx context.Context, hub *collab.Hub, user *db.User, role db.ProjectRole, project *db.Project, table *db.SLTable, field *db.SLField, f form.UpdateField) error {
+	if len(f.Writers) > 0 {
+		// Otherwise a bot could unlock the fields restricted to the people.
+		if user.IsBot() || !role.AtLeast(db.ProjectRoleManager) {
+			return ctx.ApiError(http.StatusForbidden, "field::writers_manager_only")
+		}
+		if err := commitFields(ctx, hub, project, table, collab.Action{Action: collab.ActionSetField, FieldUID: field.UID, Field: &collab.FieldAttrs{Writers: f.Writers}}); err != nil {
+			return fieldError(ctx, err, "Failed to set field writers")
+		}
+	}
+
 	if isRelation := field.Type == db.RelationFieldType; (f.Type != nil || f.Metadata != nil) && (isRelation || (f.Type != nil && db.SLFieldType(*f.Type) == db.RelationFieldType)) {
 		updatedField, err := updateRelationField(ctx, hub, project, table, field, f)
 		if err != nil {

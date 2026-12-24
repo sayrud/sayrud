@@ -1247,7 +1247,7 @@ const de: typeof zhCN = {
     fields: 'Formularfelder',
     fieldsTip: 'Zum Umordnen ziehen. Klicke auf das Auge, um ein Feld ein- oder auszublenden',
     requiredLabel: 'Erforderlich',
-    formulaNote: 'Formel- und Shortcut-Felder werden generiert und erscheinen nicht im Formular.',
+    formulaNote: 'Formel- und Shortcut-Felder sowie Felder, die Personen nicht ausfüllen dürfen, erscheinen nicht im Formular.',
   },
   toolbar: {
     sortTitle: 'Sortieren nach',
@@ -1392,6 +1392,18 @@ const de: typeof zhCN = {
     missing: 'Eintrag nicht verfügbar',
     open: 'Diesen Eintrag öffnen',
     count: '{n} verknüpfter Eintrag | {n} verknüpfte Einträge',
+  },
+  writers: {
+    title: 'Wer schreiben darf',
+    human: 'Personen',
+    bot: 'Bots',
+    workflow: 'Workflows',
+    separator: ', ',
+    locked: '„{name}“ wird von {writers} ausgefüllt und kann nicht von Hand bearbeitet werden',
+    required: 'Wählen Sie mindestens eine Art von Bearbeitern',
+    shortcutNeedsHuman: 'Ein Feld mit Feld-Shortcut muss von Personen beschreibbar sein',
+    managerOnly: 'Nur Verwaltende können dies ändern',
+    lockHint: 'Personen können die Werte nur ansehen, sie werden mit einem Schloss angezeigt',
   },
   sso: {
     login: {

@@ -1247,7 +1247,7 @@ const ja: typeof zhCN = {
     fields: 'フォームのフィールド',
     fieldsTip: 'ドラッグで並べ替え、目のアイコンで表示・非表示を切り替えます',
     requiredLabel: '必須',
-    formulaNote: '数式フィールドとフィールドショートカットは自動生成されるため、フォームには表示されません。',
+    formulaNote: '数式フィールド、フィールドショートカット、人が書き込めないフィールドは、フォームには表示されません。',
   },
   toolbar: {
     sortTitle: '並べ替え',
@@ -1392,6 +1392,18 @@ const ja: typeof zhCN = {
     missing: '利用できないレコード',
     open: 'このレコードを開く',
     count: 'リンクされたレコード {n} 件',
+  },
+  writers: {
+    title: '書き込める対象',
+    human: '人',
+    bot: 'Bot',
+    workflow: 'ワークフロー',
+    separator: '、',
+    locked: '「{name}」は{writers}が入力するため、手動では編集できません',
+    required: '書き込み元を 1 つ以上選択してください',
+    shortcutNeedsHuman: 'フィールドショートカットを使うフィールドは、人が書き込める必要があります',
+    managerOnly: '管理できるメンバーのみ変更できます',
+    lockHint: '人は値の閲覧のみ可能になり、鍵のアイコンが表示されます',
   },
   sso: {
     login: {

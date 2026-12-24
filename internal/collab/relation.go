@@ -344,8 +344,8 @@ func (s *relationSync) save(e *txEvents, origin Origin) error {
 		related.events = append(related.events, event)
 		e.records(r.table, origin, []RecordEvent{event})
 	}
-	// The other sides are already updated.
-	e.synced = len(e.pending)
+	// The other sides are already updated, and hold the same links as the fields written.
+	e.synced, e.checked = len(e.pending), len(e.pending)
 	return nil
 }
 
@@ -478,6 +478,7 @@ func (a *applier) addPeer(field *db.SLField, target *db.SLTable) error {
 		Type:      db.RelationFieldType,
 		Metadata:  db.RelationMetadata{TableUID: a.table.UID, Multiple: true, TwoWay: true, PeerFieldUID: field.UID}.Map(),
 		Position:  len(fields),
+		Writers:   field.Writers,
 	})
 	if err != nil {
 		return errors.Wrap(err, "create peer field")

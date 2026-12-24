@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, ChevronUp, Copy, Ellipsis, Plus, Trash, X } from '@lucide/vue'
+import { ChevronDown, ChevronRight, ChevronUp, Copy, Ellipsis, Lock, Plus, Trash, X } from '@lucide/vue'
 import dayjs from 'dayjs'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -14,6 +14,7 @@ import { visibleFieldsOf } from '@/composables/useViewData'
 import { useBaseStore } from '@/stores/base'
 import { isWriter } from '@/utils/directory'
 import { recordTitle } from '@/utils/recordTitle'
+import { isLockedField, lockedHint } from '@/utils/writers'
 
 /** Below this viewport width the comments move from the side into a tab. */
 const NARROW_WIDTH = 1120
@@ -146,6 +147,7 @@ onBeforeUnmount(() => {
                 <div class="field-label">
                   <FieldTypeIcon :type="f.type" />
                   <span class="ellipsis">{{ f.label }}</span>
+                  <a-tooltip v-if="isLockedField(f)" :content="lockedHint(f)"><Lock :size="12" class="lock" :aria-label="lockedHint(f)" /></a-tooltip>
                 </div>
                 <div class="field-value">
                   <FieldValueEditor
@@ -153,7 +155,7 @@ onBeforeUnmount(() => {
                     :value="record.data[f.uid]"
                     :record="record"
                     :placeholder="t('group.empty')"
-                    :readonly="!store.canEdit"
+                    :readonly="!store.canEdit || isLockedField(f)"
                     @change="(v) => store.updateCell(record!.uid, f.uid, v)"
                   />
                 </div>
@@ -169,6 +171,7 @@ onBeforeUnmount(() => {
                     <div class="field-label">
                       <FieldTypeIcon :type="f.type" />
                       <span class="ellipsis">{{ f.label }}</span>
+                      <a-tooltip v-if="isLockedField(f)" :content="lockedHint(f)"><Lock :size="12" class="lock" :aria-label="lockedHint(f)" /></a-tooltip>
                     </div>
                     <div class="field-value">
                       <FieldValueEditor
@@ -176,7 +179,7 @@ onBeforeUnmount(() => {
                         :value="record.data[f.uid]"
                         :record="record"
                         :placeholder="t('group.empty')"
-                        :readonly="!store.canEdit"
+                        :readonly="!store.canEdit || isLockedField(f)"
                         @change="(v) => store.updateCell(record!.uid, f.uid, v)"
                       />
                     </div>
@@ -348,6 +351,10 @@ onBeforeUnmount(() => {
   height: 32px;
   color: var(--text-caption);
   font-size: 13px;
+}
+.lock {
+  flex: none;
+  color: var(--text-placeholder);
 }
 .field-value {
   flex: 1;

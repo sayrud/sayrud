@@ -14,6 +14,7 @@ import {
   LayoutList,
   ListFilter,
   LoaderCircle,
+  Lock,
   Maximize2,
   MessageSquare,
   Pencil,
@@ -37,8 +38,9 @@ import { useBaseStore } from '@/stores/base'
 import type { CellValue, RecordData, SLField, SLRecord, SLView, SummaryType } from '@/types/bitable'
 import { computeSummary, groupLabel, SUMMARY_LABELS, summaryTypesFor, type GroupNode } from '@/utils/engine'
 import { isWriter, memberIds } from '@/utils/directory'
-import { isQueryable, isReadOnlyField, isSystemField } from '@/utils/fieldTypes'
+import { isEditableField, isQueryable, isReadOnlyField, isSystemField } from '@/utils/fieldTypes'
 import { findOption, parseTSV, textToValue, toTSV } from '@/utils/format'
+import { isLockedField, lockedHint } from '@/utils/writers'
 import { DEFAULT_FIELD_WIDTH, PRIMARY_FIELD_WIDTH, ROW_HEIGHTS } from '@/utils/view'
 import GridCellEditor, { type EditorMove } from './GridCellEditor.vue'
 
@@ -159,7 +161,7 @@ const layout = computed(() => {
   } else {
     const walk = (nodes: GroupNode[], preset: RecordData) => {
       for (const node of nodes) {
-        const p = isReadOnlyField(node.field) ? preset : { ...preset, [node.field.uid]: presetOf(node) }
+        const p = !isEditableField(node.field) ? preset : { ...preset, [node.field.uid]: presetOf(node) }
         items.push({ kind: 'group', key: node.id, top, height: GROUP_H, node })
         top += GROUP_H
         if (collapsed.value.has(node.id)) continue
@@ -491,6 +493,11 @@ function startEdit(initial?: string) {
     Message.info({ content: t('grid.systemReadonly'), duration: 1500 })
     return
   }
+  // The attachments can still be viewed.
+  if (isLockedField(f) && f.type !== 'attachment') {
+    store.tellLocked(f)
+    return
+  }
   if (f.type === 'checkbox') {
     store.updateCell(rec.uid, f.uid, !rec.data[f.uid])
     return
@@ -728,7 +735,7 @@ async function pasteText(text: string) {
   const missing = new Map<string, Set<string>>()
   for (const tg of targets) {
     const f = cols.value[tg.c]!.field
-    if (f.type !== 'single_select' && f.type !== 'multi_select') continue
+    if ((f.type !== 'single_select' && f.type !== 'multi_select') || isLockedField(f)) continue
     const { newOptions } = textToValue(f, tg.text)
     if (!newOptions.length) continue
     if (!missing.has(f.uid)) missing.set(f.uid, new Set())
@@ -1178,6 +1185,7 @@ defineExpose({ addRecord })
           >
             <FieldTypeIcon :type="col.field.type" />
             <span class="header-label ellipsis">{{ col.field.label }}</span>
+            <Lock v-if="isLockedField(col.field)" :size="12" class="header-lock" :aria-label="lockedHint(col.field)"><title>{{ lockedHint(col.field) }}</title></Lock>
             <button class="icon-btn sm header-menu" @click.stop="openFieldMenu($event, col)">
               <ChevronDown :size="14" />
             </button>
@@ -1497,6 +1505,14 @@ defineExpose({ addRecord })
 }
 .header-label {
   flex: 1;
+}
+.header-label:has(+ .header-lock) {
+  flex: 0 1 auto;
+}
+.header-lock {
+  flex: none;
+  margin-right: auto;
+  color: var(--text-placeholder);
 }
 .shortcut-status {
   position: absolute;

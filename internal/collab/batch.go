@@ -199,8 +199,8 @@ func (b *Batch) CreateRecord(table *db.SLTable, data map[string]interface{}) (*d
 	bt.change.AddWritten(record.UID, true, b.writer)
 	bt.events = append(bt.events, RecordEvent{Kind: RecordCreated, Record: record})
 	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
-	// The following steps read the records linked by this one.
-	return record, b.hub.syncRelations(b.ctx, b.tx, b.events)
+	// Fail at the step which may not write the field, and let the following ones read the records linked by this one.
+	return record, b.hub.settle(b.ctx, b.tx, b.events)
 }
 
 // UpdateRecord re-reads the record in the transaction and replaces its values, it returns db.ErrSLRecordNotFound if the record does not belong to the table.
@@ -237,7 +237,7 @@ func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(cu
 	bt.change.AddWritten(record.UID, false, b.writer)
 	bt.events = append(bt.events, RecordEvent{Kind: RecordUpdated, Record: record, Previous: previous, Fields: changed})
 	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
-	return record, b.hub.syncRelations(b.ctx, b.tx, b.events)
+	return record, b.hub.settle(b.ctx, b.tx, b.events)
 }
 
 func keysOf(raw []byte) []string {

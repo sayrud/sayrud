@@ -208,8 +208,10 @@ type mcpField struct {
 	UID   string `json:"uid"`
 	Label string `json:"label"`
 	Type  string `json:"type"`
-	// ReadOnly marks the formula and system fields.
+	// ReadOnly marks the fields which can not be written with the token: the formula and system fields, and the ones restricted to other writers.
 	ReadOnly bool `json:"readOnly,omitempty"`
+	// Writers are the kinds of the writers a field is restricted to.
+	Writers []db.WriterKind `json:"writers,omitempty"`
 	// Generated marks the fields whose values are written by a field shortcut.
 	Generated bool `json:"generated,omitempty"`
 	// Multiple allows more than one user in a member field, or more than one record in a relation field.
@@ -237,17 +239,20 @@ func (c *mcpCaller) getTableSchema(in mcpTableInput) (interface{}, error) {
 		return nil, errors.Wrap(err, "list fields")
 	}
 	return mcpTableSchema{
-		Table:  mcpTable{UID: table.UID, Name: table.Name},
-		Fields: lo.Map(fields, func(f *db.SLField, _ int) mcpField { return toMCPField(f) }),
+		Table: mcpTable{UID: table.UID, Name: table.Name},
+		Fields: lo.Map(fields, func(f *db.SLField, _ int) mcpField {
+			return toMCPField(f, lo.Ternary(c.user.IsBot(), db.WriterBot, db.WriterHuman))
+		}),
 	}, nil
 }
 
-func toMCPField(f *db.SLField) mcpField {
+func toMCPField(f *db.SLField, kind db.WriterKind) mcpField {
 	field := mcpField{
 		UID:       f.UID,
 		Label:     f.Label,
 		Type:      string(f.Type),
-		ReadOnly:  f.Type.IsSystem() || f.Type == db.FormulaFieldType,
+		ReadOnly:  f.Type.IsSystem() || f.Type == db.FormulaFieldType || !f.WritableBy(kind),
+		Writers:   f.Writers,
 		Generated: f.Shortcut != nil,
 		Multiple:  f.Type == db.MemberFieldType && db.MemberMultiple(f),
 	}
