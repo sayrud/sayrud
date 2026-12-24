@@ -325,6 +325,8 @@ const en: typeof zhCN = {
     memberDescription: 'Members of the base, including bots',
     url: 'URL',
     urlDescription: 'A web address with an optional title',
+    relation: 'Linked records',
+    relationDescription: 'Links to the records of another table',
     createdBy: 'Created by',
     createdByDescription: 'Who created the record',
     createdAt: 'Created time',
@@ -608,6 +610,7 @@ const en: typeof zhCN = {
         desc: 'Adds to a date',
       },
     },
+    linkedCount: 'Record count',
   },
   userAgent: {
     unknownBrowser: 'Unknown browser',
@@ -1170,6 +1173,10 @@ const en: typeof zhCN = {
     categoryFunctions: '{category} functions',
     docTitle: 'Formula help',
     doc: 'Operators + - * / % ^, text concatenation &, comparisons = != < > <= >= are supported. Subtracting dates gives the number of days, adding a number to a date gives a new date.',
+    relationRefDesc: 'Titles of the linked records, joined with commas',
+    linkedFields: 'Fields of the linked records',
+    linkedFieldDesc: 'This field of the first linked record, empty if there is none',
+    linkedCountDesc: 'Number of the linked records',
   },
   options: {
     reference: "Reference options",
@@ -1212,6 +1219,13 @@ const en: typeof zhCN = {
     basic: 'Basic',
     noType: 'No matching field types',
     shortcuts: 'Field shortcuts',
+    relationTable: 'Linked table',
+    relationTableRequired: 'Select a table to link to',
+    relationTableWarning: 'Changing the table drops the existing links',
+    multipleRecords: 'Allow linking to many records',
+    twoWay: 'Two-way',
+    twoWayHint: 'A two-way relation adds a field to “{table}” which links back, and keeps both sides in step',
+    twoWayPeer: 'Field linking back in “{table}”: {field}',
   },
   formView: {
     requiredMissing: 'Please fill in the required fields',
@@ -1369,6 +1383,15 @@ const en: typeof zhCN = {
     preview: 'Preview',
     markdownHint: 'Supports Markdown',
     nothingToPreview: 'Nothing to preview',
+  },
+  relation: {
+    search: 'Search records by title',
+    placeholder: 'Select records',
+    empty: 'No matching records',
+    more: '{n} more, type to narrow them down',
+    missing: 'Unavailable record',
+    open: 'Open this record',
+    count: '{n} linked record | {n} linked records',
   },
   sso: {
     login: {
@@ -2594,6 +2617,7 @@ const en: typeof zhCN = {
       watchHelp: 'Triggers only when these fields change',
       watchSome: 'Specific fields',
       watchSummary: 'Watching {n} fields',
+      enterRecordIDs: 'Enter record IDs',
     },
     schedule: {
       daily: 'Every day',

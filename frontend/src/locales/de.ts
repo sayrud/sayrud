@@ -325,6 +325,8 @@ const de: typeof zhCN = {
     memberDescription: 'Mitglieder der Base, einschließlich Bots',
     url: 'URL',
     urlDescription: 'Eine Webadresse mit optionalem Titel',
+    relation: 'Verknüpfte Einträge',
+    relationDescription: 'Verknüpft Einträge einer anderen Tabelle',
     createdBy: 'Erstellt von',
     createdByDescription: 'Wer den Datensatz erstellt hat',
     createdAt: 'Erstellt am',
@@ -608,6 +610,7 @@ const de: typeof zhCN = {
         desc: 'Zeitraum zu einem Datum addieren',
       },
     },
+    linkedCount: 'Anzahl der Einträge',
   },
   userAgent: {
     unknownBrowser: 'Unbekannter Browser',
@@ -1170,6 +1173,10 @@ const de: typeof zhCN = {
     categoryFunctions: 'Funktionen: {category}',
     docTitle: 'Formelhilfe',
     doc: 'Unterstützt werden + - * / % ^, Textverkettung mit & und Vergleiche mit = != < > <= >=. Die Differenz zweier Daten ergibt die Anzahl der Tage. Eine Zahl zu einem Datum zu addieren ergibt ein neues Datum.',
+    relationRefDesc: 'Titel der verknüpften Einträge, durch Kommas getrennt',
+    linkedFields: 'Felder der verknüpften Einträge',
+    linkedFieldDesc: 'Dieses Feld des ersten verknüpften Eintrags, leer, wenn es keinen gibt',
+    linkedCountDesc: 'Anzahl der verknüpften Einträge',
   },
   options: {
     reference: "Optionen referenzieren",
@@ -1212,6 +1219,13 @@ const de: typeof zhCN = {
     basic: 'Grundlagen',
     noType: 'Keine passenden Feldtypen',
     shortcuts: 'Feld-Shortcuts',
+    relationTable: 'Verknüpfte Tabelle',
+    relationTableRequired: 'Tabelle zum Verknüpfen auswählen',
+    relationTableWarning: 'Beim Wechsel der Tabelle gehen die bisherigen Verknüpfungen verloren',
+    multipleRecords: 'Mehrere Einträge verknüpfen',
+    twoWay: 'Beidseitig',
+    twoWayHint: 'Eine beidseitige Verknüpfung fügt „{table}“ ein Feld hinzu, das zurückverweist, und hält beide Seiten synchron',
+    twoWayPeer: 'Zurückverweisendes Feld in „{table}“: {field}',
   },
   formView: {
     requiredMissing: 'Fülle die Pflichtfelder aus',
@@ -1369,6 +1383,15 @@ const de: typeof zhCN = {
     preview: 'Vorschau',
     markdownHint: 'Unterstützt Markdown',
     nothingToPreview: 'Keine Vorschau verfügbar',
+  },
+  relation: {
+    search: 'Einträge nach Titel suchen',
+    placeholder: 'Einträge auswählen',
+    empty: 'Keine passenden Einträge',
+    more: '{n} weitere, tippen Sie, um einzugrenzen',
+    missing: 'Eintrag nicht verfügbar',
+    open: 'Diesen Eintrag öffnen',
+    count: '{n} verknüpfter Eintrag | {n} verknüpfte Einträge',
   },
   sso: {
     login: {
@@ -2594,6 +2617,7 @@ const de: typeof zhCN = {
       watchHelp: 'Löst nur aus, wenn sich diese Felder ändern',
       watchSome: 'Bestimmte Felder',
       watchSummary: 'Überwacht {n} Felder',
+      enterRecordIDs: 'Eintrags-IDs eingeben',
     },
     schedule: {
       daily: 'Täglich',

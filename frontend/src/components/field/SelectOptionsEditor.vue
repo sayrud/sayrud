@@ -29,7 +29,7 @@ let manual: SelectOption[] | undefined
 
 const selectable = computed(() => sourceFields.value.filter((f) => (f.type === 'single_select' || f.type === 'multi_select') && f.uid !== props.fieldUID))
 // The option reference conditions compare single texts, options, numbers, dates or booleans of the record data, the same as conditionableField of the backend.
-const conditionable = (f: SLField) => !['formula', 'attachment', 'member', 'url'].includes(f.type) && !isSystemField(f)
+const conditionable = (f: SLField) => !['formula', 'attachment', 'member', 'url', 'relation'].includes(f.type) && !isSystemField(f)
 const conditionFields = computed(() => sourceFields.value.filter((f) => conditionable(f) && f.uid !== props.fieldUID))
 const localFields = computed(() => store.fields.filter((f) => f.uid !== props.fieldUID && conditionable(f)))
 const sourceField = (uid: string) => sourceFields.value.find((f) => f.uid === uid)

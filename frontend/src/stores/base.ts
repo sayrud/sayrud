@@ -41,6 +41,8 @@ import { TableContext } from '@/utils/engine'
 import { defaultMetadata, isKanbanGroupField, isReadOnlyField } from '@/utils/fieldTypes'
 import { defaultValueOf, isEmptyValue } from '@/utils/format'
 import { newFieldUID, newOptionUID, newRecordUID, newViewUID } from '@/utils/id'
+import { linkedTables, newLinkedTable, recordUIDs, relationOf } from '@/utils/linkedTables'
+import { recordTitle } from '@/utils/recordTitle'
 import { ROLE_LABELS, roleAtLeast } from '@/utils/role'
 import type { Appearance } from '@/utils/appearance'
 import { defaultViewConfig, viewTypeInfo } from '@/utils/view'
@@ -218,10 +220,55 @@ export const useBaseStore = defineStore('base', () => {
   const loadingTable = computed(() => switchingTable.value || !!activeSync.value?.loading.value)
   const activeTable = computed(() => tableList.value.find((t) => t.uid === activeTableUID.value) ?? null)
   const activeView = computed(() => views.value.find((v) => v.uid === activeViewUID.value) ?? null)
-  // The formulas and texts read the names of the directory, so the context is recreated when it changes.
-  const ctx = computed(() => new TableContext(fields.value, directory.value.currentUserId))
+  // The formulas and texts read the names of the directory and the linked records, so the context is recreated when they change.
+  const ctx = computed(() => (void linkedTables.value, new TableContext(fields.value, directory.value.currentUserId)))
   const primaryField = computed(() => fields.value[0] ?? null)
   const recordMap = computed(() => new Map(records.value.map((r) => [r.uid, r])))
+
+  // ---- Linked tables ----
+
+  /** Tables linked by the relation fields of the current table, the ones out of the share are not accessible. */
+  const linkedTableUIDs = computed(() =>
+    [...new Set(fields.value.filter((f) => f.type === 'relation').map((f) => relationOf(f).tableUID))].filter((uid) => tableList.value.some((table) => table.uid === uid)),
+  )
+  /** Syncs of the linked tables, they are kept along with the current one, which may be linked by itself. */
+  const linkedSyncs = shallowRef(new Map<string, TableSync>())
+
+  watch(linkedTableUIDs, async (uids, previous) => {
+    if (uids.join() === previous.join()) return
+    linkedSyncs.value = new Map([...linkedSyncs.value].filter(([uid]) => uids.includes(uid)))
+    for (const uid of previous) if (!uids.includes(uid)) releaseSync(uid)
+    await Promise.all(
+      uids.filter((uid) => !linkedSyncs.value.has(uid)).map(async (uid) => {
+        try {
+          const sync = await ensureSync(uid)
+          if (syncs.get(uid) === sync && linkedTableUIDs.value.includes(uid)) linkedSyncs.value = new Map(linkedSyncs.value).set(uid, sync)
+          else releaseSync(uid)
+        } catch {
+          // The links are shown without titles, e.g. the table has just been deleted.
+        }
+      }),
+    )
+  })
+
+  watch(
+    () => ({
+      directory: directory.value,
+      tables: [...linkedSyncs.value].map(([uid, sync]) => ({ uid, fields: sync.fields.value, records: sync.records.value })),
+    }),
+    (next, previous) => {
+      const current = linkedTables.value
+      linkedTables.value = new Map(next.tables.map(({ uid, fields, records }) => {
+        const known = current.get(uid)
+        // The titles may be the names of the members.
+        if (known?.fields === fields && known.records === records && next.directory === previous.directory) return [uid, known]
+        const context = new TableContext(fields, next.directory.currentUserId)
+        return [uid, newLinkedTable(uid, fields, records, (record) => recordTitle(context, record))]
+      }))
+    },
+    // The cells read the linked records in the same tick as the values linking to them.
+    { flush: 'sync' },
+  )
 
   // ---- Collaboration ----
 
@@ -420,6 +467,7 @@ export const useBaseStore = defineStore('base', () => {
     projectOffs = []
     for (const sync of syncs.values()) sync.dispose()
     syncs.clear()
+    linkedSyncs.value = new Map()
     activeSync.value = null
     socket.value?.close()
     socket.value = null
@@ -618,12 +666,13 @@ export const useBaseStore = defineStore('base', () => {
     return sync
   }
 
-  /** Disposes the sync of a non-current table after all its local changes are acknowledged. */
+  /** Disposes the sync of a table neither current nor linked by the current one, after all its local changes are acknowledged. */
   function releaseSync(tableUID: string) {
     const sync = syncs.get(tableUID)
-    if (!sync || tableUID === activeTableUID.value) return
+    const used = () => tableUID === activeTableUID.value || linkedTableUIDs.value.includes(tableUID)
+    if (!sync || used()) return
     const dispose = () => {
-      if (tableUID === activeTableUID.value || syncs.get(tableUID) !== sync) return
+      if (used() || syncs.get(tableUID) !== sync) return
       sync.dispose()
       syncs.delete(tableUID)
     }
@@ -739,6 +788,7 @@ export const useBaseStore = defineStore('base', () => {
     tableList.value = tableList.value.filter((t) => t.uid !== tableUID)
     syncs.get(tableUID)?.dispose()
     syncs.delete(tableUID)
+    linkedSyncs.value = new Map([...linkedSyncs.value].filter(([uid]) => uid !== tableUID))
     if (activeTableUID.value === tableUID) {
       activeTableUID.value = ''
       activeSync.value = null
@@ -756,6 +806,7 @@ export const useBaseStore = defineStore('base', () => {
     tableList.value = [...tableList.value.filter((item) => item.uid !== table.uid), table]
 
     const map = new Map(data.fields.map((f) => [f.uid, newFieldUID()]))
+    const recordMap = new Map(data.records.map((r) => [r.uid, newRecordUID()]))
     const remap = (s: string) => s.replace(/fld[A-Za-z0-9]{7}/g, (m) => map.get(m) ?? m)
     const remapKeys = <T>(obj: Record<string, T>) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [map.get(k) ?? k, v]))
 
@@ -769,13 +820,22 @@ export const useBaseStore = defineStore('base', () => {
         keepValues: true,
       }))
 
+    // The relations of the copy are one-way, so the linked tables get no more fields. The links within the table lead to the copied records.
+    const copyMetadata = (f: SLField): FieldMetadata => {
+      if (f.type === 'formula') return { exp: remap((f.metadata as { exp: string }).exp) }
+      if (f.type !== 'relation') return f.metadata
+      const { tableUID: linked, multiple } = relationOf(f)
+      return { tableUID: linked === tableUID ? table.uid : linked, multiple }
+    }
+    const selfRelations = data.fields.filter((f) => f.type === 'relation' && relationOf(f).tableUID === tableUID)
+    const copyData = (r: SLRecord): RecordData => {
+      const links = selfRelations.filter((f) => r.data[f.uid]).map((f) => [f.uid, recordUIDs(r.data[f.uid]).map((uid) => recordMap.get(uid) ?? uid)])
+      return remapKeys({ ...r.data, ...Object.fromEntries(links) })
+    }
     const actions: Action[] = [
-      ...data.fields.map((f) => {
-        const metadata = f.type === 'formula' ? { exp: remap((f.metadata as { exp: string }).exp) } : f.metadata
-        return addFieldAction({ label: f.label, type: f.type, metadata: metadata as FieldMetadata }, undefined, map.get(f.uid))
-      }),
+      ...data.fields.map((f) => addFieldAction({ label: f.label, type: f.type, metadata: copyMetadata(f) }, undefined, map.get(f.uid))),
       ...shortcutActions,
-      ...data.records.map((r): Action => ({ action: 'record.add', recordUID: newRecordUID(), values: remapKeys(r.data) })),
+      ...data.records.map((r): Action => ({ action: 'record.add', recordUID: recordMap.get(r.uid), values: copyData(r) })),
       ...data.views.map((v) => {
         const config = JSON.parse(remap(JSON.stringify(v.config))) as ViewConfig
         config.fieldWidths = remapKeys(v.config.fieldWidths)

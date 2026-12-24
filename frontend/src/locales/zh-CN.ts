@@ -323,6 +323,8 @@ export default {
     memberDescription: '多维表格的成员，包括 Bot',
     url: '超链接',
     urlDescription: '网页地址，可以加标题',
+    relation: '关联记录',
+    relationDescription: '关联其他表中的记录',
     createdBy: '创建人',
     createdByDescription: '记录的创建人',
     createdAt: '创建时间',
@@ -606,6 +608,7 @@ export default {
         desc: '日期加减',
       },
     },
+    linkedCount: '记录数',
   },
   userAgent: {
     unknownBrowser: '未知浏览器',
@@ -1168,6 +1171,10 @@ export default {
     categoryFunctions: '{category}函数',
     docTitle: '公式说明',
     doc: '支持运算符 + - * / % ^，文本连接 &，比较 = != < > <= >=。日期相减得到天数，日期加数字得到新日期。',
+    relationRefDesc: '引用关联记录的标题，多条以逗号连接',
+    linkedFields: '关联记录的字段',
+    linkedFieldDesc: '引用第一条关联记录的这个字段，没有关联记录时为空',
+    linkedCountDesc: '关联了多少条记录',
   },
   options: {
     reference: "引用选项",
@@ -1210,6 +1217,13 @@ export default {
     basic: '常规',
     noType: '没有匹配的字段类型',
     shortcuts: '字段捷径',
+    relationTable: '关联的表',
+    relationTableRequired: '请选择要关联的表',
+    relationTableWarning: '更换后会清空已有的关联',
+    multipleRecords: '允许关联多条记录',
+    twoWay: '双向关联',
+    twoWayHint: '双向关联会在「{table}」中添加一个指回来的字段，两边自动保持一致',
+    twoWayPeer: '「{table}」中的对应字段：{field}',
   },
   formView: {
     requiredMissing: '请填写必填项',
@@ -1367,6 +1381,15 @@ export default {
     preview: '预览',
     markdownHint: '支持 Markdown',
     nothingToPreview: '没有可预览的内容',
+  },
+  relation: {
+    search: '按标题搜索记录',
+    placeholder: '请选择记录',
+    empty: '没有匹配的记录',
+    more: '还有 {n} 条，输入关键词缩小范围',
+    missing: '记录不可用',
+    open: '打开这条记录',
+    count: '{n} 条关联记录',
   },
   sso: {
     login: {
@@ -2592,6 +2615,7 @@ export default {
       watchHelp: '指定字段的值改变时才触发',
       watchSome: '指定字段',
       watchSummary: '监听 {n} 个字段',
+      enterRecordIDs: '输入记录 ID',
     },
     schedule: {
       daily: '每天',

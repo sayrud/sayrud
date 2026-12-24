@@ -433,7 +433,7 @@ const KEPT_EDITORS = new Set<string>(['text', 'number', 'long_text', 'url'])
 // ---- Expanding the selected cell downward within its width to show the truncated content ----
 
 const EXPANDED_LINES = 8
-const EXPANDABLE_TYPES = new Set(['text', 'long_text', 'formula', 'multi_select', 'member', 'url'])
+const EXPANDABLE_TYPES = new Set(['text', 'long_text', 'formula', 'multi_select', 'member', 'url', 'relation'])
 const expandedKey = ref<CellKey | null>(null)
 let measureSeq = 0
 

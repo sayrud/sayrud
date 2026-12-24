@@ -16,7 +16,7 @@ import (
 // memberSeparator splits the members of a cell, the same as the multiple select separator of the frontend.
 var memberSeparator = regexp.MustCompile(`[,，、;；\n]`)
 
-// Directory resolves the users of the member and writer values of a project, it is used within a single request or transaction.
+// Directory resolves the users of the member and writer values and the records of the relation values of a project, it is used within a single request or transaction.
 // A nil Directory resolves nothing.
 type Directory struct {
 	ctx       context.Context
@@ -31,15 +31,18 @@ type Directory struct {
 	users map[int64]*db.User
 	// workflows are the loaded workflow names keyed by ID.
 	workflows map[int64]string
+	// records reads the titles of the linked records, nil if they are not available.
+	records *recordTitles
 }
 
-// LoadDirectory loads the members of the project, the other users and workflows are loaded when first used.
+// LoadDirectory loads the members of the project, the other users, the workflows and the linked records are loaded when first used.
 func LoadDirectory(ctx context.Context, tx *gorm.DB, projectID int64) (*Directory, error) {
 	ids, err := db.NewProjectMembersStore(tx).UserIDs(ctx, projectID)
 	if err != nil {
 		return nil, errors.Wrap(err, "list members")
 	}
 	d := &Directory{ctx: ctx, tx: tx, projectID: projectID, current: map[int64]bool{}, users: map[int64]*db.User{}, workflows: map[int64]string{}}
+	d.WithRecords(ctx, tx, projectID)
 	if err := d.Preload(ids, nil); err != nil {
 		return nil, err
 	}
@@ -52,7 +55,8 @@ func LoadDirectory(ctx context.Context, tx *gorm.DB, projectID int64) (*Director
 	return d, nil
 }
 
-// NewDirectory returns the directory of the loaded users and workflows, the members are the users of memberIDs in order; the others are never loaded.
+// NewDirectory returns the directory of the loaded users and workflows, the members are the users of memberIDs in order; the others are never loaded,
+// and neither are the linked records without WithRecords.
 func NewDirectory(users []*db.User, memberIDs []int64, workflows map[int64]string) *Directory {
 	d := &Directory{current: map[int64]bool{}, users: lo.KeyBy(users, func(u *db.User) int64 { return u.ID }), workflows: map[int64]string{}}
 	for id, name := range workflows {

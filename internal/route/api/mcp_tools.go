@@ -212,8 +212,11 @@ type mcpField struct {
 	ReadOnly bool `json:"readOnly,omitempty"`
 	// Generated marks the fields whose values are written by a field shortcut.
 	Generated bool `json:"generated,omitempty"`
-	// Multiple allows more than one user in a member field.
+	// Multiple allows more than one user in a member field, or more than one record in a relation field.
 	Multiple bool `json:"multiple,omitempty"`
+	// LinkedTableUID is the table of the records linked by a relation field, and TwoWay reports whether it has a field linking back.
+	LinkedTableUID string `json:"linkedTableUID,omitempty"`
+	TwoWay         bool   `json:"twoWay,omitempty"`
 	// Format is how the web app displays the numbers and the dates.
 	Format  string      `json:"format,omitempty"`
 	Options []mcpOption `json:"options,omitempty"`
@@ -247,6 +250,10 @@ func toMCPField(f *db.SLField) mcpField {
 		ReadOnly:  f.Type.IsSystem() || f.Type == db.FormulaFieldType,
 		Generated: f.Shortcut != nil,
 		Multiple:  f.Type == db.MemberFieldType && db.MemberMultiple(f),
+	}
+	if f.Type == db.RelationFieldType {
+		relation := db.RelationOf(f)
+		field.Multiple, field.LinkedTableUID, field.TwoWay = relation.Multiple, relation.TableUID, relation.TwoWay
 	}
 	metadata, _ := f.Metadata.Data().(map[string]interface{})
 	field.Format, _ = metadata["format"].(string)
@@ -327,8 +334,8 @@ type mcpQueryRecordsInput struct {
 
 type mcpFilter struct {
 	FieldUID  string             `json:"fieldUID"`
-	Operation db.FilterOperation `json:"operation" jsonschema:"like finds a part of a text, long_text or url. For multi_select and member fields eq and in mean contains"`
-	Value     string             `json:"value,omitempty" jsonschema:"A single value, or for in and nin a JSON array such as [\"a\",\"b\"]. Dates are RFC 3339, users are IDs or @me for yourself. Leave it out for empty and not_empty"`
+	Operation db.FilterOperation `json:"operation" jsonschema:"like finds a part of a text, long_text or url. For multi_select, member and relation fields eq and in mean contains"`
+	Value     string             `json:"value,omitempty" jsonschema:"A single value, or for in and nin a JSON array such as [\"a\",\"b\"]. Dates are RFC 3339, users are IDs or @me for yourself, relations are record UIDs. Leave it out for empty and not_empty"`
 }
 
 type mcpSort struct {
@@ -414,6 +421,7 @@ func (c *mcpCaller) getRecordTimeline(in mcpTimelineInput) (interface{}, error) 
 		return nil, i18n.Errorf("record::invalid_cursor")
 	}
 	reader := &timelineReader{
+		DB:      c.db,
 		Project: project,
 		Table:   table,
 		Record:  record,
@@ -533,7 +541,7 @@ func (c *mcpCaller) getEvent(in mcpEventInput) (interface{}, error) {
 
 type mcpCreateRecordInput struct {
 	mcpTableInput
-	Data map[string]interface{} `json:"data" jsonschema:"Values by field UID: text is a string, long_text a Markdown string, number a number (0.5 is 50%), checkbox a boolean, datetime an RFC 3339 string, single_select an option UID, multi_select an array of option UIDs, member an array of user IDs, url an object {\"url\": \"https://…\", \"title\": \"optional\"} or just the address, attachment an array of attachments already in the project. The fields left out are empty"`
+	Data map[string]interface{} `json:"data" jsonschema:"Values by field UID: text is a string, long_text a Markdown string, number a number (0.5 is 50%), checkbox a boolean, datetime an RFC 3339 string, single_select an option UID, multi_select an array of option UIDs, member an array of user IDs, url an object {\"url\": \"https://…\", \"title\": \"optional\"} or just the address, relation an array of record UIDs of linkedTableUID, attachment an array of attachments already in the project. The fields left out are empty"`
 	mcpWriteKey
 }
 

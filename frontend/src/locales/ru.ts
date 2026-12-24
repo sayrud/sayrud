@@ -325,6 +325,8 @@ const ru: typeof zhCN = {
     memberDescription: 'Участники базы, включая ботов',
     url: 'URL',
     urlDescription: 'Веб-адрес с необязательным заголовком',
+    relation: 'Связанные записи',
+    relationDescription: 'Ссылки на записи другой таблицы',
     createdBy: 'Автор',
     createdByDescription: 'Кто создал запись',
     createdAt: 'Время создания',
@@ -608,6 +610,7 @@ const ru: typeof zhCN = {
         desc: 'Прибавляет интервал к дате',
       },
     },
+    linkedCount: 'Число записей',
   },
   userAgent: {
     unknownBrowser: 'Неизвестный браузер',
@@ -1170,6 +1173,10 @@ const ru: typeof zhCN = {
     categoryFunctions: 'Функции: {category}',
     docTitle: 'Справка по формулам',
     doc: 'Поддерживаются операторы + - * / % ^, объединение текста через & и сравнения = != < > <= >=. Разность дат даёт число дней, а прибавление числа к дате — новую дату.',
+    relationRefDesc: 'Названия связанных записей через запятую',
+    linkedFields: 'Поля связанных записей',
+    linkedFieldDesc: 'Это поле первой связанной записи, пусто, если записей нет',
+    linkedCountDesc: 'Число связанных записей',
   },
   options: {
     reference: "Ссылаться на варианты",
@@ -1212,6 +1219,13 @@ const ru: typeof zhCN = {
     basic: 'Основные',
     noType: 'Подходящих типов полей нет',
     shortcuts: 'Ярлыки полей',
+    relationTable: 'Связанная таблица',
+    relationTableRequired: 'Выберите таблицу для связи',
+    relationTableWarning: 'При смене таблицы существующие связи будут удалены',
+    multipleRecords: 'Разрешить несколько записей',
+    twoWay: 'Двусторонняя связь',
+    twoWayHint: 'Двусторонняя связь добавит в «{table}» поле с обратной ссылкой и будет поддерживать обе стороны согласованными',
+    twoWayPeer: 'Поле с обратной ссылкой в «{table}»: {field}',
   },
   formView: {
     requiredMissing: 'Заполните обязательные поля',
@@ -1369,6 +1383,15 @@ const ru: typeof zhCN = {
     preview: 'Просмотр',
     markdownHint: 'Поддерживается Markdown',
     nothingToPreview: 'Нечего показать',
+  },
+  relation: {
+    search: 'Поиск записей по названию',
+    placeholder: 'Выберите записи',
+    empty: 'Нет подходящих записей',
+    more: 'Ещё {n}, введите текст, чтобы сузить поиск',
+    missing: 'Запись недоступна',
+    open: 'Открыть эту запись',
+    count: 'Связанных записей: {n}',
   },
   sso: {
     login: {
@@ -2594,6 +2617,7 @@ const ru: typeof zhCN = {
       watchHelp: 'Срабатывает, только когда меняются эти поля',
       watchSome: 'Выбранные поля',
       watchSummary: 'Отслеживает полей: {n}',
+      enterRecordIDs: 'Введите ID записей',
     },
     schedule: {
       daily: 'Каждый день',

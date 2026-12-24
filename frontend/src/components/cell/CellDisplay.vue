@@ -8,10 +8,12 @@ import type { SelectOption, SLField, SLRecord } from '@/types/bitable'
 import { cellValue, findOption } from '@/utils/format'
 import { attachmentsOf, isAttachmentImage } from '@/utils/attachments'
 import { isWriter, memberIds, userName } from '@/utils/directory'
+import { linkedRecords, linkedTableOf } from '@/utils/linkedTables'
 import { linkOf } from '@/utils/links'
 import { markdownText } from '@/utils/markdownText'
 import LinkTag from './LinkTag.vue'
 import MemberTag from './MemberTag.vue'
+import RecordTag from './RecordTag.vue'
 import SelectTag from './SelectTag.vue'
 
 const props = withDefaults(
@@ -54,6 +56,7 @@ const options = computed<SelectOption[]>(() => {
 
 const formula = computed(() => (props.field.type === 'formula' ? store.ctx.formula(props.record, props.field) : null))
 const link = computed(() => (props.field.type === 'url' ? linkOf(value.value) : null))
+const relation = computed(() => (props.field.type === 'relation' ? linkedRecords(props.field, value.value) : []))
 const text = computed(() => {
   // The long texts are shown without the markup, the detail of the record renders them.
   if (props.field.type === 'long_text') return typeof value.value === 'string' ? markdownText(value.value, userName) : ''
@@ -87,6 +90,13 @@ const isNumeric = computed(
     <template v-else-if="field.type === 'created_by' || field.type === 'updated_by'">
       <div class="tags members">
         <MemberTag v-if="writer" :user-id="writer.userId" :workflow-id="writer.workflowId" />
+      </div>
+    </template>
+    <template v-else-if="field.type === 'relation'">
+      <!-- The linked table is still loading, or not in the share. -->
+      <span v-if="relation.length && !linkedTableOf(field)" class="text pending">{{ t('relation.count', { n: relation.length }, relation.length) }}</span>
+      <div v-else class="tags" :class="{ wrap: wrap || lines > 1 }">
+        <RecordTag v-for="r in relation" :key="r.uid" :title="r.title" />
       </div>
     </template>
     <template v-else-if="field.type === 'url'">
@@ -215,6 +225,9 @@ const isNumeric = computed(
 }
 .tags.wrap {
   flex-wrap: wrap;
+}
+.text.pending {
+  color: var(--text-placeholder);
 }
 /* The member names have no background, so they sit closer than the option tags. */
 .tags.members {

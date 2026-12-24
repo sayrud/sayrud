@@ -13,7 +13,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wuhan005/sayrud/internal/db"
-	"github.com/wuhan005/sayrud/internal/dbutil"
 	"github.com/wuhan005/sayrud/internal/routeutil"
 )
 
@@ -89,13 +88,13 @@ func (h *Hub) Batch(ctx context.Context, project *db.Project, tables []*db.SLTab
 	} else if len(tables) > 0 {
 		projectID = tables[0].ProjectID
 	}
-	events := newTxEvents(projectID)
+	events := &txEvents{projectID: projectID, project: project, origin: opts.Origin}
 	err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		b := newBatch(ctx, tx, h, project, opts.Origin, events)
+		if err := lockTables(ctx, tx, projectID, lo.Map(tables, func(t *db.SLTable, _ int) int64 { return t.ID })...); err != nil {
+			return err
+		}
 		for _, table := range tables {
-			if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
-				return errors.Wrapf(err, "lock table %d", table.ID)
-			}
 			b.tables[table.ID] = &batchTable{table: table}
 		}
 
@@ -200,7 +199,8 @@ func (b *Batch) CreateRecord(table *db.SLTable, data map[string]interface{}) (*d
 	bt.change.AddWritten(record.UID, true, b.writer)
 	bt.events = append(bt.events, RecordEvent{Kind: RecordCreated, Record: record})
 	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
-	return record, nil
+	// The following steps read the records linked by this one.
+	return record, b.hub.syncRelations(b.ctx, b.tx, b.events)
 }
 
 // UpdateRecord re-reads the record in the transaction and replaces its values, it returns db.ErrSLRecordNotFound if the record does not belong to the table.
@@ -237,7 +237,7 @@ func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(cu
 	bt.change.AddWritten(record.UID, false, b.writer)
 	bt.events = append(bt.events, RecordEvent{Kind: RecordUpdated, Record: record, Previous: previous, Fields: changed})
 	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
-	return record, nil
+	return record, b.hub.syncRelations(b.ctx, b.tx, b.events)
 }
 
 func keysOf(raw []byte) []string {

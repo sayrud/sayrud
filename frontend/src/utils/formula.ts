@@ -553,18 +553,65 @@ export function compileFormula(exp: string): CompiledFormula {
   return compiled
 }
 
+// ---- Linked records: {relationUID.count} and {relationUID.fieldUID} ----
+
+/** Path after a relation field which references the number of the linked records. */
+export const LINKED_COUNT = 'count'
+
+/** Splits a reference into the field UID and the optional path after it. */
+export function splitRef(ref: string): [uid: string, path?: string] {
+  const i = ref.indexOf('.')
+  return i < 0 ? [ref] : [ref.slice(0, i), ref.slice(i + 1)]
+}
+
+/** Fields of the linked records which can be referenced, the ones depending on other fields or records may lead back to the formula. */
+export function isLinkReadable(field: SLField): boolean {
+  return field.type !== 'formula' && field.type !== 'relation'
+}
+
+/** A path which can be referenced after a relation field. */
+export interface LinkedRef {
+  /** Reference in the expression, e.g. fldXXXXXXX.count. */
+  ref: string
+  /** Text in the brackets of the editor, e.g. Tasks.Count. */
+  label: string
+  /** The referenced field of the linked table, absent for the number of the records. */
+  field?: SLField
+}
+
+/** The paths which can be referenced after the relation field, linkedFields are the fields of its table. */
+export function linkedRefs(field: SLField, linkedFields: SLField[]): LinkedRef[] {
+  return [
+    { ref: `${field.uid}.${LINKED_COUNT}`, label: `${field.label}.${t('formula.linkedCount')}` },
+    ...linkedFields.filter(isLinkReadable).map((f) => ({ ref: `${field.uid}.${f.uid}`, label: `${field.label}.${f.label}`, field: f })),
+  ]
+}
+
 // ---- Editor display: {fldXXX} <-> [field label] ----
 
-export function expToDisplay(exp: string, fields: SLField[]): string {
-  const byUID = new Map(fields.map((f) => [f.uid, f.label]))
-  return exp.replace(/\{([A-Za-z0-9_]+)\}/g, (m, uid: string) => {
-    const label = byUID.get(uid)
+type LinkedFieldsOf = (field: SLField) => SLField[]
+
+/** Labels of the references keyed by the reference. */
+function refLabels(fields: SLField[], linkedFieldsOf: LinkedFieldsOf): [ref: string, label: string][] {
+  return fields.flatMap((f): [string, string][] => [
+    [f.uid, f.label],
+    ...(f.type === 'relation' ? linkedRefs(f, linkedFieldsOf(f)).map((r): [string, string] => [r.ref, r.label]) : []),
+  ])
+}
+
+/** linkedFieldsOf returns the fields of the table linked by a relation field, to show the references to them. */
+export function expToDisplay(exp: string, fields: SLField[], linkedFieldsOf: LinkedFieldsOf = () => []): string {
+  const labels = new Map(refLabels(fields, linkedFieldsOf))
+  return exp.replace(/\{([A-Za-z0-9_.]+)\}/g, (m, ref: string) => {
+    const label = labels.get(ref)
     return label !== undefined ? `[${label}]` : m
   })
 }
 
-export function expFromDisplay(text: string, fields: SLField[]): { exp: string; unknown: string[] } {
-  const byLabel = new Map(fields.map((f) => [f.label, f.uid]))
+export function expFromDisplay(text: string, fields: SLField[], linkedFieldsOf: LinkedFieldsOf = () => []): { exp: string; unknown: string[] } {
+  // The fields of the table come last, so a label with a dot is not taken for a linked field.
+  const refs = refLabels(fields, linkedFieldsOf)
+  const byLabel = new Map([...refs.filter(([ref]) => ref.includes('.')), ...refs.filter(([ref]) => !ref.includes('.'))].map(([ref, label]) => [label, ref]))
   const unknown: string[] = []
   const exp = text.replace(/\[([^\]]+)\]/g, (_m, label: string) => {
     const uid = byLabel.get(label)

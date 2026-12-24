@@ -6646,7 +6646,7 @@ const docTemplate = `{
         },
         "/projects/{projectUID}/tables/{tableUID}/fields/{fieldUID}": {
             "put": {
-                "description": "Update the label, type or metadata of the field. Existing record values are kept as is when the type changes.",
+                "description": "Update the label, type or metadata of the field. Existing record values are kept as is when the type changes, unless the field is or becomes\na relation field, whose values are converted from or to the titles of the linked records.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7150,7 +7150,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key",
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
@@ -7256,7 +7256,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key",
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
@@ -7570,7 +7570,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key",
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
@@ -12412,7 +12412,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "metadata": {
-                    "description": "Metadata is the type-specific configuration, e.g. select options or the formula expression.",
+                    "description": "Metadata is the type-specific configuration, e.g. select options or the formula expression.\nA relation field takes ` + "`" + `{\"tableUID\": \"...\", \"multiple\": true, \"twoWay\": false}` + "`" + `, twoWay adds a field linking back to the linked table.",
                     "type": "object",
                     "additionalProperties": true
                 },
@@ -12428,6 +12428,7 @@ const docTemplate = `{
                         "checkbox",
                         "member",
                         "url",
+                        "relation",
                         "attachment",
                         "formula",
                         "created_by",
@@ -12814,6 +12815,7 @@ const docTemplate = `{
                         "checkbox",
                         "member",
                         "url",
+                        "relation",
                         "attachment",
                         "formula",
                         "created_by",
@@ -14676,7 +14678,7 @@ const docTemplate = `{
                     ]
                 },
                 "value": {
-                    "description": "Value is a JSON array (e.g. ` + "`" + `[\"a\",\"b\"]` + "`" + `) for in / nin, and a single value for other operations.\nThe member, created_by and updated_by fields take user IDs, and ` + "`" + `@me` + "`" + ` stands for the requester.",
+                    "description": "Value is a JSON array (e.g. ` + "`" + `[\"a\",\"b\"]` + "`" + `) for in / nin, and a single value for other operations.\nThe member, created_by and updated_by fields take user IDs, and ` + "`" + `@me` + "`" + ` stands for the requester. The relation fields take record UIDs.",
                     "type": "string"
                 }
             }
@@ -15264,6 +15266,7 @@ const docTemplate = `{
                         "checkbox",
                         "member",
                         "url",
+                        "relation",
                         "attachment",
                         "formula",
                         "created_by",
@@ -15294,6 +15297,7 @@ const docTemplate = `{
                 "checkbox",
                 "member",
                 "url",
+                "relation",
                 "attachment",
                 "formula",
                 "created_by",
@@ -15312,6 +15316,7 @@ const docTemplate = `{
                 "CheckboxFieldType",
                 "MemberFieldType",
                 "URLFieldType",
+                "RelationFieldType",
                 "AttachmentFieldType",
                 "FormulaFieldType",
                 "CreatedByFieldType",
@@ -16806,6 +16811,7 @@ const docTemplate = `{
                         "checkbox",
                         "member",
                         "url",
+                        "relation",
                         "attachment",
                         "formula",
                         "created_by",

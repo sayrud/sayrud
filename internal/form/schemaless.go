@@ -25,15 +25,16 @@ type ResolveFieldOptions struct {
 
 type CreateField struct {
 	Label string `json:"label" valid:"required"`
-	Type  string `json:"type" valid:"required" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,attachment,formula,created_by,created_at,updated_by,updated_at"`
+	Type  string `json:"type" valid:"required" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,relation,attachment,formula,created_by,created_at,updated_by,updated_at"`
 	// Metadata is the type-specific configuration, e.g. select options or the formula expression.
+	// A relation field takes `{"tableUID": "...", "multiple": true, "twoWay": false}`, twoWay adds a field linking back to the linked table.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
 } // @name CreateField
 
 // UpdateField only updates the non-null properties.
 type UpdateField struct {
 	Label *string `json:"label,omitempty"`
-	Type  *string `json:"type,omitempty" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,attachment,formula,created_by,created_at,updated_by,updated_at"`
+	Type  *string `json:"type,omitempty" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,relation,attachment,formula,created_by,created_at,updated_by,updated_at"`
 	// Metadata replaces the whole field configuration, it is required when the type changes.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
 } // @name UpdateField
@@ -77,7 +78,7 @@ type QueryRecordsFilter struct {
 	FieldUID  string `json:"fieldUID"`
 	Operation string `json:"operation" enums:"eq,neq,gt,lt,gte,lte,in,nin,like"`
 	// Value is a JSON array (e.g. `["a","b"]`) for in / nin, and a single value for other operations.
-	// The member, created_by and updated_by fields take user IDs, and `@me` stands for the requester.
+	// The member, created_by and updated_by fields take user IDs, and `@me` stands for the requester. The relation fields take record UIDs.
 	Value string `json:"value"`
 } // @name QueryRecordsFilter
 

@@ -492,11 +492,11 @@ export function asyncContext(spec: WorkflowSpec, flow: WorkflowAsyncFlow): VarCo
   return { steps, requestOnly: flow.event === 'request_received', response: flow.event === 'succeeded' }
 }
 
-/** Kind of the variable of a field: members are lists of user objects, writers are user objects, and links are objects. */
+/** Kind of the variable of a field: members and linked records are lists of objects, writers are user objects, and links are objects. */
 function fieldVarKind(f: SLField): VarNode['kind'] {
   if (f.type === 'number') return 'number'
   if (f.type === 'checkbox') return 'boolean'
-  if (f.type === 'multi_select' || f.type === 'attachment' || f.type === 'member') return 'array'
+  if (f.type === 'multi_select' || f.type === 'attachment' || f.type === 'member' || f.type === 'relation') return 'array'
   if (f.type === 'created_by' || f.type === 'updated_by' || f.type === 'url') return 'object'
   return 'string'
 }
@@ -780,6 +780,7 @@ export const FILTER_OPS: Partial<Record<SLField['type'], string[]>> = {
   checkbox: ['eq', 'neq'],
   attachment: ['empty', 'not_empty'],
   url: ['eq', 'neq', 'like', 'in', 'nin', 'empty', 'not_empty'],
+  relation: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   member: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   created_by: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   updated_by: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],

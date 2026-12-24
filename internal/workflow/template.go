@@ -123,6 +123,12 @@ func paramForField(field *db.SLField, key, source string) (Param, bool) {
 		if db.MemberMultiple(field) {
 			p.Type, p.ItemType = TypeArray, TypeString
 		}
+	case db.RelationFieldType:
+		// The records are written by their UIDs.
+		p.Type = TypeString
+		if db.RelationOf(field).Multiple {
+			p.Type, p.ItemType = TypeArray, TypeString
+		}
 	default:
 		return Param{}, false
 	}

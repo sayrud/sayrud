@@ -1,0 +1,20 @@
+{
+  "currentUserId": 1,
+  "fields": [
+    { "uid": "fldPeople01", "type": "relation", "metadata": { "tableUID": "tblPeople", "multiple": true } }
+  ],
+  "records": [
+    { "uid": "recAAAAAAAAAAA", "data": { "fldPeople01": ["recAnn00000000", "recBob00000000"] } },
+    { "uid": "recBBBBBBBBBBB", "data": { "fldPeople01": ["recBob00000000"] } },
+    { "uid": "recCCCCCCCCCCC", "data": {} },
+    { "uid": "recDDDDDDDDDDD", "data": { "fldPeople01": ["recCid00000000"] } }
+  ],
+  "cases": [
+    { "name": "links any of the records", "filter": [{ "fieldUID": "fldPeople01", "operation": "in", "value": "[\"recAnn00000000\",\"recCid00000000\"]" }], "expect": ["recAAAAAAAAAAA", "recDDDDDDDDDDD"] },
+    { "name": "links none of the records", "filter": [{ "fieldUID": "fldPeople01", "operation": "nin", "value": "[\"recBob00000000\"]" }], "expect": ["recCCCCCCCCCCC", "recDDDDDDDDDDD"] },
+    { "name": "links the record", "filter": [{ "fieldUID": "fldPeople01", "operation": "eq", "value": "recBob00000000" }], "expect": ["recAAAAAAAAAAA", "recBBBBBBBBBBB"] },
+    { "name": "does not link the record", "filter": [{ "fieldUID": "fldPeople01", "operation": "neq", "value": "recBob00000000" }], "expect": ["recCCCCCCCCCCC", "recDDDDDDDDDDD"] },
+    { "name": "links nothing", "filter": [{ "fieldUID": "fldPeople01", "operation": "empty", "value": "" }], "expect": ["recCCCCCCCCCCC"] },
+    { "name": "links something", "filter": [{ "fieldUID": "fldPeople01", "operation": "not_empty", "value": "" }], "expect": ["recAAAAAAAAAAA", "recBBBBBBBBBBB", "recDDDDDDDDDDD"] }
+  ]
+}

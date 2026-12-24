@@ -325,6 +325,8 @@ const fr: typeof zhCN = {
     memberDescription: 'Membres de la base, bots compris',
     url: 'URL',
     urlDescription: 'Une adresse web avec un titre facultatif',
+    relation: 'Enregistrements liés',
+    relationDescription: 'Lie les enregistrements d’une autre table',
     createdBy: 'Créé par',
     createdByDescription: 'Qui a créé l’enregistrement',
     createdAt: 'Date de création',
@@ -608,6 +610,7 @@ const fr: typeof zhCN = {
         desc: 'Ajoute une durée à une date',
       },
     },
+    linkedCount: 'Nombre d’enregistrements',
   },
   userAgent: {
     unknownBrowser: 'Navigateur inconnu',
@@ -1170,6 +1173,10 @@ const fr: typeof zhCN = {
     categoryFunctions: 'Fonctions : {category}',
     docTitle: 'Aide sur les formules',
     doc: 'Les opérateurs + - * / % ^, la concaténation de texte & et les comparaisons = != < > <= >= sont pris en charge. Soustraire deux dates donne le nombre de jours ; ajouter un nombre à une date donne une nouvelle date.',
+    relationRefDesc: 'Titres des enregistrements liés, séparés par des virgules',
+    linkedFields: 'Champs des enregistrements liés',
+    linkedFieldDesc: 'Ce champ du premier enregistrement lié, vide s’il n’y en a pas',
+    linkedCountDesc: 'Nombre d’enregistrements liés',
   },
   options: {
     reference: "Référencer les options",
@@ -1212,6 +1219,13 @@ const fr: typeof zhCN = {
     basic: 'Général',
     noType: 'Aucun type de champ correspondant',
     shortcuts: 'Raccourcis de champ',
+    relationTable: 'Table liée',
+    relationTableRequired: 'Sélectionnez la table à lier',
+    relationTableWarning: 'Changer de table supprime les liens existants',
+    multipleRecords: 'Autoriser plusieurs enregistrements',
+    twoWay: 'Bidirectionnelle',
+    twoWayHint: 'Une relation bidirectionnelle ajoute à « {table} » un champ qui renvoie ici et garde les deux côtés synchronisés',
+    twoWayPeer: 'Champ de retour dans « {table} » : {field}',
   },
   formView: {
     requiredMissing: 'Renseignez les champs obligatoires',
@@ -1369,6 +1383,15 @@ const fr: typeof zhCN = {
     preview: 'Aperçu',
     markdownHint: 'Prend en charge Markdown',
     nothingToPreview: 'Rien à prévisualiser',
+  },
+  relation: {
+    search: 'Rechercher des enregistrements par titre',
+    placeholder: 'Sélectionner des enregistrements',
+    empty: 'Aucun enregistrement correspondant',
+    more: '{n} de plus, saisissez du texte pour affiner',
+    missing: 'Enregistrement indisponible',
+    open: 'Ouvrir cet enregistrement',
+    count: '{n} enregistrement lié | {n} enregistrements liés',
   },
   sso: {
     login: {
@@ -2594,6 +2617,7 @@ const fr: typeof zhCN = {
       watchHelp: 'Ne se déclenche que si ces champs changent',
       watchSome: 'Champs précis',
       watchSummary: 'Surveille {n} champs',
+      enterRecordIDs: 'Saisissez des ID d’enregistrement',
     },
     schedule: {
       daily: 'Chaque jour',

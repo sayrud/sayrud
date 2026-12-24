@@ -45,6 +45,13 @@ const CONTENT_OPERATIONS: OperationOption[] = [
   ...EMPTY,
 ]
 
+/** The linked records are picked as a list. */
+const LIST_OPERATIONS: OperationOption[] = [
+  op('in', () => t('filter.containsAnyOf')),
+  op('nin', () => t('filter.containsNoneOf')),
+  ...EMPTY,
+]
+
 export const FILTER_OPERATIONS: Record<FieldType, OperationOption[]> = {
   text: [
     op('eq', () => t('filter.eq')),
@@ -80,6 +87,7 @@ export const FILTER_OPERATIONS: Record<FieldType, OperationOption[]> = {
   checkbox: [op('eq', () => t('filter.eq'))],
   member: USER_OPERATIONS,
   url: CONTENT_OPERATIONS,
+  relation: LIST_OPERATIONS,
   attachment: [...EMPTY],
   formula: [],
   created_by: USER_OPERATIONS,

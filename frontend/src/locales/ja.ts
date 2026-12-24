@@ -325,6 +325,8 @@ const ja: typeof zhCN = {
     memberDescription: 'ベースのメンバー（Bot を含む）',
     url: 'URL',
     urlDescription: 'Web アドレス（タイトルは任意）',
+    relation: 'リンクされたレコード',
+    relationDescription: '別のテーブルのレコードにリンク',
     createdBy: '作成者',
     createdByDescription: 'レコードを作成したユーザー',
     createdAt: '作成日時',
@@ -608,6 +610,7 @@ const ja: typeof zhCN = {
         desc: '日付に指定期間を加えます',
       },
     },
+    linkedCount: 'レコード数',
   },
   userAgent: {
     unknownBrowser: '不明なブラウザー',
@@ -1170,6 +1173,10 @@ const ja: typeof zhCN = {
     categoryFunctions: '{category}関数',
     docTitle: '数式ヘルプ',
     doc: '演算子 + - * / % ^、文字列の結合 &、比較演算子 = != < > <= >= が使えます。日付同士の引き算は日数を返し、日付に数値を足すと新しい日付を返します。',
+    relationRefDesc: 'リンクされたレコードのタイトル（複数の場合はカンマ区切り）',
+    linkedFields: 'リンクされたレコードのフィールド',
+    linkedFieldDesc: '最初にリンクされたレコードのこのフィールド。リンクがない場合は空',
+    linkedCountDesc: 'リンクされたレコードの数',
   },
   options: {
     reference: "選択肢を参照",
@@ -1212,6 +1219,13 @@ const ja: typeof zhCN = {
     basic: '基本',
     noType: '一致するフィールドの種類がありません',
     shortcuts: 'フィールドショートカット',
+    relationTable: 'リンク先のテーブル',
+    relationTableRequired: 'リンク先のテーブルを選択してください',
+    relationTableWarning: 'テーブルを変更すると既存のリンクは削除されます',
+    multipleRecords: '複数のレコードにリンク',
+    twoWay: '双方向',
+    twoWayHint: '双方向にすると「{table}」にこちらへ戻るフィールドが追加され、両側が自動的に同期されます',
+    twoWayPeer: '「{table}」の対応するフィールド：{field}',
   },
   formView: {
     requiredMissing: '必須フィールドを入力してください',
@@ -1369,6 +1383,15 @@ const ja: typeof zhCN = {
     preview: 'プレビュー',
     markdownHint: 'Markdown に対応',
     nothingToPreview: 'プレビューする内容がありません',
+  },
+  relation: {
+    search: 'タイトルでレコードを検索',
+    placeholder: 'レコードを選択',
+    empty: '一致するレコードがありません',
+    more: '他に {n} 件あります。入力して絞り込んでください',
+    missing: '利用できないレコード',
+    open: 'このレコードを開く',
+    count: 'リンクされたレコード {n} 件',
   },
   sso: {
     login: {
@@ -2594,6 +2617,7 @@ const ja: typeof zhCN = {
       watchHelp: '指定したフィールドの値が変わったときだけ実行します',
       watchSome: '指定したフィールド',
       watchSummary: '{n} 個のフィールドを監視',
+      enterRecordIDs: 'レコード ID を入力',
     },
     schedule: {
       daily: '毎日',

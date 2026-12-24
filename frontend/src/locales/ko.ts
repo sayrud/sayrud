@@ -325,6 +325,8 @@ const ko: typeof zhCN = {
     memberDescription: '베이스 구성원(Bot 포함)',
     url: 'URL',
     urlDescription: '웹 주소, 제목은 선택 사항',
+    relation: '연결된 레코드',
+    relationDescription: '다른 테이블의 레코드에 연결',
     createdBy: '생성자',
     createdByDescription: '레코드를 만든 사람',
     createdAt: '생성 시간',
@@ -608,6 +610,7 @@ const ko: typeof zhCN = {
         desc: '날짜에 기간 더하기',
       },
     },
+    linkedCount: '레코드 수',
   },
   userAgent: {
     unknownBrowser: '알 수 없는 브라우저',
@@ -1170,6 +1173,10 @@ const ko: typeof zhCN = {
     categoryFunctions: '{category} 함수',
     docTitle: '수식 도움말',
     doc: '연산자 + - * / % ^, 텍스트 연결 &, 비교 연산자 = != < > <= >=를 지원합니다. 두 날짜를 빼면 일수가 나오고 날짜에 숫자를 더하면 새 날짜가 나옵니다.',
+    relationRefDesc: '연결된 레코드의 제목, 쉼표로 구분',
+    linkedFields: '연결된 레코드의 필드',
+    linkedFieldDesc: '첫 번째로 연결된 레코드의 이 필드, 연결이 없으면 비어 있음',
+    linkedCountDesc: '연결된 레코드의 수',
   },
   options: {
     reference: "옵션 참조",
@@ -1212,6 +1219,13 @@ const ko: typeof zhCN = {
     basic: '기본',
     noType: '일치하는 필드 유형이 없습니다',
     shortcuts: '필드 바로가기',
+    relationTable: '연결할 테이블',
+    relationTableRequired: '연결할 테이블을 선택하세요',
+    relationTableWarning: '테이블을 바꾸면 기존 연결이 삭제됩니다',
+    multipleRecords: '여러 레코드 연결 허용',
+    twoWay: '양방향',
+    twoWayHint: '양방향으로 설정하면 "{table}"에 되돌아오는 필드가 추가되고 양쪽이 자동으로 일치합니다',
+    twoWayPeer: '"{table}"의 대응 필드: {field}',
   },
   formView: {
     requiredMissing: '필수 필드를 입력하세요',
@@ -1369,6 +1383,15 @@ const ko: typeof zhCN = {
     preview: '미리보기',
     markdownHint: 'Markdown 지원',
     nothingToPreview: '미리 볼 내용이 없습니다',
+  },
+  relation: {
+    search: '제목으로 레코드 검색',
+    placeholder: '레코드 선택',
+    empty: '일치하는 레코드가 없습니다',
+    more: '{n}개가 더 있습니다. 입력하여 범위를 좁히세요',
+    missing: '사용할 수 없는 레코드',
+    open: '이 레코드 열기',
+    count: '연결된 레코드 {n}개',
   },
   sso: {
     login: {
@@ -2594,6 +2617,7 @@ const ko: typeof zhCN = {
       watchHelp: '지정한 필드 값이 바뀔 때만 실행합니다',
       watchSome: '지정 필드',
       watchSummary: '필드 {n}개 감시',
+      enterRecordIDs: '레코드 ID 입력',
     },
     schedule: {
       daily: '매일',

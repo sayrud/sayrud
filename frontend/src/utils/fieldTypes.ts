@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { Calendar, CalendarClock, CalendarPlus, CircleChevronDown, Hash, Link, ListChecks, Paperclip, Sigma, SquareCheck, TextAlignStart, Type, UserRound, UserRoundPen, UserRoundPlus } from '@lucide/vue'
+import { Calendar, CalendarClock, CalendarPlus, CircleChevronDown, Hash, Link, ListChecks, Paperclip, Sigma, SquareCheck, TextAlignStart, Type, UserRound, UserRoundPen, UserRoundPlus, Waypoints } from '@lucide/vue'
 
 import { t } from '@/i18n'
 import type { FieldMetadataMap, FieldType, SLField, SystemFieldType } from '@/types/bitable'
@@ -104,6 +104,16 @@ export const FIELD_TYPES: FieldTypeInfo[] = [
     },
   },
   {
+    type: 'relation',
+    icon: Waypoints,
+    get label() {
+      return t('fieldType.relation')
+    },
+    get description() {
+      return t('fieldType.relationDescription')
+    },
+  },
+  {
     type: 'attachment',
     icon: Paperclip,
     get label() {
@@ -182,6 +192,7 @@ export function defaultMetadata<T extends FieldType>(type: T): FieldMetadataMap[
     checkbox: {},
     member: { multiple: false },
     url: {},
+    relation: { tableUID: '', multiple: true },
     attachment: {},
     formula: { exp: '' },
     created_by: {},

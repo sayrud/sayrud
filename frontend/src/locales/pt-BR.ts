@@ -325,6 +325,8 @@ const ptBR: typeof zhCN = {
     memberDescription: 'Membros da base, incluindo bots',
     url: 'URL',
     urlDescription: 'Um endereço da web com título opcional',
+    relation: 'Registros vinculados',
+    relationDescription: 'Vincula registros de outra tabela',
     createdBy: 'Criado por',
     createdByDescription: 'Quem criou o registro',
     createdAt: 'Data de criação',
@@ -608,6 +610,7 @@ const ptBR: typeof zhCN = {
         desc: 'Adiciona um intervalo a uma data',
       },
     },
+    linkedCount: 'Número de registros',
   },
   userAgent: {
     unknownBrowser: 'Navegador desconhecido',
@@ -1170,6 +1173,10 @@ const ptBR: typeof zhCN = {
     categoryFunctions: 'Funções de {category}',
     docTitle: 'Ajuda de fórmulas',
     doc: 'Aceita os operadores + - * / % ^, concatenação de texto & e comparações = != < > <= >=. Subtrair datas retorna o número de dias; somar um número a uma data retorna uma nova data.',
+    relationRefDesc: 'Títulos dos registros vinculados, separados por vírgulas',
+    linkedFields: 'Campos dos registros vinculados',
+    linkedFieldDesc: 'Este campo do primeiro registro vinculado, vazio se não houver nenhum',
+    linkedCountDesc: 'Número de registros vinculados',
   },
   options: {
     reference: "Referenciar opções",
@@ -1212,6 +1219,13 @@ const ptBR: typeof zhCN = {
     basic: 'Básicos',
     noType: 'Nenhum tipo de campo encontrado',
     shortcuts: 'Atalhos de campo',
+    relationTable: 'Tabela vinculada',
+    relationTableRequired: 'Selecione a tabela a vincular',
+    relationTableWarning: 'Trocar a tabela remove os vínculos existentes',
+    multipleRecords: 'Permitir vincular vários registros',
+    twoWay: 'Bidirecional',
+    twoWayHint: 'Uma relação bidirecional adiciona a “{table}” um campo que aponta de volta e mantém os dois lados sincronizados',
+    twoWayPeer: 'Campo que aponta de volta em “{table}”: {field}',
   },
   formView: {
     requiredMissing: 'Preencha os campos obrigatórios',
@@ -1369,6 +1383,15 @@ const ptBR: typeof zhCN = {
     preview: 'Visualizar',
     markdownHint: 'Compatível com Markdown',
     nothingToPreview: 'Nada para visualizar',
+  },
+  relation: {
+    search: 'Pesquisar registros por título',
+    placeholder: 'Selecione registros',
+    empty: 'Nenhum registro correspondente',
+    more: 'Mais {n}, digite para refinar',
+    missing: 'Registro indisponível',
+    open: 'Abrir este registro',
+    count: '{n} registro vinculado | {n} registros vinculados',
   },
   sso: {
     login: {
@@ -2594,6 +2617,7 @@ const ptBR: typeof zhCN = {
       watchHelp: 'Só dispara quando esses campos mudam',
       watchSome: 'Campos específicos',
       watchSummary: 'Monitora {n} campos',
+      enterRecordIDs: 'Digite IDs de registros',
     },
     schedule: {
       daily: 'Todo dia',

@@ -76,6 +76,7 @@ var filterOps = map[db.SLFieldType][]string{
 	db.CheckboxFieldType:     {"eq", "neq"},
 	db.AttachmentFieldType:   {"empty", "not_empty"},
 	db.MemberFieldType:       {"eq", "neq", "in", "nin", "empty", "not_empty"},
+	db.RelationFieldType:     {"eq", "neq", "in", "nin", "empty", "not_empty"},
 	db.CreatedByFieldType:    {"eq", "neq", "in", "nin", "empty", "not_empty"},
 	db.UpdatedByFieldType:    {"eq", "neq", "in", "nin", "empty", "not_empty"},
 	db.CreatedAtFieldType:    {"eq", "neq", "gt", "gte", "lt", "lte", "empty", "not_empty"},

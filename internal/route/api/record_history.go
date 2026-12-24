@@ -15,9 +15,11 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/samber/lo"
 	"github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 
 	"github.com/wuhan005/sayrud/internal/context"
 	"github.com/wuhan005/sayrud/internal/db"
+	"github.com/wuhan005/sayrud/internal/dbutil"
 	"github.com/wuhan005/sayrud/internal/dto"
 	"github.com/wuhan005/sayrud/internal/eventstream"
 	"github.com/wuhan005/sayrud/internal/routeutil"
@@ -278,12 +280,13 @@ func (e timelineEntry) before(o timelineEntry, asc bool) bool {
 // @Failure 500 {string} string "Internal server error"
 // @ID getRecordTimeline
 // @Router /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/timeline [get]
-func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord) error {
+func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, tx dbutil.Transactor) error {
 	cursor, err := decodeTimelineCursor(ctx.Query("cursor"))
 	if err != nil {
 		return ctx.ApiError(http.StatusBadRequest, "record::invalid_cursor")
 	}
 	reader := &timelineReader{
+		DB:      gormOf(tx),
 		Project: project,
 		Table:   table,
 		Record:  record,
@@ -299,6 +302,7 @@ func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table 
 
 // timelineReader reads the timeline of a record for the API and the MCP tools.
 type timelineReader struct {
+	DB      *gorm.DB
 	Project *db.Project
 	Table   *db.SLTable
 	Record  *db.SLRecord
@@ -358,7 +362,19 @@ func (r *timelineReader) Read(ctx stdcontext.Context, cursor *db.TimelineCursor,
 			return nil, errors.Wrap(err, "list member users")
 		}
 	}
-	directory := routeutil.NewDirectory(users, nil, nil)
+	directory := routeutil.NewDirectory(users, nil, nil).WithRecords(ctx, r.DB, r.Project.ID)
+	links := map[*db.SLField][]json.RawMessage{}
+	for _, e := range entries {
+		if e.change == nil || e.change.FieldType != db.RelationFieldType {
+			continue
+		}
+		if field := byUID[e.change.FieldUID]; field != nil {
+			links[field] = append(links[field], json.RawMessage(e.change.OldValue), json.RawMessage(e.change.NewValue))
+		}
+	}
+	if err := directory.PreloadLinks(links); err != nil {
+		return nil, err
+	}
 	boolText := func(v bool) string { return r.Tr(lo.Ternary(v, "common::yes", "common::no")) }
 
 	base := fmt.Sprintf("/projects/%s/tables/%s/records/%s", r.Project.UID, r.Table.UID, r.Record.UID)

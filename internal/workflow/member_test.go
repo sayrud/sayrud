@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/datatypes"
+	"gorm.io/gorm"
 
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/dbutil"
@@ -42,6 +44,21 @@ type formulaFixture struct {
 		Exp    string      `json:"exp"`
 		Expect interface{} `json:"expect"`
 	} `json:"cases"`
+	// Linked is the table linked by the relation fields.
+	Linked *struct {
+		TableUID string `json:"tableUID"`
+		Fields   []struct {
+			UID      string                 `json:"uid"`
+			Type     db.SLFieldType         `json:"type"`
+			Metadata map[string]interface{} `json:"metadata"`
+		} `json:"fields"`
+		Records []struct {
+			UID  string          `json:"uid"`
+			Data json.RawMessage `json:"data"`
+		} `json:"records"`
+	} `json:"linked"`
+	// Errors are the formulas which can not be evaluated.
+	Errors []string `json:"errors"`
 }
 
 func loadFormulaFixture(t *testing.T, name string) (*formulaFixture, *routeutil.Directory) {
@@ -68,6 +85,11 @@ func loadFormulaFixture(t *testing.T, name string) (*formulaFixture, *routeutil.
 // testFormulaFixture checks the formulas of the fixture, and returns the output values of its record by field UID.
 func testFormulaFixture(t *testing.T, name string) map[string]interface{} {
 	fixture, directory := loadFormulaFixture(t, name)
+	if fixture.Linked != nil {
+		f := newLeadFixture(t)
+		linkFormulaFixture(t, fixture, f.db, f.project)
+		directory.WithRecords(context.Background(), f.db, f.project.ID)
+	}
 	fields := make([]*db.SLField, 0, len(fixture.Fields)+len(fixture.Cases))
 	for _, f := range fixture.Fields {
 		fields = append(fields, &db.SLField{UID: f.UID, Type: f.Type, Metadata: datatypes.NewJSONType[db.SLFieldMetadata](f.Metadata)})
@@ -86,7 +108,29 @@ func testFormulaFixture(t *testing.T, name string) map[string]interface{} {
 	for i, c := range fixture.Cases {
 		assert.Equal(t, c.Expect, out["fldFormula"+strconv.Itoa(i)], c.Exp)
 	}
+	formulas := &recordFormulas{info: info, record: record, data: map[string]interface{}{}, loc: time.UTC, stack: map[string]bool{}}
+	require.NoError(t, json.Unmarshal(fixture.Record.Data, &formulas.data))
+	for _, exp := range fixture.Errors {
+		_, err := formulas.eval(&db.SLField{UID: "fldError001", Type: db.FormulaFieldType, Metadata: datatypes.NewJSONType[db.SLFieldMetadata](map[string]interface{}{"exp": exp})})
+		var formulaErr *FormulaError
+		assert.ErrorAs(t, err, &formulaErr, exp)
+	}
 	return out
+}
+
+// linkFormulaFixture saves the linked table of the fixture.
+func linkFormulaFixture(t *testing.T, fixture *formulaFixture, gormDB *gorm.DB, project *db.Project) {
+	ctx := context.Background()
+	table := &db.SLTable{UID: fixture.Linked.TableUID, ProjectID: project.ID, Name: "People"}
+	require.NoError(t, gormDB.Create(table).Error)
+	for i, field := range fixture.Linked.Fields {
+		_, err := db.NewSLFieldsStore(gormDB).Create(ctx, db.CreateSLFieldOptions{SLTableID: table.ID, UID: field.UID, Label: field.UID, Type: field.Type, Metadata: field.Metadata, Position: i})
+		require.NoError(t, err)
+	}
+	for _, record := range fixture.Linked.Records {
+		_, err := db.NewSLRecordsStore(gormDB).Import(ctx, table.ID, db.ImportSLRecordsOptions{UIDs: []string{record.UID}, Data: []json.RawMessage{record.Data}})
+		require.NoError(t, err)
+	}
 }
 
 func TestMemberFormulas(t *testing.T) {

@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import type { CellValue, RecordWriter, SelectOption, SLField, SLRecord } from '@/types/bitable'
 import { t } from '../i18n/translate.ts'
 import { isWriter, memberNames, parseMembers, writerName } from './directory.ts'
+import { parseRecords, relationText } from './linkedTables.ts'
 import { linkText, parseLink } from './links.ts'
 
 export function isEmptyValue(v: unknown): boolean {
@@ -114,6 +115,8 @@ export function valueToText(field: SLField, value: CellValue): string {
       return memberNames(value)
     case 'url':
       return linkText(value)
+    case 'relation':
+      return relationText(field, value)
     case 'created_by':
     case 'updated_by':
       return writerName(value)
@@ -167,6 +170,10 @@ export function textToValue(field: SLField, text: string): ParsedValue {
     }
     case 'url':
       return { value: parseLink(t), newOptions: [] }
+    case 'relation': {
+      const uids = parseRecords(field, t)
+      return { value: uids.length ? uids : null, newOptions: [] }
+    }
     default:
       return { value: null, newOptions: [] }
   }

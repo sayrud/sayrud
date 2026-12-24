@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cockroachdb/errors"
+	"github.com/samber/lo"
 	"github.com/thanhpk/randstr"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -47,6 +48,8 @@ type SLFieldsStore interface {
 	DeleteByID(ctx context.Context, fieldID int64) error
 	// Count returns the number of fields in the table.
 	Count(ctx context.Context, tableID int64) (int64, error)
+	// ListRelations returns the relation fields of the project whose linked table exists, in creation order.
+	ListRelations(ctx context.Context, projectID int64) ([]*SLRelation, error)
 	// CountByShortcutID returns the number of the fields using each shortcut, keyed by shortcut ID.
 	CountByShortcutID(ctx context.Context) (map[string]int64, error)
 }
@@ -174,6 +177,40 @@ func (db *slFields) getBy(ctx context.Context, where string, args ...interface{}
 		return nil, err
 	}
 	return &slField, nil
+}
+
+// SLRelation is a relation field with its table and the linked table.
+type SLRelation struct {
+	Field  *SLField
+	Table  *SLTable
+	Target *SLTable
+}
+
+func (db *slFields) ListRelations(ctx context.Context, projectID int64) ([]*SLRelation, error) {
+	var fields []*SLField
+	if err := db.WithContext(ctx).Model(&SLField{}).Where("type = ?", RelationFieldType).
+		Where("sl_table_id IN (?)", db.WithContext(ctx).Model(&SLTable{}).Select("id").Where("project_id = ?", projectID)).
+		Order("id ASC").Find(&fields).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	if len(fields) == 0 {
+		return nil, nil
+	}
+
+	var tables []*SLTable
+	if err := db.WithContext(ctx).Model(&SLTable{}).Where("project_id = ?", projectID).Find(&tables).Error; err != nil {
+		return nil, errors.Wrap(err, "find tables")
+	}
+	byID := lo.KeyBy(tables, func(t *SLTable) int64 { return t.ID })
+	byUID := lo.KeyBy(tables, func(t *SLTable) string { return t.UID })
+	relations := make([]*SLRelation, 0, len(fields))
+	for _, field := range fields {
+		table, target := byID[field.SLTableID], byUID[RelationOf(field).TableUID]
+		if table != nil && target != nil {
+			relations = append(relations, &SLRelation{Field: field, Table: table, Target: target})
+		}
+	}
+	return relations, nil
 }
 
 func (db *slFields) SetLabel(ctx context.Context, fieldID int64, label string) error {

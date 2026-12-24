@@ -18,6 +18,7 @@ var AllFieldTypes = []SLFieldType{
 	CheckboxFieldType,
 	MemberFieldType,
 	URLFieldType,
+	RelationFieldType,
 	AttachmentFieldType,
 	FormulaFieldType,
 	CreatedByFieldType,
@@ -61,6 +62,7 @@ const (
 	CheckboxFieldType     SLFieldType = "checkbox"
 	MemberFieldType       SLFieldType = "member"
 	URLFieldType          SLFieldType = "url"
+	RelationFieldType     SLFieldType = "relation"
 	AttachmentFieldType   SLFieldType = "attachment"
 	FormulaFieldType      SLFieldType = "formula"
 	CreatedByFieldType    SLFieldType = "created_by"
@@ -95,6 +97,8 @@ func (t SLFieldType) LabelKey() string {
 		return "field_type::member"
 	case URLFieldType:
 		return "field_type::url"
+	case RelationFieldType:
+		return "field_type::relation"
 	case CreatedByFieldType:
 		return "field_type::created_by"
 	case CreatedAtFieldType:
@@ -152,6 +156,38 @@ type CheckboxMetadata struct{}
 
 // URLMetadata is the metadata of the url fields, which has no configuration.
 type URLMetadata struct{}
+
+// RelationMetadata is the metadata of the relation fields, whose values are arrays of the UIDs of the linked records.
+type RelationMetadata struct {
+	// TableUID is the table of the linked records in the same project, which may be the table of the field itself.
+	TableUID string `json:"tableUID"`
+	// Multiple allows more than one record in a cell.
+	Multiple bool `json:"multiple"`
+	// TwoWay maintains a field of the linked table which links back.
+	TwoWay bool `json:"twoWay,omitempty"`
+	// PeerFieldUID is the field of the linked table linking back, it is set by the server if TwoWay.
+	PeerFieldUID string `json:"peerFieldUID,omitempty"`
+}
+
+// RelationOf returns the metadata of the relation field.
+func RelationOf(field *SLField) RelationMetadata {
+	metadata, _ := field.Metadata.Data().(map[string]interface{})
+	var relation RelationMetadata
+	relation.TableUID, _ = metadata["tableUID"].(string)
+	relation.Multiple, _ = metadata["multiple"].(bool)
+	relation.TwoWay, _ = metadata["twoWay"].(bool)
+	relation.PeerFieldUID, _ = metadata["peerFieldUID"].(string)
+	return relation
+}
+
+// Map returns the metadata as stored in the field.
+func (m RelationMetadata) Map() map[string]interface{} {
+	metadata := map[string]interface{}{"tableUID": m.TableUID, "multiple": m.Multiple}
+	if m.TwoWay {
+		metadata["twoWay"], metadata["peerFieldUID"] = true, m.PeerFieldUID
+	}
+	return metadata
+}
 
 // FormulaMetadata is the metadata of the formula fields.
 type FormulaMetadata struct {

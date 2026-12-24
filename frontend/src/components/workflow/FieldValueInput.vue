@@ -18,8 +18,8 @@ const editor = useWorkflowEditorStore()
 let mounted = true
 onBeforeUnmount(() => { mounted = false })
 
-/** in and nin compare against multiple values, and so do the writes of the multiple member fields. */
-const multiple = computed(() => props.op === 'in' || props.op === 'nin' || (!props.op && props.field.type === 'member' && !!(props.field.metadata as { multiple?: boolean }).multiple))
+/** in and nin compare against multiple values, and so do the writes of the multiple member and relation fields. */
+const multiple = computed(() => props.op === 'in' || props.op === 'nin' || (!props.op && (props.field.type === 'member' || props.field.type === 'relation') && !!(props.field.metadata as { multiple?: boolean }).multiple))
 
 // The members are written and compared by their emails, which the server resolves.
 onMounted(async () => {
@@ -84,7 +84,7 @@ function setDate(v: unknown) {
     v-else-if="multiple"
     :model-value="list"
     :disabled="disabled"
-    :placeholder="t('workflow.record.enterValues')"
+    :placeholder="field.type === 'relation' ? t('workflow.record.enterRecordIDs') : t('workflow.record.enterValues')"
     allow-clear
     unique-value
     @change="(v) => setList(v as string[])"

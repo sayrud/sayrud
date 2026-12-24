@@ -12,9 +12,10 @@ import type {
   SLRecord,
   SummaryType,
 } from '@/types/bitable'
-import { compileFormula, FormulaError, formulaToText, type FormulaValue } from './formula.ts'
+import { compileFormula, FormulaError, formulaToText, isLinkReadable, LINKED_COUNT, splitRef, type FormulaValue } from './formula.ts'
 import { cellValue, findOption, formatNumber, isEmptyValue, optionsOf, valueToText } from './format.ts'
 import { directory, isWriter, ME_FILTER_VALUE, memberIds, memberNames, writerName } from './directory.ts'
+import { linkedRecords, linkedTableOf, recordUIDs, type LinkedTable } from './linkedTables.ts'
 import { linkLabel, linkOf, linkText } from './links.ts'
 
 export interface FormulaResult {
@@ -30,7 +31,7 @@ export class TableContext {
   /** The user "@me" stands for in the filters, 0 matches nobody. */
   readonly currentUserId: number
 
-  /** The names of the members are read from the directory, create a new context after it changes. */
+  /** The names of the members are read from the directory, and the linked records from linkedTables, create a new context after they change. */
   constructor(readonly fields: SLField[], currentUserId = directory.value.currentUserId) {
     this.byUID = new Map(fields.map((f) => [f.uid, f]))
     this.currentUserId = currentUserId
@@ -69,9 +70,11 @@ export class TableContext {
     }
   }
 
-  private formulaInput(record: SLRecord, uid: string, stack: Set<string>): FormulaValue {
+  private formulaInput(record: SLRecord, ref: string, stack: Set<string>): FormulaValue {
+    const [uid = '', path] = splitRef(ref)
     const f = this.byUID.get(uid)
     if (!f) throw new FormulaError(t('formula.error.refNotFound'), '#REF!')
+    if (path !== undefined) return this.linkedInput(record, f, path)
     if (f.type === 'formula') {
       if (stack.has(uid)) throw new FormulaError(t('formula.error.circular'), '#CIRCULAR!')
       const r = this.evalFormula(record, f, stack)
@@ -99,11 +102,28 @@ export class TableContext {
       case 'multi_select':
       case 'attachment':
         return valueToText(f, v)
+      case 'relation':
+        return valueToText(f, v) || null
       case 'url':
         return linkOf(v)?.url ?? null
       default:
         return String(v)
     }
+  }
+
+  /** The number of the records linked by the relation field, or the value of a field of the first one, the same as the backend. */
+  private linkedInput(record: SLRecord, field: SLField, path: string): FormulaValue {
+    if (field.type !== 'relation') throw new FormulaError(t('formula.error.refNotFound'), '#REF!')
+    const uids = recordUIDs(record.data[field.uid])
+    if (path === LINKED_COUNT) return uids.length
+    if (!uids.length) return null
+    const table = linkedTableOf(field)
+    // The linked table is still loading, or not in the share.
+    if (!table) return null
+    const target = table.fields.find((f) => f.uid === path)
+    if (!target || !isLinkReadable(target)) throw new FormulaError(t('formula.error.refNotFound'), '#REF!')
+    const first = table.byUID.get(uids[0]!)
+    return first ? linkedContext(table).formulaInput(first, path, new Set()) : null
   }
 
   /** Display text of the cell, including formulas. */
@@ -128,6 +148,11 @@ export class TableContext {
       case 'url': {
         const link = linkOf(v)
         return link ? (link.title ?? link.url) : null
+      }
+      // Relations sort by the title of the first record, the backend only keeps the records of a group adjacent.
+      case 'relation': {
+        const [first] = linkedRecords(field, v)
+        return first ? first.title || first.uid : null
       }
       case 'number':
         return isEmptyValue(v) ? null : Number(v)
@@ -160,6 +185,15 @@ export class TableContext {
         return isEmptyValue(v) ? null : String(v)
     }
   }
+}
+
+const linkedContexts = new WeakMap<LinkedTable, TableContext>()
+
+/** The context of a linked table, whose object is replaced when it changes. */
+function linkedContext(table: LinkedTable): TableContext {
+  let ctx = linkedContexts.get(table)
+  if (!ctx) linkedContexts.set(table, (ctx = new TableContext(table.fields)))
+  return ctx
 }
 
 // ---- Filter ----
@@ -216,8 +250,9 @@ export function matchFilter(ctx: TableContext, record: SLRecord, filter: QueryFi
       if (op === 'neq' || op === 'nin') return !found
       return true
     }
+    case 'relation':
     case 'multi_select': {
-      const values = Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : []
+      const values = recordUIDs(raw)
       if (op === 'eq') return values.includes(filter.value)
       if (op === 'neq') return !values.includes(filter.value)
       const list = parseList(filter.value)
@@ -363,6 +398,7 @@ function groupKey(ctx: TableContext, record: SLRecord, field: SLField): string {
   switch (field.type) {
     case 'multi_select':
     case 'member':
+    case 'relation':
       return Array.isArray(v) && v.length ? v.join('|') : ''
     case 'created_by':
     case 'updated_by':

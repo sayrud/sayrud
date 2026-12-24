@@ -34,6 +34,8 @@ type SLRecordsStore interface {
 	GetByUID(ctx context.Context, slRecordUID string) (*SLRecord, error)
 	// ListByUIDs returns the records of the table with the given UIDs in creation order, the missing ones are skipped.
 	ListByUIDs(ctx context.Context, slTableID int64, uids []string) ([]*SLRecord, error)
+	// ListLinking returns the records of the table whose value of the relation field has any of the record UIDs, in creation order.
+	ListLinking(ctx context.Context, slTableID int64, fieldUID string, recordUIDs []string) ([]*SLRecord, error)
 	// ListAll returns all the records of the table in creation order.
 	ListAll(ctx context.Context, slTableID int64) ([]*SLRecord, error)
 	// HasAttachment checks live attachment fields and records for a file reference.
@@ -399,7 +401,7 @@ func slRecordFieldExpr(field *SLField) string {
 		return "COALESCE(CASE WHEN jsonb_typeof(data -> " + key + ") = 'boolean' THEN (data ->> " + key + ")::BOOLEAN END, FALSE)"
 	case DateTimeFieldType:
 		return "(CASE WHEN jsonb_typeof(data -> " + key + ") = 'string' THEN (data ->> " + key + ")::TIMESTAMPTZ END)"
-	case MultiSelectFieldType:
+	case MultiSelectFieldType, RelationFieldType:
 		return "(data -> " + key + ")"
 	case MemberFieldType:
 		return "(CASE WHEN jsonb_typeof(data -> " + key + ") = 'array' THEN data -> " + key + " END)"
@@ -418,13 +420,15 @@ func slRecordFieldExpr(field *SLField) string {
 	}
 }
 
-// slRecordSortExpr returns the SQL expression sorting by the field: members by the first user ID, writers by the user ID and links by the title or the address,
-// empty values are NULL.
+// slRecordSortExpr returns the SQL expression sorting by the field: members by the first user ID, writers by the user ID and links by the title or the address;
+// relations by the first record UID, which only keeps the records of a group adjacent. Empty values are NULL.
 func slRecordSortExpr(field *SLField) string {
 	switch field.Type {
 	case MemberFieldType:
 		key := escape.Literal(field.UID)
 		return "(CASE WHEN jsonb_typeof(data -> " + key + " -> 0) = 'number' THEN (data -> " + key + " ->> 0)::NUMERIC END)"
+	case RelationFieldType:
+		return "(" + slRecordFieldExpr(field) + " ->> 0)"
 	case URLFieldType:
 		return "COALESCE(data -> " + escape.Literal(field.UID) + " ->> 'title', " + slRecordFieldExpr(field) + ")"
 	case CreatedByFieldType, UpdatedByFieldType:
@@ -502,8 +506,8 @@ func buildSLRecordFilter(field *SLField, filter QuerySLRecordsFilter, currentUse
 		return expr + " " + operator + " ?", []interface{}{value}, nil
 	}
 
-	// Multi-select values are arrays of option UIDs, matched with "contains" semantics.
-	if field.Type == MultiSelectFieldType {
+	// Multi-select and relation values are arrays of option and record UIDs, matched with "contains" semantics.
+	if field.Type == MultiSelectFieldType || field.Type == RelationFieldType {
 		switch filter.Operation {
 		case FilterOperationEqual:
 			return "COALESCE(jsonb_exists(" + expr + ", ?), FALSE)", []interface{}{filter.Value}, nil
@@ -817,6 +821,20 @@ func (db *slRecords) ListByUIDs(ctx context.Context, slTableID int64, uids []str
 		return records, nil
 	}
 	if err := db.WithContext(ctx).Model(&SLRecord{}).Where("sl_table_id = ? AND uid IN ?", slTableID, uids).Order("id ASC").Find(&records).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	return records, nil
+}
+
+func (db *slRecords) ListLinking(ctx context.Context, slTableID int64, fieldUID string, recordUIDs []string) ([]*SLRecord, error) {
+	var records []*SLRecord
+	if len(recordUIDs) == 0 {
+		return records, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(recordUIDs)), ",")
+	args := append([]interface{}{fieldUID}, lo.ToAnySlice(recordUIDs)...)
+	if err := db.WithContext(ctx).Model(&SLRecord{}).Where("sl_table_id = ?", slTableID).
+		Where("jsonb_exists_any(data -> ?, ARRAY["+placeholders+"]::TEXT[])", args...).Order("id ASC").Find(&records).Error; err != nil {
 		return nil, errors.Wrap(err, "find")
 	}
 	return records, nil

@@ -103,7 +103,7 @@ const stepStatus = computed(() => {
 const sheet = computed(() => upload.value?.sheets[sheetIndex.value] ?? null)
 const sourceColumns = computed(() => (sheet.value ? buildColumns(sheet.value, headerRow.value) : []))
 const totalRows = computed(() => (sheet.value ? rowCount(sheet.value, headerRow.value) : 0))
-const importableFields = computed(() => targetFields.value.filter((f) => IMPORTABLE_TYPES.includes(f.type)))
+const importableFields = computed(() => targetFields.value.filter((f) => IMPORTABLE_TYPES.includes(f.type) || f.type === 'relation'))
 const typeOptions = computed(() =>
   IMPORTABLE_TYPES.map((type) => ({
     value: type,

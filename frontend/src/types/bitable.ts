@@ -57,6 +57,7 @@ export type FieldType =
   | 'checkbox'
   | 'member'
   | 'url'
+  | 'relation'
   | 'attachment'
   | 'formula'
   | 'created_by'
@@ -126,6 +127,17 @@ export interface LinkValue {
   title?: string
 }
 
+export interface RelationMetadata {
+  /** Table of the linked records, which may be the table of the field itself. */
+  tableUID: string
+  /** Allows more than one record in a cell. */
+  multiple: boolean
+  /** Maintains a field of the linked table which links back. */
+  twoWay?: boolean
+  /** The field linking back, set by the server. */
+  peerFieldUID?: string
+}
+
 export interface FormulaMetadata {
   /** The expression references the fields by {fldXXXXXXX}. */
   exp: string
@@ -157,6 +169,7 @@ export interface FieldMetadataMap {
   checkbox: CheckboxMetadata
   member: MemberMetadata
   url: URLMetadata
+  relation: RelationMetadata
   attachment: AttachmentMetadata
   formula: FormulaMetadata
   created_by: WriterMetadata
@@ -199,7 +212,7 @@ export interface SLField<T extends FieldType = FieldType> {
 }
 
 /** Cell value: string for text and long text, option UID for single select, option UID[] for multiple select, attachment files, RFC 3339 string for date, number and boolean for checkbox,
- * user ID[] for member, a link for url, and the writer for created_by / updated_by. */
+ * user ID[] for member, a link for url, record UID[] for relation, and the writer for created_by / updated_by. */
 export type CellValue = string | number | boolean | string[] | number[] | Attachment[] | LinkValue | RecordWriter | null | undefined
 
 export type RecordData = Record<string, CellValue>

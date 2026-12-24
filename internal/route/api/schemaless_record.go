@@ -176,6 +176,8 @@ func recordErrorResponse(err error) (statusCode int, msg string, ok bool) {
 		return http.StatusBadRequest, "record::field_read_only", true
 	case errors.Is(err, routeutil.ErrInvalidMember):
 		return http.StatusBadRequest, "record::invalid_member", true
+	case errors.Is(err, routeutil.ErrInvalidLink):
+		return http.StatusBadRequest, "record::invalid_link", true
 	default:
 		return 0, "", false
 	}
@@ -192,7 +194,7 @@ func recordErrorResponse(err error) (statusCode int, msg string, ok bool) {
 // @Param data body form.CreateRecord true "Record to create"
 // @Success 200 {object} dto.Record
 // @Header 200 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
-// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key"
+// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
 // @Failure 403 {string} string "Permission denied"
 // @Failure 404 {string} string "Project or table not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
@@ -240,7 +242,7 @@ func (schemalessRoute) CreateRecord(ctx context.Context, hub *collab.Hub, user *
 // @Param data body form.BatchCreateRecords true "Records to create"
 // @Success 200 {array} dto.Record
 // @Header 200 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
-// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key"
+// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
 // @Failure 403 {string} string "Permission denied"
 // @Failure 404 {string} string "Project or table not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
@@ -298,7 +300,7 @@ func (schemalessRoute) BatchCreateRecords(ctx context.Context, hub *collab.Hub, 
 // @Param data body form.UpdateRecord true "Record data"
 // @Success 204 "No Content"
 // @Header 204 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
-// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key"
+// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
 // @Failure 403 {string} string "Permission denied"
 // @Failure 404 {string} string "Project, table or record not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"

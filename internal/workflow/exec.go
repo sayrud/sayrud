@@ -159,6 +159,8 @@ func publicError(err error) string {
 		return "the value mismatches the field type"
 	case errors.Is(err, routeutil.ErrInvalidAttachment):
 		return "invalid attachment reference"
+	case errors.Is(err, routeutil.ErrInvalidLink):
+		return "a linked record does not exist"
 	case errors.Is(err, db.ErrSLRecordNotFound):
 		return "the record does not exist"
 	case errors.Is(err, db.ErrSLFieldNotFound):
@@ -345,7 +347,7 @@ func classify(step *Step, err error) error {
 	}
 	var fieldErr *FieldValueError
 	switch {
-	case errors.As(err, &fieldErr), errors.Is(err, routeutil.ErrFieldTypeMismatch), errors.Is(err, routeutil.ErrInvalidAttachment),
+	case errors.As(err, &fieldErr), errors.Is(err, routeutil.ErrFieldTypeMismatch), errors.Is(err, routeutil.ErrInvalidAttachment), errors.Is(err, routeutil.ErrInvalidLink),
 		errors.Is(err, collab.ErrCommentEmpty), errors.Is(err, collab.ErrCommentTooLong), errors.Is(err, collab.ErrInvalidMention):
 		return &StepError{StepID: step.ID, Code: ErrCodeInvalidFieldValue, Status: http.StatusUnprocessableEntity, Err: err}
 	case errors.Is(err, db.ErrSLRecordNotFound):
@@ -389,6 +391,7 @@ func (x *execution) query(step *Step) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	info.refreshLinks(records...)
 	list := make([]interface{}, 0, len(records))
 	for _, r := range records {
 		list = append(list, recordOutput(info, r, x.scope.formulaLocation()))
@@ -464,6 +467,7 @@ func (x *execution) write(step *Step) (interface{}, error) {
 		if err != nil {
 			return nil, err
 		}
+		info.refreshLinks(record)
 		return map[string]interface{}{"record": recordOutput(info, record, x.scope.formulaLocation())}, nil
 	}
 

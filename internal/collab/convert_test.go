@@ -10,24 +10,8 @@ import (
 	"gorm.io/datatypes"
 
 	"github.com/wuhan005/sayrud/internal/db"
+	"github.com/wuhan005/sayrud/internal/routeutil"
 )
-
-func TestFormatNumber(t *testing.T) {
-	for _, tc := range []struct {
-		value  float64
-		format string
-		want   string
-	}{
-		{1234.5, "0", "1235"},
-		{1234.5, "0.00", "1234.50"},
-		{1234567.891, "0,000.00", "1,234,567.89"},
-		{0.125, "0.00%", "12.50%"},
-		{-1000, "¥0,000.00", "-¥1,000.00"},
-		{3, "", "3"},
-	} {
-		assert.Equal(t, tc.want, formatNumber(tc.value, tc.format), "%v %q", tc.value, tc.format)
-	}
-}
 
 func TestParseNumber(t *testing.T) {
 	v, ok := parseNumber("¥1,234.50", "0.00")
@@ -74,14 +58,14 @@ func TestHistoryValueTextKeepsRemovedOptions(t *testing.T) {
 	}
 	values := []interface{}{"optKeep", "optRemoved"}
 	assert.Equal(t, "Keep, optRemoved", ValueText(field, values, nil, nil))
-	assert.Equal(t, "Keep", valueToText(field, values, nil, nil))
+	assert.Equal(t, "Keep", routeutil.ValueText(field, values, nil, nil))
 }
 
 func TestParseDate(t *testing.T) {
 	for _, text := range []string{"2026/01/30", "2026-01-30", "2026年1月30日", "2026.1.30"} {
 		got, ok := parseDate(text)
 		require.True(t, ok, text)
-		assert.Equal(t, "2026-01-30", formatDate(got, "YYYY-MM-DD", false), text)
+		assert.Equal(t, "2026-01-30", routeutil.FormatDate(got, "YYYY-MM-DD", false), text)
 	}
 	_, ok := parseDate("not a date")
 	assert.False(t, ok)
@@ -94,8 +78,8 @@ func TestDateConversionPreservesSeconds(t *testing.T) {
 	conversion, err := convertField(field, db.TextFieldType, map[string]interface{}{}, records, testBoolText, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "2026-10-18 13:14:37", conversion.values["recDate"])
-	assert.Equal(t, "2026/10/18 13:14:37", formatDate(value, "YYYY/MM/DD", true))
-	assert.Equal(t, "2026-10-18", formatDate(value, "YYYY-MM-DD", false))
+	assert.Equal(t, "2026/10/18 13:14:37", routeutil.FormatDate(value, "YYYY/MM/DD", true))
+	assert.Equal(t, "2026-10-18", routeutil.FormatDate(value, "YYYY-MM-DD", false))
 
 	parsed, ok := parseDate(conversion.values["recDate"].(string))
 	require.True(t, ok)

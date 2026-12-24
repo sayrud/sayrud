@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import type { FieldType, QueryFilter, QuerySort, RecordWriter, SLField, SLRecord, UserBrief } from '../src/types/bitable.ts'
 import { addResolved, resetDirectory, setMembers } from '../src/utils/directory.ts'
 import { queryRecords, TableContext } from '../src/utils/engine.ts'
+import { linkedTables, newLinkedTable } from '../src/utils/linkedTables.ts'
+import { recordTitle } from '../src/utils/recordTitle.ts'
 
 // The fixtures are shared with the backend tests, so both implementations of the filters and formulas are checked against the same cases.
 const testdata = (name: string) => JSON.parse(readFileSync(new URL(`../../internal/db/testdata/${name}`, import.meta.url), 'utf8'))
@@ -55,6 +57,17 @@ export function checkFormulas(name: string) {
     fields: FixtureField[]
     record: { data: SLRecord['data']; createdAt: string; createdBy: RecordWriter; updatedBy: RecordWriter }
     cases: { exp: string; expect: unknown }[]
+    /** The table linked by the relation fields. */
+    linked?: { tableUID: string; fields: FixtureField[]; records: { uid: string; data: SLRecord['data'] }[] }
+    /** Formulas which can not be evaluated. */
+    errors?: string[]
+  }
+  linkedTables.value = new Map()
+  if (fixture.linked) {
+    const linkedFields = fixture.linked.fields.map(toField)
+    const context = new TableContext(linkedFields)
+    const records = fixture.linked.records.map((r): SLRecord => ({ ...r, tableUID: fixture.linked!.tableUID, createdAt: '', updatedAt: '' }))
+    linkedTables.value = new Map([[fixture.linked.tableUID, newLinkedTable(fixture.linked.tableUID, linkedFields, records, (r) => recordTitle(context, r))]])
   }
   resetDirectory()
   const users = fixture.users.map((u) => user(u.id, u.userName, u.email, u.isBot))
@@ -74,4 +87,9 @@ export function checkFormulas(name: string) {
     assert.equal(result.error, undefined, c.exp)
     assert.deepEqual(result.value, c.expect, c.exp)
   })
+  for (const exp of fixture.errors ?? []) {
+    const field = toField({ uid: 'fldError001', type: 'formula', metadata: { exp } })
+    assert.equal(new TableContext([...fields, field]).formula(record, field).error, '#REF!', exp)
+  }
+  linkedTables.value = new Map()
 }

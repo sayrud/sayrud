@@ -28,7 +28,7 @@ type fieldConversion struct {
 // convertField converts the record values of the field to the new type: the values are converted to text first,
 // then parsed as the new type, except for a few direct conversions such as select to select and number to checkbox.
 // boolText returns the text of the checkbox values, in the language of the user who converts the field.
-// directory names the members and matches them when converting from or to a member or writer field, it may be nil otherwise.
+// directory names the members and the linked records, and matches them, when converting from or to a member, writer or relation field, it may be nil otherwise.
 func convertField(old *db.SLField, newType db.SLFieldType, metadata map[string]interface{}, records []*db.SLRecord, boolText func(bool) string, directory *routeutil.Directory) (*fieldConversion, error) {
 	conversion := &fieldConversion{metadata: metadata, values: make(map[string]interface{}, len(records))}
 
@@ -45,7 +45,7 @@ func convertField(old *db.SLField, newType db.SLFieldType, metadata map[string]i
 	}
 	texts := make(map[string]string, len(records))
 	for uid, value := range oldValues {
-		texts[uid] = valueToText(old, value, boolText, directory)
+		texts[uid] = routeutil.ValueText(old, value, boolText, directory)
 	}
 
 	// The formula values are calculated by the clients, and the system values are read from the records.
@@ -139,7 +139,7 @@ func recordValue(field *db.SLField, record *db.SLRecord, data map[string]interfa
 	}
 }
 
-// preloadNames loads the users and the workflows of the member and writer values in batch.
+// preloadNames loads the users, the workflows and the linked records of the values in batch.
 func preloadNames(directory *routeutil.Directory, field *db.SLField, values []interface{}) error {
 	var userIDs, workflowIDs []int64
 	for _, value := range values {
@@ -151,6 +151,9 @@ func preloadNames(directory *routeutil.Directory, field *db.SLField, values []in
 				userIDs = append(userIDs, routeutil.MemberIDs(v)...)
 			}
 		}
+	}
+	if err := directory.PreloadRecords(field, values...); err != nil {
+		return err
 	}
 	return directory.Preload(userIDs, workflowIDs)
 }
@@ -194,24 +197,6 @@ func appendOptions(metadata map[string]interface{}, fieldType db.SLFieldType, te
 	return result
 }
 
-func metadataString(field *db.SLField, key string) string {
-	metadata, _ := field.Metadata.Data().(map[string]interface{})
-	value, _ := metadata[key].(string)
-	return value
-}
-
-func optionName(field *db.SLField, uid string) string {
-	metadata, _ := field.Metadata.Data().(map[string]interface{})
-	options, _ := metadata["options"].([]interface{})
-	for _, option := range options {
-		if option, ok := option.(map[string]interface{}); ok && option["uid"] == uid {
-			name, _ := option["name"].(string)
-			return name
-		}
-	}
-	return ""
-}
-
 func optionNames(field *db.SLField) map[string]string {
 	metadata, _ := field.Metadata.Data().(map[string]interface{})
 	options, _ := metadata["options"].([]interface{})
@@ -237,61 +222,6 @@ func optionUID(field *db.SLField, name string) string {
 	return ""
 }
 
-// valueToText returns the display text of the value, the same as valueToText of the frontend.
-func valueToText(field *db.SLField, value interface{}, boolText func(bool) string, directory *routeutil.Directory) string {
-	switch v := value.(type) {
-	case nil:
-		return ""
-	case db.SLRecordWriter:
-		return directory.WriterName(v)
-	case string:
-		switch field.Type {
-		case db.SingleSelectFieldType:
-			return optionName(field, v)
-		case db.DateTimeFieldType, db.CreatedAtFieldType, db.UpdatedAtFieldType:
-			metadata, _ := field.Metadata.Data().(map[string]interface{})
-			withTime, _ := metadata["with_time"].(bool)
-			return formatDate(v, metadataString(field, "format"), withTime)
-		default:
-			return v
-		}
-	case float64:
-		if field.Type == db.NumberFieldType {
-			return formatNumber(v, metadataString(field, "format"))
-		}
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	case bool:
-		return boolText(v)
-	case map[string]interface{}:
-		return routeutil.URLText(v)
-	case []interface{}:
-		if field.Type == db.MemberFieldType {
-			return directory.MemberNames(v)
-		}
-		names := make([]string, 0, len(v))
-		if field.Type == db.AttachmentFieldType {
-			for _, value := range v {
-				if attachment, ok := value.(map[string]interface{}); ok {
-					if name, ok := attachment["name"].(string); ok && name != "" {
-						names = append(names, name)
-					}
-				}
-			}
-			return strings.Join(names, ", ")
-		}
-		for _, uid := range v {
-			if uid, ok := uid.(string); ok {
-				if name := optionName(field, uid); name != "" {
-					names = append(names, name)
-				}
-			}
-		}
-		return strings.Join(names, ", ")
-	default:
-		return ""
-	}
-}
-
 // ValueText formats a cell value for history, where removed options are still meaningful.
 func ValueText(field *db.SLField, value interface{}, boolText func(bool) string, directory *routeutil.Directory) string {
 	if values, ok := value.([]interface{}); ok && field.Type == db.MultiSelectFieldType {
@@ -310,20 +240,20 @@ func ValueText(field *db.SLField, value interface{}, boolText func(bool) string,
 		}
 		return strings.Join(labels, ", ")
 	}
-	return valueToText(field, value, boolText, directory)
+	return routeutil.ValueText(field, value, boolText, directory)
 }
 
 var multiSelectSeparator = regexp.MustCompile(`[,，、;；\n]`)
 
 // textToValue parses the text as the value of the field, the same as textToValue of the frontend.
-// The select options must exist before parsing, the unknown option names are skipped, and so are the texts matching no member.
+// The select options must exist before parsing, the unknown option names are skipped, and so are the texts matching no member or linked record.
 func textToValue(field *db.SLField, text string, directory *routeutil.Directory) interface{} {
 	t := strings.TrimSpace(text)
 	switch field.Type {
 	case db.TextFieldType, db.LongTextFieldType:
 		return lo.Ternary[interface{}](text == "", nil, text)
 	case db.NumberFieldType:
-		if v, ok := parseNumber(t, metadataString(field, "format")); ok {
+		if v, ok := parseNumber(t, routeutil.MetadataString(field, "format")); ok {
 			return v
 		}
 		return nil
@@ -354,42 +284,11 @@ func textToValue(field *db.SLField, text string, directory *routeutil.Directory)
 		return nil
 	case db.URLFieldType:
 		return routeutil.ParseURL(t)
+	case db.RelationFieldType:
+		return directory.MatchRecords(field, t)
 	default:
 		return nil
 	}
-}
-
-var numberFormatPattern = regexp.MustCompile(`^([^0-9]*)(0(?:,000)?)(?:\.(0+))?(%?)$`)
-
-// formatNumber formats the number by the frontend number format, e.g. "0,000.00", "0%" and "¥0,000.00".
-func formatNumber(value float64, format string) string {
-	if format == "" {
-		format = "0"
-	}
-	m := numberFormatPattern.FindStringSubmatch(format)
-	if m == nil {
-		return strconv.FormatFloat(value, 'f', -1, 64)
-	}
-	prefix, intPart, decimals, percent := m[1], m[2], m[3], m[4]
-	if percent != "" {
-		value *= 100
-	}
-
-	// Round half away from zero as toLocaleString of the frontend, FormatFloat rounds half to even.
-	scale := math.Pow10(len(decimals))
-	text := strconv.FormatFloat(math.Round(math.Abs(value)*scale)/scale, 'f', len(decimals), 64)
-	if strings.Contains(intPart, ",") {
-		integer, fraction, _ := strings.Cut(text, ".")
-		var b strings.Builder
-		for i, c := range integer {
-			if i > 0 && (len(integer)-i)%3 == 0 {
-				b.WriteByte(',')
-			}
-			b.WriteRune(c)
-		}
-		text = b.String() + lo.Ternary(fraction == "", "", "."+fraction)
-	}
-	return lo.Ternary(value < 0, "-", "") + prefix + text + percent
 }
 
 var numberCleaner = strings.NewReplacer(",", "", "¥", "", "$", "", " ", "", "\t", "")
@@ -410,24 +309,6 @@ func parseNumber(text, format string) (float64, bool) {
 		v /= 100
 	}
 	return v, true
-}
-
-var dateFormatReplacer = strings.NewReplacer("YYYY", "2006", "MM", "01", "DD", "02")
-
-// formatDate formats the RFC 3339 time in local time zone by the frontend date format, e.g. "YYYY/MM/DD".
-func formatDate(value, format string, withTime bool) string {
-	t, err := time.Parse(time.RFC3339, value)
-	if err != nil {
-		return ""
-	}
-	if format == "" {
-		format = "YYYY/MM/DD"
-	}
-	layout := dateFormatReplacer.Replace(format)
-	if withTime {
-		layout += " 15:04:05"
-	}
-	return t.Local().Format(layout)
 }
 
 var (

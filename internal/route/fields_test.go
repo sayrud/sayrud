@@ -1,14 +1,17 @@
 package route
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wuhan005/sayrud/internal/db"
+	"github.com/wuhan005/sayrud/internal/dto"
 )
 
 // TestLongTextAndURLFields writes and reads the values by the REST API and by MCP.
@@ -56,4 +59,99 @@ func TestLongTextAndURLFields(t *testing.T) {
 	c.call("get_record_timeline", args{"recordUID": record.UID}, &timeline)
 	require.Len(t, timeline.Items, 2)
 	assert.Contains(t, []string{timeline.Items[0].Summary, timeline.Items[1].Summary}, "Link: https://example.com/docs → [Docs](https://example.com/docs)")
+}
+
+// TestRelationFields links the records of two tables by the REST API and by MCP.
+func TestRelationFields(t *testing.T) {
+	ctx := context.Background()
+	f := newMCPFixture(t)
+	people, err := db.SLTables.Create(ctx, f.project.ID, db.CreateSLTableOptions{Name: "People"})
+	require.NoError(t, err)
+	name, err := db.SLFields.Create(ctx, db.CreateSLFieldOptions{SLTableID: people.ID, Label: "Name", Type: db.TextFieldType})
+	require.NoError(t, err)
+	f.db.Model(f.table).Update("name", "Tasks")
+
+	send := func(method, path string, body interface{}, out interface{}) int {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		response := call(t, f.router, f.token, method, f.base+"/tables/"+path, string(raw))
+		if out != nil {
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &struct{ Data interface{} }{out}), response.Body.String())
+		}
+		return response.Code
+	}
+	fieldsOf := func(table *db.SLTable) map[string]*dto.Field {
+		t.Helper()
+		var list []*dto.Field
+		require.Equal(t, http.StatusOK, send(http.MethodGet, table.UID+"/fields", nil, &list))
+		return lo.KeyBy(list, func(field *dto.Field) string { return field.Label })
+	}
+
+	var created []*dto.Field
+	require.Equal(t, http.StatusOK, send(http.MethodPost, f.table.UID+"/fields", args{"fields": []args{
+		{"label": "Assignees", "type": "relation", "metadata": args{"tableUID": people.UID, "twoWay": true}},
+		{"label": "Note", "type": "text"},
+	}}, &created))
+	require.Len(t, created, 2)
+	assignees := created[0]
+	tasks := fieldsOf(people)["Tasks"]
+	require.NotNil(t, tasks, "the linked table gets a field linking back")
+	assert.Equal(t, map[string]interface{}{"tableUID": people.UID, "multiple": true, "twoWay": true, "peerFieldUID": tasks.UID}, assignees.Metadata)
+
+	var ann dto.Record
+	require.Equal(t, http.StatusOK, send(http.MethodPost, people.UID+"/records", args{"data": args{name.UID: "Ann"}}, &ann))
+	c := f.connect(f.botAll)
+	task := c.createRecord(args{f.field.UID: "Fix login", assignees.UID: []string{ann.UID}})
+	assert.Equal(t, `The linked record does not exist (field "Assignees")`, c.fail("create_record", args{"data": args{assignees.UID: []string{"recMissing0000"}}, "idempotencyKey": newKey()}))
+	assert.Equal(t, http.StatusBadRequest, send(http.MethodPost, f.table.UID+"/records", args{"data": args{assignees.UID: []string{"recMissing0000"}}}, nil))
+	assert.Equal(t, http.StatusBadRequest, send(http.MethodPost, f.table.UID+"/records", args{"data": args{assignees.UID: ann.UID}}, nil), "the value is an array")
+	var linked mcpRecord
+	c.call("get_record", args{"tableUID": people.UID, "recordUID": ann.UID}, &linked)
+	assert.Equal(t, []interface{}{task.UID}, linked.Data[tasks.UID])
+	var schema struct{ Fields []map[string]interface{} }
+	c.call("get_table_schema", nil, &schema)
+	found, _ := lo.Find(schema.Fields, func(field map[string]interface{}) bool { return field["label"] == "Assignees" })
+	assert.Equal(t, map[string]interface{}{"uid": assignees.UID, "label": "Assignees", "type": "relation", "multiple": true, "linkedTableUID": people.UID, "twoWay": true}, found)
+	var records mcpRecords
+	c.call("query_records", args{"filter": []args{{"fieldUID": assignees.UID, "operation": "in", "value": `["` + ann.UID + `"]`}}}, &records)
+	assert.Len(t, records.Records, 1)
+
+	// The history of the linked record and the events name the records by their titles.
+	var timeline struct{ Items []struct{ Summary string } }
+	c.call("get_record_timeline", args{"tableUID": people.UID, "recordUID": ann.UID}, &timeline)
+	assert.Contains(t, timeline.Items, struct{ Summary string }{"Tasks: ∅ → Fix login"})
+	_, page := f.events(f.botEvents, "after=")
+	c.call("update_record", args{"recordUID": task.UID, "data": args{assignees.UID: nil}, "idempotencyKey": newKey()}, &mcpRecordResult{})
+	events := f.read(f.botEvents, page.Data.Next)
+	summaries := make([]string, 0, len(events.Data.Events))
+	for _, e := range events.Data.Events {
+		summaries = append(summaries, e.Summary)
+	}
+	assert.Equal(t, []string{"Assignees: Ann → ∅", "Tasks: Fix login → ∅"}, summaries)
+
+	// The field routes keep the linked table in step.
+	field := f.table.UID + "/fields/" + assignees.UID
+	assert.Equal(t, http.StatusBadRequest, send(http.MethodPut, field+"/position", args{"position": 0}, nil), "the primary field can not be a relation")
+	assert.Equal(t, http.StatusBadRequest, send(http.MethodPut, field, args{"metadata": args{"tableUID": "tblMissing"}}, nil))
+	assert.Equal(t, http.StatusConflict, send(http.MethodPost, f.table.UID+"/fields", args{"fields": []args{{"label": "Note", "type": "relation", "metadata": args{"tableUID": people.UID}}}}, nil))
+	c.call("update_record", args{"recordUID": task.UID, "data": args{assignees.UID: []string{ann.UID}}, "idempotencyKey": newKey()}, &mcpRecordResult{})
+	var updated dto.Field
+	require.Equal(t, http.StatusOK, send(http.MethodPut, field, args{"label": "People", "type": "text"}, &updated))
+	assert.Equal(t, []string{"People", "text"}, []string{updated.Label, updated.Type})
+	assert.Equal(t, map[string]interface{}{"tableUID": f.table.UID, "multiple": true}, fieldsOf(people)["Tasks"].Metadata, "the other side becomes a one-way relation")
+	c.call("get_record", args{"recordUID": task.UID}, &linked)
+	assert.Equal(t, "Ann", linked.Data[assignees.UID], "the values become the titles")
+	require.Equal(t, http.StatusOK, send(http.MethodPut, field, args{"type": "relation", "metadata": args{"tableUID": people.UID, "multiple": false}}, &updated))
+	var restored mcpRecord
+	c.call("get_record", args{"recordUID": task.UID}, &restored)
+	assert.Equal(t, []interface{}{ann.UID}, restored.Data[assignees.UID])
+	require.Equal(t, http.StatusNoContent, send(http.MethodDelete, field, nil, nil))
+	assert.NotContains(t, fieldsOf(f.table), "People")
+
+	deleted := call(t, f.router, f.token, http.MethodDelete, f.base+"/tables/"+f.table.UID, "")
+	require.Equal(t, http.StatusNoContent, deleted.Code)
+	assert.Equal(t, "text", fieldsOf(people)["Tasks"].Type)
+	c.call("get_record", args{"tableUID": people.UID, "recordUID": ann.UID}, &linked)
+	assert.Equal(t, "Fix login", linked.Data[tasks.UID])
 }

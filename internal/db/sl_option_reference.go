@@ -205,7 +205,7 @@ func PrepareSelectMetadata(ctx context.Context, tx *gorm.DB, tableID int64, uid 
 // options, numbers, dates or booleans.
 func conditionableField(field *SLField) bool {
 	switch field.Type {
-	case FormulaFieldType, AttachmentFieldType, MemberFieldType, URLFieldType:
+	case FormulaFieldType, AttachmentFieldType, MemberFieldType, URLFieldType, RelationFieldType:
 		return false
 	default:
 		return !field.Type.IsSystem()

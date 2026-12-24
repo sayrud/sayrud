@@ -7,7 +7,7 @@ import { t } from '../i18n/translate.ts'
 /** Maximum size of an imported file, the same as the server. */
 export const MAX_IMPORT_FILE_MB = 20
 
-/** Field types the imported values can be converted to, formulas and attachments are not importable. */
+/** Field types the imported values can be converted to, formulas and attachments are not importable. The existing relation fields are importable as well. */
 export const IMPORTABLE_TYPES: FieldType[] = ['text', 'long_text', 'number', 'single_select', 'multi_select', 'datetime', 'checkbox', 'member', 'url']
 
 /** Value of the accept attribute of the file input. */

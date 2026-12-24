@@ -12,7 +12,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wuhan005/sayrud/internal/db"
-	"github.com/wuhan005/sayrud/internal/dbutil"
 	"github.com/wuhan005/sayrud/internal/routeutil"
 )
 
@@ -37,10 +36,37 @@ type txEvents struct {
 	pending   []*pendingEvent
 	// flushed reports whether any events are saved, the waiters are woken after committing.
 	flushed bool
+
+	// project and origin are the project of the tables and the source of the writes, by which the changes of the related tables are announced.
+	project *db.Project
+	origin  Origin
+	// synced is the number of the pending events whose changes the relations have followed.
+	synced int
+	// related are the tables changed through the relations keyed by ID, besides the ones written.
+	related map[int64]*batchTable
+	// changesets are the ones appended to the related tables, and queued reports whether their changes enqueued workflow runs.
+	changesets []*Changeset
+	queued     bool
 }
 
 func newTxEvents(projectID int64) *txEvents {
 	return &txEvents{projectID: projectID}
+}
+
+// newWriteEvents is newTxEvents for the writes of the records and the fields.
+func newWriteEvents(project *db.Project, table *db.SLTable, origin Origin) *txEvents {
+	return &txEvents{projectID: table.ProjectID, project: project, origin: origin}
+}
+
+// relatedTable returns the changes of the table made through the relations.
+func (e *txEvents) relatedTable(table *db.SLTable) *batchTable {
+	if e.related == nil {
+		e.related = map[int64]*batchTable{}
+	}
+	if e.related[table.ID] == nil {
+		e.related[table.ID] = &batchTable{table: table}
+	}
+	return e.related[table.ID]
 }
 
 // records adds the record changes, the updates without changed fields are dropped.
@@ -307,27 +333,49 @@ func (h *Hub) Draining() <-chan struct{} {
 	return h.drained
 }
 
-// transaction runs fn in a write transaction and saves the events it collects as the last statement before committing.
+// maxTransactionAttempts limits the restarts of a transaction whose tables are being related to other tables.
+const maxTransactionAttempts = 5
+
+// transaction runs fn in a write transaction, lets the relations follow the record changes it collects, and saves the events as the last statement before
+// committing. It is restarted if lockTables, the first statement of fn, finds the relations of the tables changed.
 func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gorm.DB) error) error {
-	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := fn(tx); err != nil {
-			return err
+	var err error
+	for range maxTransactionAttempts {
+		err = h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := fn(tx); err != nil {
+				return err
+			}
+			if err := h.syncRelations(ctx, tx, events); err != nil {
+				return errors.Wrap(err, "sync relations")
+			}
+			if err := h.saveRelated(ctx, tx, events); err != nil {
+				return err
+			}
+			return events.flush(ctx, tx)
+		})
+		if !errors.Is(err, errRelationsChanged) {
+			break
 		}
-		return events.flush(ctx, tx)
-	}); err != nil {
+	}
+	if err != nil {
 		return err
 	}
 	h.eventsCommitted(events)
+	h.notifyRelated(ctx, events)
 	return nil
 }
 
-// DeleteTable deletes the table with a table.deleted event by origin; the records are not announced one by one.
-func (h *Hub) DeleteTable(ctx context.Context, table *db.SLTable, origin Origin) error {
-	events := newTxEvents(table.ProjectID)
+// DeleteTable deletes the table with a table.deleted event by origin; the records are not announced one by one. The relation fields of the other tables
+// linking to it become texts with the titles of the linked records.
+func (h *Hub) DeleteTable(ctx context.Context, project *db.Project, table *db.SLTable, origin Origin) error {
+	events := newWriteEvents(project, table, origin)
 	return h.transaction(ctx, events, func(tx *gorm.DB) error {
 		// Lock the table so that the events of the writes in progress come first.
-		if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
+		if err := lockTables(ctx, tx, table.ProjectID, table.ID); err != nil {
 			return err
+		}
+		if err := h.releaseRelations(ctx, tx, table, events); err != nil {
+			return errors.Wrap(err, "release relations")
 		}
 		if err := db.NewSLTablesStore(tx).DeleteByID(ctx, table.ID); err != nil {
 			return err

@@ -282,7 +282,7 @@ func TestEventsOfWritePaths(t *testing.T) {
 	})
 
 	t.Run("delete table", func(t *testing.T) {
-		require.NoError(t, hub.DeleteTable(ctx, table, Origin{UserID: owner.ID}))
+		require.NoError(t, hub.DeleteTable(ctx, project, table, Origin{UserID: owner.ID}))
 		events := log.next()
 		require.Len(t, events, 1)
 		assert.Equal(t, db.EventTableDeleted, events[0].Type)

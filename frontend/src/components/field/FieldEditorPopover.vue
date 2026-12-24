@@ -7,11 +7,12 @@ import { useI18n } from 'vue-i18n'
 import type { FieldShortcutManifest } from '@/api/shortcut'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { useBaseStore } from '@/stores/base'
-import type { FieldMetadata, FieldShortcut, FieldType, OptionReference, SelectOption } from '@/types/bitable'
+import type { FieldMetadata, FieldShortcut, FieldType, OptionReference, RelationMetadata, SelectOption } from '@/types/bitable'
 import { DATE_FORMATS, defaultMetadata, FIELD_TYPES, fieldTypeInfo, isSystemField, NUMBER_FORMATS, type FieldTypeInfo } from '@/utils/fieldTypes'
 import { formatNumber } from '@/utils/format'
 import { expToDisplay } from '@/utils/formula'
 import { newOptionUID } from '@/utils/id'
+import { linkedTableOf, linkedTables } from '@/utils/linkedTables'
 import WorkflowPluginIcon from '@/components/admin/WorkflowPluginIcon.vue'
 import { legacyOptionNames, missingInput, newShortcut, shortcutFields } from '@/utils/shortcut'
 import { localText, type LocalText } from '@/utils/localText'
@@ -83,7 +84,8 @@ const typeSearch = ref<HTMLInputElement>()
 
 const filteredTypes = computed(() => {
   const k = typeKeyword.value.trim().toLowerCase()
-  return FIELD_TYPES.filter((t) => !k || t.label.toLowerCase().includes(k) || t.type.includes(k))
+  // The records are titled by the primary field, so it can not link to other records.
+  return FIELD_TYPES.filter((t) => (!k || t.label.toLowerCase().includes(k) || t.type.includes(k)) && !(isPrimary.value && t.type === 'relation'))
 })
 
 const filteredShortcuts = computed(() => {
@@ -194,7 +196,17 @@ const optionsReference = computed<OptionReference | undefined>({
 const hasOptionsItem = computed(() => !!manifest.value && shortcutFields(manifest.value).some((item) => item.widget === 'field_options'))
 
 const missingShortcutInput = computed(() => (shortcut.value && manifest.value ? missingInput(manifest.value, shortcut.value.inputs, locale.value) : null))
-const formulaDisplay = computed(() => expToDisplay(String(md.value.exp ?? ''), store.fields))
+const formulaDisplay = computed(() => expToDisplay(String(md.value.exp ?? ''), store.fields, (f) => linkedTableOf(f)?.fields ?? []))
+
+// ---- Relation ----
+
+const relatedTable = computed(() => store.tables.find((table) => table.uid === md.value.tableUID))
+/** The saved relation links to another table, whose links are dropped when saving. */
+const retargeted = computed(() => editing.value?.type === 'relation' && type.value === 'relation' && (editing.value.metadata as RelationMetadata).tableUID !== md.value.tableUID)
+/** The field linking back, absent until it is added by the server. */
+const peerField = computed(() =>
+  md.value.twoWay && md.value.peerFieldUID && !retargeted.value ? linkedTables.value.get(md.value.tableUID)?.fields.find((f) => f.uid === md.value.peerFieldUID) : undefined,
+)
 
 function uniqueLabel(base: string) {
   let n = base
@@ -207,6 +219,11 @@ async function save() {
 
   if (optionsReference.value && !referenceComplete(optionsReference.value)) {
     Message.warning(t('options.referenceRequired'))
+    return
+  }
+
+  if (type.value === 'relation' && !relatedTable.value) {
+    Message.warning(t('fieldEditor.relationTableRequired'))
     return
   }
 
@@ -386,6 +403,27 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
           <a-switch v-model="md.multiple" size="small" />
         </div>
         <div class="hint type-hint">{{ t('fieldEditor.memberHint') }}</div>
+      </template>
+
+      <template v-else-if="type === 'relation'">
+        <div class="row">
+          <div class="row-label">{{ t('fieldEditor.relationTable') }}</div>
+          <a-select v-model="md.tableUID" :placeholder="t('fieldEditor.relationTableRequired')" allow-search>
+            <a-option v-for="table in store.tables" :key="table.uid" :value="table.uid" :label="table.name">{{ table.name }}</a-option>
+          </a-select>
+          <div v-if="retargeted" class="warn"><TriangleAlert :size="14" /> {{ t('fieldEditor.relationTableWarning') }}</div>
+        </div>
+        <div class="row inline">
+          <span>{{ t('fieldEditor.multipleRecords') }}</span>
+          <a-switch v-model="md.multiple" size="small" />
+        </div>
+        <div class="row inline">
+          <span>{{ t('fieldEditor.twoWay') }}</span>
+          <a-switch v-model="md.twoWay" size="small" />
+        </div>
+        <div v-if="relatedTable" class="hint type-hint">
+          {{ peerField ? t('fieldEditor.twoWayPeer', { table: relatedTable.name, field: peerField.label }) : t('fieldEditor.twoWayHint', { table: relatedTable.name }) }}
+        </div>
       </template>
 
       <template v-else-if="type === 'created_at' || type === 'updated_at'">

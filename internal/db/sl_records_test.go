@@ -159,6 +159,21 @@ func TestQueryTextFields(t *testing.T) {
 	})
 }
 
+func TestQueryRelationFields(t *testing.T) {
+	ctx := context.Background()
+	records, tableID := testFilterFixture(t, "relation_filters.json")
+
+	linking, err := records.ListLinking(ctx, tableID, "fldPeople01", []string{"recAnn00000000", "recCid00000000"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"recAAAAAAAAAAA", "recDDDDDDDDDDD"}, lo.Map(linking, func(r *SLRecord, _ int) string { return r.UID }))
+	linking, err = records.ListLinking(ctx, tableID, "fldOther001", []string{"recAnn00000000"})
+	require.NoError(t, err)
+	assert.Empty(t, linking)
+	sorted, _, err := records.Query(ctx, tableID, QuerySLRecordsOptions{Group: []QuerySLRecordsGroup{{FieldUID: "fldPeople01"}}})
+	require.NoError(t, err)
+	assert.Equal(t, "recCCCCCCCCCCC", sorted[3].UID, "the empty values come last")
+}
+
 func TestQueryMemberAndWriterFields(t *testing.T) {
 	ctx := context.Background()
 	records, tableID := testFilterFixture(t, "member_filters.json")

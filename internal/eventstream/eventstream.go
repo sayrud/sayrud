@@ -257,7 +257,18 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 			return nil, errors.Wrap(err, "list users")
 		}
 	}
-	directory := routeutil.NewDirectory(users, nil, nil)
+	directory := routeutil.NewDirectory(users, nil, nil).WithRecords(ctx, r.DB, r.Project.ID)
+	links := map[*db.SLField][]json.RawMessage{}
+	for i, e := range events {
+		for _, c := range datas[i].Changes {
+			if field := fields[e.TableID][c.FieldUID]; field != nil && c.FieldType == db.RelationFieldType {
+				links[field] = append(links[field], json.RawMessage(c.OldValue), json.RawMessage(c.NewValue))
+			}
+		}
+	}
+	if err := directory.PreloadLinks(links); err != nil {
+		return nil, err
+	}
 	comments := map[int64]*db.SLRecordComment{}
 	if commentIDs = lo.Uniq(commentIDs); len(commentIDs) > 0 {
 		var list []*db.SLRecordComment

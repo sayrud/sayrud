@@ -22,7 +22,7 @@ type tableInfo struct {
 	table  *db.SLTable
 	fields []*db.SLField
 	byUID  map[string]*db.SLField
-	// directory resolves the members of the member and writer fields, nil if the table has none of them.
+	// directory resolves the members of the member and writer fields and the linked records, nil if the table has none of them.
 	directory *routeutil.Directory
 }
 
@@ -30,9 +30,11 @@ func newTableInfo(table *db.SLTable, fields []*db.SLField) *tableInfo {
 	return &tableInfo{table: table, fields: fields, byUID: lo.KeyBy(fields, func(f *db.SLField) string { return f.UID })}
 }
 
-// loadDirectory loads the members of the project if the table has member or writer fields.
+// loadDirectory loads the members of the project if the table has member, writer or relation fields.
 func (info *tableInfo) loadDirectory(ctx context.Context, tx *gorm.DB) error {
-	if info.directory != nil || !lo.ContainsBy(info.fields, func(f *db.SLField) bool { return f.Type == db.MemberFieldType || f.Type.IsWriter() }) {
+	if info.directory != nil || !lo.ContainsBy(info.fields, func(f *db.SLField) bool {
+		return f.Type == db.MemberFieldType || f.Type == db.RelationFieldType || f.Type.IsWriter()
+	}) {
 		return nil
 	}
 	directory, err := routeutil.LoadDirectory(ctx, tx, info.table.ProjectID)
@@ -102,8 +104,8 @@ func (info *tableInfo) applyDefaults(values map[string]interface{}) {
 }
 
 // toCellValue converts a value to the field's stored value; single and multiple selects accept option names or UIDs,
-// member fields accept the IDs or emails of the members, or the member objects of the variables, and url fields accept an address, a Markdown link,
-// or the object of the variables.
+// member fields accept the IDs or emails of the members, or the member objects of the variables, url fields accept an address, a Markdown link,
+// or the object of the variables, and relation fields accept the UIDs of the records, or the records of the variables.
 func toCellValue(field *db.SLField, v interface{}, directory *routeutil.Directory) (interface{}, error) {
 	if v == nil {
 		return nil, nil
@@ -199,6 +201,31 @@ func toCellValue(field *db.SLField, v interface{}, directory *routeutil.Director
 			uids = append(uids, uid)
 		}
 		return lo.Uniq(uids), nil
+	case db.RelationFieldType:
+		items, ok := v.([]interface{})
+		if !ok {
+			items = []interface{}{v}
+		}
+		uids := make([]interface{}, 0, len(items))
+		for _, item := range items {
+			if record, ok := item.(map[string]interface{}); ok {
+				item = record["uid"]
+			}
+			uid, ok := item.(string)
+			if !ok {
+				return nil, mismatch("record UIDs")
+			}
+			if uid = strings.TrimSpace(uid); uid != "" && !lo.Contains(uids, interface{}(uid)) {
+				uids = append(uids, uid)
+			}
+		}
+		if len(uids) == 0 {
+			return nil, nil
+		}
+		if len(uids) > 1 && !db.RelationOf(field).Multiple {
+			return nil, mismatch("a single record")
+		}
+		return uids, nil
 	case db.MemberFieldType:
 		var items []interface{}
 		switch t := v.(type) {
@@ -290,7 +317,8 @@ func optionUID(field *db.SLField, nameOrUID string) (string, bool) {
 	return "", false
 }
 
-// displayValue converts a stored value to the output value: option UIDs become names, user IDs become the user variables, and links always have a title.
+// displayValue converts a stored value to the output value: option UIDs become names, user IDs become the user variables, linked records get their titles,
+// and links always have a title.
 func displayValue(field *db.SLField, v interface{}, directory *routeutil.Directory) interface{} {
 	switch field.Type {
 	case db.MemberFieldType:
@@ -299,6 +327,13 @@ func displayValue(field *db.SLField, v interface{}, directory *routeutil.Directo
 		out := make([]interface{}, 0, len(ids))
 		for _, id := range ids {
 			out = append(out, userOutput(directory, id))
+		}
+		return out
+	case db.RelationFieldType:
+		uids, titles := routeutil.RecordUIDs(v), directory.RecordTitles(field, v)
+		out := make([]interface{}, len(uids))
+		for i, uid := range uids {
+			out[i] = map[string]interface{}{"uid": uid, "title": titles[i]}
 		}
 		return out
 	case db.URLFieldType:
@@ -394,12 +429,20 @@ func (r *recordFormulas) eval(field *db.SLField) (interface{}, error) {
 	return v, nil
 }
 
-// input converts the value of a referenced field to a formula value: options, members and attachments become names joined by commas,
+// linkedCount is the path after a relation field which references the number of the linked records.
+const linkedCount = "count"
+
+// input converts the value of a referenced field to a formula value: options, members, attachments and linked records become names joined by commas,
 // writers become the names of the users or workflows, links become their addresses, and a missing field or a circular reference is an error.
-func (r *recordFormulas) input(uid string) (interface{}, error) {
+// The path after a relation field references the number of the linked records, or a field of the first one.
+func (r *recordFormulas) input(name string) (interface{}, error) {
+	uid, path, hasPath := strings.Cut(name, ".")
 	field, ok := r.info.byUID[uid]
 	if !ok {
 		return nil, formulaErrorf("field %q not found", uid)
+	}
+	if hasPath {
+		return r.linkedInput(field, path)
 	}
 	if field.Type == db.FormulaFieldType {
 		if r.stack[uid] {
@@ -446,6 +489,8 @@ func (r *recordFormulas) input(uid string) (interface{}, error) {
 		return s, nil
 	case db.URLFieldType:
 		return routeutil.URLAddress(v), nil
+	case db.RelationFieldType:
+		return strings.Join(r.info.directory.RecordTitles(field, v), ", "), nil
 	case db.MemberFieldType:
 		if names := r.info.directory.MemberNames(v); names != "" {
 			return names, nil
@@ -463,6 +508,54 @@ func (r *recordFormulas) input(uid string) (interface{}, error) {
 		return strings.Join(names, ", "), nil
 	}
 	return Text(v), nil
+}
+
+// linkedInput returns the number of the records linked by the relation field, or the value of a field of the first one, nil if there is none.
+func (r *recordFormulas) linkedInput(field *db.SLField, path string) (interface{}, error) {
+	if field.Type != db.RelationFieldType {
+		return nil, formulaErrorf("field %q has no linked records", field.UID)
+	}
+	value := r.data[field.UID]
+	if path == linkedCount {
+		return float64(len(routeutil.RecordUIDs(value))), nil
+	}
+	record, fields := r.info.directory.FirstLinked(field, value)
+	if record == nil {
+		return nil, nil
+	}
+	info := newTableInfo(nil, fields)
+	info.directory = r.info.directory
+	target, ok := info.byUID[path]
+	if !ok {
+		return nil, formulaErrorf("linked field %q not found", path)
+	}
+	// The fields depending on other fields or records may lead back here.
+	if target.Type == db.FormulaFieldType || target.Type == db.RelationFieldType {
+		return nil, formulaErrorf("linked field %q can not be referenced", path)
+	}
+	data := map[string]interface{}{}
+	_ = json.Unmarshal(record.Data, &data)
+	linked := &recordFormulas{info: info, record: record, data: data, loc: r.loc, stack: map[string]bool{}}
+	return linked.input(path)
+}
+
+// refreshLinks reads the records linked by the records in batch before they are output, instead of the ones read before the earlier steps wrote them.
+func (info *tableInfo) refreshLinks(records ...*db.SLRecord) {
+	relations := lo.Filter(info.fields, func(f *db.SLField, _ int) bool { return f.Type == db.RelationFieldType })
+	if len(relations) == 0 {
+		return
+	}
+	info.directory.ForgetRecords()
+	values := map[*db.SLField][]json.RawMessage{}
+	for _, record := range records {
+		data := map[string]json.RawMessage{}
+		_ = json.Unmarshal(record.Data, &data)
+		for _, field := range relations {
+			values[field] = append(values[field], data[field.UID])
+		}
+	}
+	// The records failed to read are titled by their UIDs.
+	_ = info.directory.PreloadLinks(values)
 }
 
 // Default and maximum number of records returned by a query.
@@ -519,6 +612,11 @@ func filterValue(field *db.SLField, op string, v interface{}, directory *routeut
 			// The links are compared by their addresses.
 			if address := routeutil.URLAddress(item); address != "" {
 				return address, nil
+			}
+		case db.RelationFieldType:
+			// The record of a variable stands for its UID.
+			if record, ok := item.(map[string]interface{}); ok {
+				return Text(record["uid"]), nil
 			}
 		}
 		return Text(item), nil

@@ -927,8 +927,9 @@ definitions:
         type: string
       metadata:
         additionalProperties: true
-        description: Metadata is the type-specific configuration, e.g. select options
-          or the formula expression.
+        description: |-
+          Metadata is the type-specific configuration, e.g. select options or the formula expression.
+          A relation field takes `{"tableUID": "...", "multiple": true, "twoWay": false}`, twoWay adds a field linking back to the linked table.
         type: object
       type:
         enum:
@@ -941,6 +942,7 @@ definitions:
         - checkbox
         - member
         - url
+        - relation
         - attachment
         - formula
         - created_by
@@ -1226,6 +1228,7 @@ definitions:
         - checkbox
         - member
         - url
+        - relation
         - attachment
         - formula
         - created_by
@@ -2626,7 +2629,7 @@ definitions:
       value:
         description: |-
           Value is a JSON array (e.g. `["a","b"]`) for in / nin, and a single value for other operations.
-          The member, created_by and updated_by fields take user IDs, and `@me` stands for the requester.
+          The member, created_by and updated_by fields take user IDs, and `@me` stands for the requester. The relation fields take record UIDs.
         type: string
     required:
     - fieldUID
@@ -3050,6 +3053,7 @@ definitions:
         - checkbox
         - member
         - url
+        - relation
         - attachment
         - formula
         - created_by
@@ -3085,6 +3089,7 @@ definitions:
     - checkbox
     - member
     - url
+    - relation
     - attachment
     - formula
     - created_by
@@ -3103,6 +3108,7 @@ definitions:
     - CheckboxFieldType
     - MemberFieldType
     - URLFieldType
+    - RelationFieldType
     - AttachmentFieldType
     - FormulaFieldType
     - CreatedByFieldType
@@ -4225,6 +4231,7 @@ definitions:
         - checkbox
         - member
         - url
+        - relation
         - attachment
         - formula
         - created_by
@@ -10427,8 +10434,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: Update the label, type or metadata of the field. Existing record
-        values are kept as is when the type changes.
+      description: |-
+        Update the label, type or metadata of the field. Existing record values are kept as is when the type changes, unless the field is or becomes
+        a relation field, whose values are converted from or to the titles of the linked records.
       operationId: updateField
       parameters:
       - description: Project UID
@@ -10774,7 +10782,7 @@ paths:
             $ref: '#/definitions/SLRecord'
         "400":
           description: Field not found, value mismatches the field type, read-only
-            field, user out of the project or invalid Idempotency-Key
+            field, user out of the project, missing linked record or invalid Idempotency-Key
           schema:
             type: string
         "403":
@@ -10925,7 +10933,7 @@ paths:
               type: string
         "400":
           description: Field not found, value mismatches the field type, read-only
-            field, user out of the project or invalid Idempotency-Key
+            field, user out of the project, missing linked record or invalid Idempotency-Key
           schema:
             type: string
         "403":
@@ -11447,7 +11455,7 @@ paths:
             type: array
         "400":
           description: Field not found, value mismatches the field type, read-only
-            field, user out of the project or invalid Idempotency-Key
+            field, user out of the project, missing linked record or invalid Idempotency-Key
           schema:
             type: string
         "403":

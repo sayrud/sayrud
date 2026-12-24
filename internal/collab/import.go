@@ -11,7 +11,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wuhan005/sayrud/internal/db"
-	"github.com/wuhan005/sayrud/internal/dbutil"
 	"github.com/wuhan005/sayrud/internal/importer"
 	"github.com/wuhan005/sayrud/internal/routeutil"
 )
@@ -19,7 +18,7 @@ import (
 // importChunkSize keeps the number of the bind parameters of an insert statement far below the limit of PostgreSQL.
 const importChunkSize = 1000
 
-// ImportableFieldTypes are the field types the imported values can be converted to.
+// ImportableFieldTypes are the field types the imported values can be converted to. The values can be imported into the existing relation fields as well.
 var ImportableFieldTypes = []db.SLFieldType{
 	db.TextFieldType, db.LongTextFieldType, db.NumberFieldType, db.SingleSelectFieldType, db.MultiSelectFieldType, db.DateTimeFieldType, db.CheckboxFieldType, db.MemberFieldType,
 	db.URLFieldType,
@@ -66,12 +65,12 @@ func (h *Hub) Import(ctx context.Context, project *db.Project, table *db.SLTable
 	var change Change
 	queued := false
 	added := 0
-	events := newTxEvents(table.ProjectID)
+	events := newWriteEvents(project, table, opts.Origin)
 	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
-		if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
+		if err := lockTables(ctx, tx, table.ProjectID, table.ID); err != nil {
 			return err
 		}
-		a, err := newApplier(ctx, tx, table, opts.Origin, (*Client)(nil).boolText, h.shortcuts)
+		a, err := newApplier(ctx, tx, table, opts.Origin, (*Client)(nil).boolText, h.shortcuts, events)
 		if err != nil {
 			return err
 		}
@@ -79,7 +78,7 @@ func (h *Hub) Import(ctx context.Context, project *db.Project, table *db.SLTable
 		var directory *routeutil.Directory
 		if lo.ContainsBy(opts.Columns, func(c ImportColumn) bool {
 			field := a.field(c.FieldUID)
-			return c.Type == db.MemberFieldType || (field != nil && field.Type == db.MemberFieldType)
+			return c.Type == db.MemberFieldType || (field != nil && (field.Type == db.MemberFieldType || field.Type == db.RelationFieldType))
 		}) {
 			if directory, err = a.members(); err != nil {
 				return err
@@ -201,7 +200,7 @@ func importSchema(fields []*db.SLField, opts ImportOptions, directory *routeutil
 		}
 
 		field, ok := lo.Find(fields, func(f *db.SLField) bool { return f.UID == c.FieldUID })
-		if !ok || !lo.Contains(ImportableFieldTypes, field.Type) || lo.Contains(targets, c.FieldUID) {
+		if !ok || (field.Type != db.RelationFieldType && !lo.Contains(ImportableFieldTypes, field.Type)) || lo.Contains(targets, c.FieldUID) {
 			return nil, nil, rejectf("import::field_not_found")
 		}
 		metadata, _ := field.Metadata.Data().(map[string]interface{})
@@ -320,7 +319,7 @@ func importRecords(opts ImportOptions, fields []*db.SLField, directory *routeuti
 }
 
 // importValue converts the cell to the value of the field, the typed spreadsheet values are used before parsing the text.
-// It returns nil for the empty values, including unchecked checkboxes and the members not found by email or name.
+// It returns nil for the empty values, including unchecked checkboxes, the members not found by email or name, and the linked records not found by title.
 func importValue(field *db.SLField, cell *importer.Cell, loc *time.Location, directory *routeutil.Directory) interface{} {
 	if cell == nil {
 		return nil

@@ -54,8 +54,10 @@ type applier struct {
 	events []RecordEvent
 	// origin is the source of the operations, its writer is recorded on the written records.
 	origin Origin
-	// directory resolves the members when converting the values, it is loaded when first used.
+	// directory resolves the members and the linked records when converting the values, it is loaded when first used.
 	directory *routeutil.Directory
+	// pending collects the changes of the other tables made through the relation fields.
+	pending *txEvents
 
 	// boolText returns the text of the checkbox values when converting them to text.
 	boolText func(bool) string
@@ -63,8 +65,8 @@ type applier struct {
 	shortcuts ShortcutHooks
 }
 
-func newApplier(ctx context.Context, tx *gorm.DB, table *db.SLTable, origin Origin, boolText func(bool) string, shortcuts ShortcutHooks) (*applier, error) {
-	a := &applier{ctx: ctx, tx: tx, table: table, origin: origin, boolText: boolText, shortcuts: shortcuts}
+func newApplier(ctx context.Context, tx *gorm.DB, table *db.SLTable, origin Origin, boolText func(bool) string, shortcuts ShortcutHooks, pending *txEvents) (*applier, error) {
+	a := &applier{ctx: ctx, tx: tx, table: table, origin: origin, boolText: boolText, shortcuts: shortcuts, pending: pending}
 	if err := a.reloadFields(); err != nil {
 		return nil, err
 	}
@@ -129,6 +131,10 @@ func (a *applier) apply(operations []Operation) ([]Operation, error) {
 			return nil, err
 		}
 		applied = append(applied, Operation{Command: operation.Command, Actions: actions})
+	}
+	// The records are titled by the primary field, whose title would depend on the linked records.
+	if len(a.fields) > 0 && a.fields[0].Type == db.RelationFieldType {
+		return nil, rejectf("collab::primary_field_relation")
 	}
 	return applied, nil
 }
@@ -213,6 +219,10 @@ func (a *applier) applyAction(action Action) (*Action, error) {
 
 func (a *applier) addRecords(actions []Action) ([]Action, error) {
 	validator := routeutil.NewRecordValidator(a.fields)
+	if err := validator.LoadLinks(a.ctx, a.tx, a.table.ProjectID, lo.Map(actions, func(action Action, _ int) map[string]interface{} { return action.Values })...); err != nil {
+		return nil, err
+	}
+	validator.AddLinks(a.table.UID, lo.Map(actions, func(action Action, _ int) string { return action.RecordUID }))
 	uids := make([]string, 0, len(actions))
 	dataList := make([]json.RawMessage, 0, len(actions))
 	for i, action := range actions {
@@ -224,6 +234,8 @@ func (a *applier) addRecords(actions []Action) ([]Action, error) {
 		if err := a.checkWrite(validator, action.Values, data, nil); err != nil {
 			return nil, err
 		}
+		// The linked records may have been deleted concurrently.
+		dropped = validator.DropMissingLinks(data) != nil || dropped
 		referenceChanged, err := validator.NormalizeReferencedOptions(a.ctx, a.tx, data)
 		if err != nil {
 			return nil, err
@@ -310,12 +322,16 @@ func (a *applier) setRecords(actions []Action) ([]Action, error) {
 		kept = append(kept, action)
 	}
 
+	if err := validator.LoadLinks(a.ctx, a.tx, a.table.ProjectID, lo.Values(dataSets)...); err != nil {
+		return nil, err
+	}
 	writer := a.origin.Writer()
 	for _, record := range records {
 		data, dropped := validator.Normalize(dataSets[record.UID])
 		if err := a.checkWrite(validator, nil, data, previous[record.UID]); err != nil {
 			return nil, err
 		}
+		dropped = validator.DropMissingLinks(data) != nil || dropped
 		referenceChanged, err := validator.NormalizeReferencedOptions(a.ctx, a.tx, data)
 		if err != nil {
 			return nil, err
@@ -388,6 +404,15 @@ func (a *applier) addField(action Action) (*Action, error) {
 	if err := db.PrepareSelectMetadata(a.ctx, a.tx, a.table.ID, action.FieldUID, db.SLFieldType(*action.Field.Type), metadata); err != nil {
 		return nil, err
 	}
+	var relation db.RelationMetadata
+	var target *db.SLTable
+	if db.SLFieldType(*action.Field.Type) == db.RelationFieldType {
+		var err error
+		if relation, target, err = a.relationMetadata(metadata); err != nil {
+			return nil, err
+		}
+		metadata = db.RelationMetadata{TableUID: relation.TableUID, Multiple: relation.Multiple}.Map()
+	}
 
 	var shortcut *db.FieldShortcut
 	if action.Field.Shortcut != nil {
@@ -434,7 +459,15 @@ func (a *applier) addField(action Action) (*Action, error) {
 		}
 	}
 	action.Field.Label = &label
-	return &action, a.reloadFields()
+	if err := a.reloadFields(); err != nil {
+		return nil, err
+	}
+	if relation.TwoWay {
+		if err := a.addPeer(a.field(field.UID), target); err != nil {
+			return nil, err
+		}
+	}
+	return &action, nil
 }
 
 func (a *applier) setField(action Action) (*Action, error) {
@@ -455,6 +488,13 @@ func (a *applier) setField(action Action) (*Action, error) {
 		action.Field.Label = &label
 	}
 
+	if action.Field.Metadata != nil && field.Type == db.RelationFieldType {
+		if err := a.setRelation(field, action.Field.Metadata); err != nil {
+			return nil, err
+		}
+		action.Field.Metadata = db.RelationOf(a.field(field.UID)).Map()
+		return &action, nil
+	}
 	if action.Field.Metadata != nil {
 		if err := fieldsStore.SetMetadata(a.ctx, field.ID, action.Field.Metadata); err != nil {
 			return nil, errors.Wrap(err, "set metadata")
@@ -532,12 +572,13 @@ func (a *applier) setFieldShortcut(action Action) (*Action, error) {
 }
 
 // normalizeFieldValues drops the values of the field which no longer match the field, and reports the changed records as dirty.
+// The member and relation fields allowing a single item keep the first one.
 func (a *applier) normalizeFieldValues(field *db.SLField) error {
 	return a.updateFieldValues(field.UID, func(record *db.SLRecord, value interface{}) (interface{}, bool) {
 		if routeutil.CheckValue(field, value) {
 			return value, false
 		}
-		if values, ok := value.([]interface{}); ok && field.Type == db.MemberFieldType && len(values) > 1 {
+		if values, ok := value.([]interface{}); ok && (field.Type == db.MemberFieldType || field.Type == db.RelationFieldType) && len(values) > 1 {
 			if first := values[:1]; routeutil.CheckValue(field, first) {
 				return first, true
 			}
@@ -615,37 +656,31 @@ func (a *applier) setFieldType(action Action) (*Action, error) {
 		metadata = map[string]interface{}{}
 	}
 
-	records, err := db.NewSLRecordsStore(a.tx).ListAll(a.ctx, a.table.ID)
-	if err != nil {
-		return nil, errors.Wrap(err, "list records")
+	var relation db.RelationMetadata
+	var target *db.SLTable
+	if newType == db.RelationFieldType {
+		if field.Type == newType {
+			return &action, a.setRelation(field, metadata)
+		}
+		var err error
+		if relation, target, err = a.relationMetadata(metadata); err != nil {
+			return nil, err
+		}
+		metadata = db.RelationMetadata{TableUID: relation.TableUID, Multiple: relation.Multiple}.Map()
 	}
-	var directory *routeutil.Directory
-	if field.Type == db.MemberFieldType || field.Type.IsWriter() || newType == db.MemberFieldType {
-		if directory, err = a.members(); err != nil {
+	if err := a.convert(field, newType, metadata); err != nil {
+		return nil, err
+	}
+	if field.Type == db.RelationFieldType {
+		if err := a.detachPeer(field); err != nil {
 			return nil, err
 		}
 	}
-	conversion, err := convertField(field, newType, metadata, records, a.boolText, directory)
-	if err != nil {
-		return nil, errors.Wrap(err, "convert field")
+	if relation.TwoWay {
+		if err := a.addPeer(a.field(field.UID), target); err != nil {
+			return nil, err
+		}
 	}
-
-	if err := db.NewSLFieldsStore(a.tx).SetType(a.ctx, field.ID, newType, conversion.metadata); err != nil {
-		return nil, errors.Wrap(err, "set type")
-	}
-	if err := a.reloadFields(); err != nil {
-		return nil, err
-	}
-	if err := a.updateFieldValues(field.UID, func(record *db.SLRecord, _ interface{}) (interface{}, bool) {
-		value, ok := conversion.values[record.UID]
-		return value, ok
-	}); err != nil {
-		return nil, err
-	}
-
-	// The metadata may be changed by the conversion, e.g. the options generated from the text values.
-	a.dirty.Fields = true
-	a.change.Fields = append(a.change.Fields, field.UID)
 
 	// The shortcut may not support the new type, it is removed then and the client sets a new one in the same changeset if needed.
 	// Otherwise the converted values are regenerated in the new type.
@@ -663,6 +698,45 @@ func (a *applier) setFieldType(action Action) (*Action, error) {
 		}
 	}
 	return &action, nil
+}
+
+// convert changes the type of the field and converts its values.
+func (a *applier) convert(field *db.SLField, newType db.SLFieldType, metadata map[string]interface{}) error {
+	records, err := db.NewSLRecordsStore(a.tx).ListAll(a.ctx, a.table.ID)
+	if err != nil {
+		return errors.Wrap(err, "list records")
+	}
+	var directory *routeutil.Directory
+	named := func(t db.SLFieldType) bool {
+		return t == db.MemberFieldType || t == db.RelationFieldType || t.IsWriter()
+	}
+	if named(field.Type) || named(newType) {
+		if directory, err = a.members(); err != nil {
+			return err
+		}
+	}
+	conversion, err := convertField(field, newType, metadata, records, a.boolText, directory)
+	if err != nil {
+		return errors.Wrap(err, "convert field")
+	}
+
+	if err := db.NewSLFieldsStore(a.tx).SetType(a.ctx, field.ID, newType, conversion.metadata); err != nil {
+		return errors.Wrap(err, "set type")
+	}
+	if err := a.reloadFields(); err != nil {
+		return err
+	}
+	if err := a.updateFieldValues(field.UID, func(record *db.SLRecord, _ interface{}) (interface{}, bool) {
+		value, ok := conversion.values[record.UID]
+		return value, ok
+	}); err != nil {
+		return err
+	}
+
+	// The metadata may be changed by the conversion, e.g. the options generated from the text values.
+	a.dirty.Fields = true
+	a.change.Fields = append(a.change.Fields, field.UID)
+	return nil
 }
 
 // hasShortcuts reports whether any field of the table has a shortcut.
@@ -702,6 +776,11 @@ func (a *applier) deleteField(action Action) (*Action, error) {
 	}
 	if err := a.checkWorkflowReference(field.UID); err != nil {
 		return nil, err
+	}
+	if field.Type == db.RelationFieldType {
+		if err := a.detachPeer(field); err != nil {
+			return nil, err
+		}
 	}
 	if err := db.NewSLFieldsStore(a.tx).DeleteByID(a.ctx, field.ID); err != nil {
 		return nil, errors.Wrap(err, "delete field")

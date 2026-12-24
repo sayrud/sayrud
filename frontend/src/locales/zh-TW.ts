@@ -325,6 +325,8 @@ const zhTW: typeof zhCN = {
     memberDescription: '多維表格的成員，包括 Bot',
     url: '超連結',
     urlDescription: '網頁位址，可以加標題',
+    relation: '關聯記錄',
+    relationDescription: '關聯其他資料表中的記錄',
     createdBy: '建立者',
     createdByDescription: '記錄的建立者',
     createdAt: '建立時間',
@@ -608,6 +610,7 @@ const zhTW: typeof zhCN = {
         desc: '在日期上增加指定時間',
       },
     },
+    linkedCount: '記錄數',
   },
   userAgent: {
     unknownBrowser: '未知瀏覽器',
@@ -1170,6 +1173,10 @@ const zhTW: typeof zhCN = {
     categoryFunctions: '{category}函式',
     docTitle: '公式說明',
     doc: '支援運算子 + - * / % ^、文字串接 &，以及比較運算 = != < > <= >=。兩個日期相減會得到天數；日期加上數字則會得到新的日期。',
+    relationRefDesc: '引用關聯記錄的標題，多筆以逗號連接',
+    linkedFields: '關聯記錄的欄位',
+    linkedFieldDesc: '引用第一筆關聯記錄的這個欄位，沒有關聯記錄時為空',
+    linkedCountDesc: '關聯了多少筆記錄',
   },
   options: {
     reference: "引用選項",
@@ -1212,6 +1219,13 @@ const zhTW: typeof zhCN = {
     basic: '基本',
     noType: '找不到符合的欄位類型',
     shortcuts: '欄位捷徑',
+    relationTable: '關聯的資料表',
+    relationTableRequired: '請選擇要關聯的資料表',
+    relationTableWarning: '更換後會清空已有的關聯',
+    multipleRecords: '允許關聯多筆記錄',
+    twoWay: '雙向關聯',
+    twoWayHint: '雙向關聯會在「{table}」中新增一個指回來的欄位，兩邊自動保持一致',
+    twoWayPeer: '「{table}」中的對應欄位：{field}',
   },
   formView: {
     requiredMissing: '請填寫必填欄位',
@@ -1369,6 +1383,15 @@ const zhTW: typeof zhCN = {
     preview: '預覽',
     markdownHint: '支援 Markdown',
     nothingToPreview: '沒有可預覽的內容',
+  },
+  relation: {
+    search: '按標題搜尋記錄',
+    placeholder: '請選擇記錄',
+    empty: '沒有符合的記錄',
+    more: '還有 {n} 筆，輸入關鍵字縮小範圍',
+    missing: '記錄無法使用',
+    open: '開啟這筆記錄',
+    count: '{n} 筆關聯記錄',
   },
   sso: {
     login: {
@@ -2594,6 +2617,7 @@ const zhTW: typeof zhCN = {
       watchHelp: '指定欄位的值改變時才觸發',
       watchSome: '指定欄位',
       watchSummary: '監聽 {n} 個欄位',
+      enterRecordIDs: '輸入記錄 ID',
     },
     schedule: {
       daily: '每天',

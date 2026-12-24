@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Plus, Trash } from '@lucide/vue'
 import dayjs from 'dayjs'
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useBaseStore } from '@/stores/base'
@@ -11,6 +11,7 @@ import { directory, ME_FILTER_VALUE, userOf } from '@/utils/directory'
 import { isDateField, isUserField } from '@/utils/fieldTypes'
 import { defaultFilterFor, FILTER_OPERATIONS, isListOperation, needsValue } from '@/utils/filters'
 import { optionsOf } from '@/utils/format'
+import { linkedTableOf } from '@/utils/linkedTables'
 import FieldSelect from './FieldSelect.vue'
 
 const { t } = useI18n()
@@ -73,6 +74,25 @@ function userChoices(value: string) {
     .filter((v) => v !== ME_FILTER_VALUE && !members.some((u) => String(u.id) === v))
     .flatMap((v) => userOf(Number(v))?.user ?? [])
   return [...members, ...left]
+}
+
+/** Texts typed to find the linked records, keyed by the field. */
+const recordQueries = reactive<Record<string, string>>({})
+const MAX_RECORD_CHOICES = 100
+
+/** Linked records to filter by: the current ones, then the first ones whose titles have the typed text. */
+function recordChoices(field: SLField, value: string) {
+  const table = linkedTableOf(field)
+  if (!table) return []
+  const query = (recordQueries[field.uid] ?? '').trim().toLowerCase()
+  const titleOf = (uid: string) => table.title(table.byUID.get(uid)!) || t('record.untitled')
+  const current = listValue(value).filter((uid) => table.byUID.has(uid))
+  const found: string[] = []
+  for (const r of table.records) {
+    if (found.length >= MAX_RECORD_CHOICES) break
+    if (!current.includes(r.uid) && titleOf(r.uid).toLowerCase().includes(query)) found.push(r.uid)
+  }
+  return [...current, ...found].map((uid) => ({ uid, title: titleOf(uid) }))
 }
 
 function remove(i: number) {
@@ -170,6 +190,20 @@ defineExpose({ add })
                   <span>{{ u.userName }}</span>
                 </span>
               </a-option>
+            </a-select>
+            <a-select
+              v-else-if="field.type === 'relation'"
+              :model-value="listValue(f.value)"
+              size="small"
+              multiple
+              allow-search
+              :max-tag-count="2"
+              :placeholder="t('common.selectPlaceholder')"
+              :filter-option="false"
+              @search="(text: string) => (recordQueries[field.uid] = text)"
+              @change="(v) => patch(i, { value: (v as string[]).length ? JSON.stringify(v) : '' })"
+            >
+              <a-option v-for="r in recordChoices(field, f.value)" :key="r.uid" :value="r.uid" :label="r.title">{{ r.title }}</a-option>
             </a-select>
             <a-date-picker
               v-else-if="isDateField(field)"
