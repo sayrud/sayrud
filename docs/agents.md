@@ -51,6 +51,14 @@ Each agent then only follows what concerns it:
 
 The bots of a base can write everything the bots are allowed to. Only write the tasks which are yours.
 
+## Does it save attention?
+
+An agent which asks at every step costs more time than it saves. The chart icon in the toolbar of a task table shows, week by
+week, how many tasks were completed, what share of them needed a person, how long they waited for one, and how often a result
+was sent back. The tasks which waited the longest are listed below: read one or two of them, and you usually see what to
+change in the instructions, the permissions or the tasks themselves. The numbers come from the history of the stages, there is
+nothing to set up.
+
 ## Tasks which depend on another base
 
 Do not add people or agents to a base just so that they know how a task there is getting on. Open the record, copy its link

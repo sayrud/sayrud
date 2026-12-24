@@ -19,6 +19,8 @@ var SLTables SLTablesStore
 type SLTablesStore interface {
 	// Query returns the paginated tables ordered by position, along with the total count of the project tables.
 	Query(ctx context.Context, options QuerySLTableOptions) ([]*SLTable, int64, error)
+	// ListByFieldRole returns the tables of the project with a field of the role, in sidebar order.
+	ListByFieldRole(ctx context.Context, projectID int64, role FieldRole) ([]*SLTable, error)
 	// GetByID returns the table with the given ID.
 	// It returns ErrSLTableNotFound if the table does not exist.
 	GetByID(ctx context.Context, tableID int64) (*SLTable, error)
@@ -114,6 +116,16 @@ func (db *slTables) Query(ctx context.Context, options QuerySLTableOptions) ([]*
 		return nil, 0, errors.Wrap(err, "find")
 	}
 	return slTables, count, nil
+}
+
+func (db *slTables) ListByFieldRole(ctx context.Context, projectID int64, role FieldRole) ([]*SLTable, error) {
+	var slTables []*SLTable
+	if err := db.WithContext(ctx).Where("project_id = ?", projectID).
+		Where("EXISTS (SELECT 1 FROM sl_fields f WHERE f.sl_table_id = sl_tables.id AND f.role = ? AND f.deleted_at IS NULL)", role).
+		Order("position ASC, id ASC").Find(&slTables).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	return slTables, nil
 }
 
 func (db *slTables) GetByID(ctx context.Context, tableID int64) (*SLTable, error) {

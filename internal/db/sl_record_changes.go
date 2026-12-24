@@ -23,6 +23,10 @@ type SLRecordChangesStore interface {
 	ListByRecord(ctx context.Context, slRecordID, beforeID int64, limit int) ([]*SLRecordChange, error)
 	// ListTimeline returns at most limit changes of the record after the cursor in the timeline order, a nil cursor starts from the beginning.
 	ListTimeline(ctx context.Context, slRecordID int64, cursor *TimelineCursor, asc bool, limit int) ([]*SLRecordChange, error)
+	// GetTask returns the changes of the stage field of the record.
+	GetTask(ctx context.Context, record *SLRecord, stageUID string) (*TaskHistory, error)
+	// ListEndedTasks returns the tasks of the table which have ended since the time and were not resumed, with the changes of the stage field.
+	ListEndedTasks(ctx context.Context, slTableID int64, stageUID string, since time.Time) ([]*TaskHistory, error)
 }
 
 func NewSLRecordChangesStore(db *gorm.DB) SLRecordChangesStore {

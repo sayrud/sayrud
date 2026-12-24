@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 import { historyApi, type RecordChange } from '@/api/comments'
+import { taskMetricsApi, type TaskMetrics } from '@/api/taskMetrics'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import FieldTypeIcon from '@/components/field/FieldTypeIcon.vue'
 import HistoryValue from '@/components/record/HistoryValue.vue'
@@ -14,9 +15,10 @@ import { useBaseStore } from '@/stores/base'
 import { useProjectWorkflowsStore } from '@/stores/projectWorkflows'
 import type { FieldType, SLRecord } from '@/types/bitable'
 import { userOf, workflowName } from '@/utils/directory'
+import { durationText } from '@/utils/duration'
 
 const props = defineProps<{ record: SLRecord }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const store = useBaseStore()
 const workflows = useProjectWorkflowsStore()
@@ -26,10 +28,20 @@ const nextCursor = ref(0)
 const loading = ref(false)
 const loadingMore = ref(false)
 let loadSeq = 0
+/** How much attention the agent task has taken, null for the other records. */
+const metrics = ref<TaskMetrics | null>(null)
 
 async function load(recordUID: string) {
   const seq = ++loadSeq
   loading.value = true
+  metrics.value = null
+  if (store.hasTasks) {
+    taskMetricsApi.record(store.project!.uid, store.activeTableUID, recordUID).then(
+      (data) => { if (seq === loadSeq) metrics.value = data },
+      // The history is what counts here.
+      () => undefined,
+    )
+  }
   try {
     const page = await historyApi.list(store.project!.uid, store.activeTableUID, recordUID)
     if (seq !== loadSeq) return
@@ -107,6 +119,9 @@ function time(at: string) {
 
 <template>
   <div class="history">
+    <div v-if="metrics" class="metrics text-desc">
+      {{ t('taskMetrics.recordLine', { duration: durationText(metrics.durationSeconds, locale), waiting: durationText(metrics.waitingSeconds, locale), interventions: metrics.interventions, sentBack: metrics.sentBack }) }}
+    </div>
     <div v-if="loading && !entries.length" class="state"><a-spin /></div>
     <div v-else-if="!entries.length" class="state"><a-empty :description="t('history.empty')" /></div>
     <a-timeline v-else class="timeline">
@@ -152,6 +167,9 @@ function time(at: string) {
 </template>
 
 <style scoped>
+.metrics {
+  padding: 0 0 12px;
+}
 .history {
   padding: 4px 0 8px;
 }

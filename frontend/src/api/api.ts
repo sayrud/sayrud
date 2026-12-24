@@ -475,6 +475,20 @@ export interface CommentReport {
   url?: string;
 }
 
+export interface CostlyTask {
+  /** DurationSeconds is the time from the creation to the end, or to now. */
+  durationSeconds: number;
+  endedAt: string;
+  interventions: number;
+  recordUID: string;
+  /** SentBack is how often it was worked on and submitted again after a review. */
+  sentBack: number;
+  tableUID: string;
+  title: string;
+  /** WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that. */
+  waitingSeconds: number;
+}
+
 export interface CreateAccessToken {
   /** ExpiresAt is in the future, the token never expires if it is empty. */
   expiresAt?: string;
@@ -1467,6 +1481,20 @@ export interface ProjectMember {
   user: UserBrief;
 }
 
+export interface ProjectTaskMetrics {
+  /** Agents are the bots which have worked on the tasks, the ones with the most tasks first. */
+  agents: TaskMetricsAgent[];
+  previous: TaskMetricsSummary;
+  /** Tables are all the tables of agent tasks. */
+  tables: TaskTable[];
+  /** Tasks are the 10 tasks which have waited the longest for people. */
+  tasks: CostlyTask[];
+  /** Total is the whole time, and Previous the same time before it. */
+  total: TaskMetricsSummary;
+  /** Weeks are the weeks the newest first, also the ones without any task. */
+  weeks: TaskMetricsWeek[];
+}
+
 export interface PublishWorkflow {
   /** DraftVersion is the draft version to publish, 409 is returned if the draft has changed. */
   draftVersion: number;
@@ -2186,6 +2214,64 @@ export interface TableSnapshot {
   rev: number;
   table: SLTable;
   views: SLView[];
+}
+
+export interface TaskMetrics {
+  /** DurationSeconds is the time from the creation to the end, or to now. */
+  durationSeconds: number;
+  interventions: number;
+  /** SentBack is how often it was worked on and submitted again after a review. */
+  sentBack: number;
+  /** WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that. */
+  waitingSeconds: number;
+}
+
+export interface TaskMetricsAgent {
+  completed: number;
+  durationSeconds: number;
+  /** Ended is the number of the tasks, and Completed the ones completed or merged. */
+  ended: number;
+  /** SentBack is the total of the tasks. */
+  sentBack: number;
+  /** UserID is the bot, 0 for the tasks of nobody. */
+  userId: number;
+  /** WaitingSeconds and DurationSeconds are the averages of the ended tasks. */
+  waitingSeconds: number;
+  /** WithPeople is the number of the ended tasks which have needed people. */
+  withPeople: number;
+}
+
+export interface TaskMetricsSummary {
+  completed: number;
+  durationSeconds: number;
+  /** Ended is the number of the tasks, and Completed the ones completed or merged. */
+  ended: number;
+  /** SentBack is the total of the tasks. */
+  sentBack: number;
+  /** WaitingSeconds and DurationSeconds are the averages of the ended tasks. */
+  waitingSeconds: number;
+  /** WithPeople is the number of the ended tasks which have needed people. */
+  withPeople: number;
+}
+
+export interface TaskMetricsWeek {
+  completed: number;
+  durationSeconds: number;
+  /** Ended is the number of the tasks, and Completed the ones completed or merged. */
+  ended: number;
+  /** SentBack is the total of the tasks. */
+  sentBack: number;
+  /** Start is the Monday, e.g. 2026-12-21. */
+  start: string;
+  /** WaitingSeconds and DurationSeconds are the averages of the ended tasks. */
+  waitingSeconds: number;
+  /** WithPeople is the number of the ended tasks which have needed people. */
+  withPeople: number;
+}
+
+export interface TaskTable {
+  name: string;
+  uid: string;
 }
 
 export interface TestAISettingsResp {
@@ -3442,6 +3528,8 @@ export type GetRecordReferenceData = RecordLink;
 
 export type RequestRecordData = RecordRequest;
 
+export type GetRecordTaskMetricsData = TaskMetrics;
+
 export type GetRecordTimelineData = RecordTimelineResp;
 
 export type GetLinkShareData = LinkShare;
@@ -3455,6 +3543,8 @@ export type PreviewFieldShortcutData = ShortcutPreview[];
 export type GetTableSnapshotData = TableSnapshot;
 
 export type ListViewsData = SLView[];
+
+export type GetTaskMetricsData = ProjectTaskMetrics;
 
 export type ListWebhooksData = Webhook[];
 
@@ -7187,6 +7277,29 @@ export class Api<
       }),
 
     /**
+     * @description How long the task has taken and has waited for people, up to now if it has not ended, and how often it needed them.
+     *
+     * @tags Records
+     * @name GetRecordTaskMetrics
+     * @summary Get the metrics of an agent task
+     * @request GET:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/task-metrics
+     * @secure
+     */
+    getRecordTaskMetrics: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<GetRecordTaskMetricsData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/task-metrics`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
      * @description Return the live comments and the unmerged field changes of the record in one timeline ordered by time, for agents to read the context of the record. Deleted records return 404. Every item has a stable ID, the writer and a text summary; long summaries and values are truncated, and ref is the API path reading the full comment or change.
      *
      * @tags Record history
@@ -7351,6 +7464,36 @@ export class Api<
       this.request<ListViewsData, string>({
         path: `/projects/${projectUid}/tables/${tableUid}/views`,
         method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description How much attention the agent tasks of the project have taken from the people, by the week in which they ended. The averages and the shares are of all the tasks which have ended, also the ones which were stopped.
+     *
+     * @tags Projects
+     * @name GetTaskMetrics
+     * @summary Get the metrics of the agent tasks
+     * @request GET:/projects/{projectUID}/task-metrics
+     * @secure
+     */
+    getTaskMetrics: (
+      projectUid: string,
+      query?: {
+        /** Number of the weeks up to the current one, 1 to 26, 8 by default */
+        weeks?: number;
+        /** UID of a table of agent tasks, all of them if absent */
+        table?: string;
+        /** Time zone of the weeks, which start on Monday, e.g. Asia/Shanghai; UTC by default */
+        timezone?: string;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<GetTaskMetricsData, string>({
+        path: `/projects/${projectUid}/task-metrics`,
+        method: "GET",
+        query: query,
         secure: true,
         format: "json",
         ...params,

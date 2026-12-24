@@ -94,3 +94,77 @@ type ReferenceStage struct {
 	Name  string `json:"name"`
 	Color int    `json:"color"`
 } // @name ReferenceStage
+
+// TaskMetrics tell how much attention an agent task has taken.
+type TaskMetrics struct {
+	// DurationSeconds is the time from the creation to the end, or to now.
+	DurationSeconds int64 `json:"durationSeconds"`
+	// WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that.
+	WaitingSeconds int64 `json:"waitingSeconds"`
+	Interventions  int   `json:"interventions"`
+	// SentBack is how often it was worked on and submitted again after a review.
+	SentBack int `json:"sentBack"`
+} // @name TaskMetrics
+
+// ToTaskMetrics converts the metrics.
+func ToTaskMetrics(m db.TaskMetrics) TaskMetrics {
+	return TaskMetrics{DurationSeconds: int64(m.Duration.Seconds()), WaitingSeconds: int64(m.Waiting.Seconds()), Interventions: m.Interventions, SentBack: m.SentBack}
+}
+
+// TaskMetricsSummary sums up the tasks which have ended.
+type TaskMetricsSummary struct {
+	// Ended is the number of the tasks, and Completed the ones completed or merged.
+	Ended     int `json:"ended"`
+	Completed int `json:"completed"`
+	// WithPeople is the number of the ended tasks which have needed people.
+	WithPeople int `json:"withPeople"`
+	// WaitingSeconds and DurationSeconds are the averages of the ended tasks.
+	WaitingSeconds  int64 `json:"waitingSeconds"`
+	DurationSeconds int64 `json:"durationSeconds"`
+	// SentBack is the total of the tasks.
+	SentBack int `json:"sentBack"`
+} // @name TaskMetricsSummary
+
+// ProjectTaskMetrics are the metrics of the agent tasks of a project.
+type ProjectTaskMetrics struct {
+	// Tables are all the tables of agent tasks.
+	Tables []TaskTable `json:"tables"`
+	// Total is the whole time, and Previous the same time before it.
+	Total    TaskMetricsSummary `json:"total"`
+	Previous TaskMetricsSummary `json:"previous"`
+	// Weeks are the weeks the newest first, also the ones without any task.
+	Weeks []TaskMetricsWeek `json:"weeks"`
+	// Agents are the bots which have worked on the tasks, the ones with the most tasks first.
+	Agents []TaskMetricsAgent `json:"agents"`
+	// Tasks are the 10 tasks which have waited the longest for people.
+	Tasks []CostlyTask `json:"tasks"`
+} // @name ProjectTaskMetrics
+
+// TaskTable is a table of agent tasks.
+type TaskTable struct {
+	UID  string `json:"uid"`
+	Name string `json:"name"`
+} // @name TaskTable
+
+// TaskMetricsWeek is the summary of the tasks which have ended in a week.
+type TaskMetricsWeek struct {
+	// Start is the Monday, e.g. 2026-12-21.
+	Start string `json:"start"`
+	TaskMetricsSummary
+} // @name TaskMetricsWeek
+
+// TaskMetricsAgent is the summary of the tasks of a bot.
+type TaskMetricsAgent struct {
+	// UserID is the bot, 0 for the tasks of nobody.
+	UserID int64 `json:"userId"`
+	TaskMetricsSummary
+} // @name TaskMetricsAgent
+
+// CostlyTask is a task which has taken a lot of attention.
+type CostlyTask struct {
+	TableUID  string    `json:"tableUID"`
+	RecordUID string    `json:"recordUID"`
+	Title     string    `json:"title"`
+	EndedAt   time.Time `json:"endedAt"`
+	TaskMetrics
+} // @name CostlyTask

@@ -303,6 +303,7 @@ func New(opts Options) *flamego.Flame {
 				})
 
 				f.Get("/ws", api.Auth.SessionOnly, api.Collab.Serve)
+				f.Get("/task-metrics", api.Project.TaskMetrics)
 				f.Get("/field-shortcuts", api.Shortcut.List)
 				f.Get("/events", api.Events.List)
 				f.Get("/events/{eventID}", api.Events.Get)
@@ -437,6 +438,7 @@ func New(opts Options) *flamego.Flame {
 								// They are requests to the writers of the fields, so any member may make them, as with the comments.
 								f.Post("/requests", middleware.Idempotency, form.Bind(form.RequestRecord{}), api.Schemaless.RequestRecord)
 								f.Get("/reference", api.Schemaless.GetRecordReference)
+								f.Get("/task-metrics", api.Schemaless.TaskMetrics)
 								f.Get("/changes", api.Schemaless.ListChanges)
 								f.Get("/changes/{changeID}", api.Schemaless.GetChange)
 								f.Get("/timeline", api.Schemaless.Timeline)

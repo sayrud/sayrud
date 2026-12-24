@@ -966,6 +966,41 @@ definitions:
     required:
     - status
     type: object
+  CostlyTask:
+    properties:
+      durationSeconds:
+        description: DurationSeconds is the time from the creation to the end, or
+          to now.
+        type: integer
+      endedAt:
+        type: string
+      interventions:
+        type: integer
+      recordUID:
+        type: string
+      sentBack:
+        description: SentBack is how often it was worked on and submitted again after
+          a review.
+        type: integer
+      tableUID:
+        type: string
+      title:
+        type: string
+      waitingSeconds:
+        description: 'WaitingSeconds is the time it waited for people: for an answer
+          or a review, or being blocked or failed. Interventions is how often it came
+          to that.'
+        type: integer
+    required:
+    - durationSeconds
+    - endedAt
+    - interventions
+    - recordUID
+    - sentBack
+    - tableUID
+    - title
+    - waitingSeconds
+    type: object
   CreateAccessToken:
     properties:
       expiresAt:
@@ -3138,6 +3173,44 @@ definitions:
     - role
     - user
     type: object
+  ProjectTaskMetrics:
+    properties:
+      agents:
+        description: Agents are the bots which have worked on the tasks, the ones
+          with the most tasks first.
+        items:
+          $ref: '#/definitions/TaskMetricsAgent'
+        type: array
+      previous:
+        $ref: '#/definitions/TaskMetricsSummary'
+      tables:
+        description: Tables are all the tables of agent tasks.
+        items:
+          $ref: '#/definitions/TaskTable'
+        type: array
+      tasks:
+        description: Tasks are the 10 tasks which have waited the longest for people.
+        items:
+          $ref: '#/definitions/CostlyTask'
+        type: array
+      total:
+        allOf:
+        - $ref: '#/definitions/TaskMetricsSummary'
+        description: Total is the whole time, and Previous the same time before it.
+      weeks:
+        description: Weeks are the weeks the newest first, also the ones without any
+          task.
+        items:
+          $ref: '#/definitions/TaskMetricsWeek'
+        type: array
+    required:
+    - agents
+    - previous
+    - tables
+    - tasks
+    - total
+    - weeks
+    type: object
   PublishWorkflow:
     properties:
       draftVersion:
@@ -4744,6 +4817,134 @@ definitions:
     - rev
     - table
     - views
+    type: object
+  TaskMetrics:
+    properties:
+      durationSeconds:
+        description: DurationSeconds is the time from the creation to the end, or
+          to now.
+        type: integer
+      interventions:
+        type: integer
+      sentBack:
+        description: SentBack is how often it was worked on and submitted again after
+          a review.
+        type: integer
+      waitingSeconds:
+        description: 'WaitingSeconds is the time it waited for people: for an answer
+          or a review, or being blocked or failed. Interventions is how often it came
+          to that.'
+        type: integer
+    required:
+    - durationSeconds
+    - interventions
+    - sentBack
+    - waitingSeconds
+    type: object
+  TaskMetricsAgent:
+    properties:
+      completed:
+        type: integer
+      durationSeconds:
+        type: integer
+      ended:
+        description: Ended is the number of the tasks, and Completed the ones completed
+          or merged.
+        type: integer
+      sentBack:
+        description: SentBack is the total of the tasks.
+        type: integer
+      userId:
+        description: UserID is the bot, 0 for the tasks of nobody.
+        type: integer
+      waitingSeconds:
+        description: WaitingSeconds and DurationSeconds are the averages of the ended
+          tasks.
+        type: integer
+      withPeople:
+        description: WithPeople is the number of the ended tasks which have needed
+          people.
+        type: integer
+    required:
+    - completed
+    - durationSeconds
+    - ended
+    - sentBack
+    - userId
+    - waitingSeconds
+    - withPeople
+    type: object
+  TaskMetricsSummary:
+    properties:
+      completed:
+        type: integer
+      durationSeconds:
+        type: integer
+      ended:
+        description: Ended is the number of the tasks, and Completed the ones completed
+          or merged.
+        type: integer
+      sentBack:
+        description: SentBack is the total of the tasks.
+        type: integer
+      waitingSeconds:
+        description: WaitingSeconds and DurationSeconds are the averages of the ended
+          tasks.
+        type: integer
+      withPeople:
+        description: WithPeople is the number of the ended tasks which have needed
+          people.
+        type: integer
+    required:
+    - completed
+    - durationSeconds
+    - ended
+    - sentBack
+    - waitingSeconds
+    - withPeople
+    type: object
+  TaskMetricsWeek:
+    properties:
+      completed:
+        type: integer
+      durationSeconds:
+        type: integer
+      ended:
+        description: Ended is the number of the tasks, and Completed the ones completed
+          or merged.
+        type: integer
+      sentBack:
+        description: SentBack is the total of the tasks.
+        type: integer
+      start:
+        description: Start is the Monday, e.g. 2026-12-21.
+        type: string
+      waitingSeconds:
+        description: WaitingSeconds and DurationSeconds are the averages of the ended
+          tasks.
+        type: integer
+      withPeople:
+        description: WithPeople is the number of the ended tasks which have needed
+          people.
+        type: integer
+    required:
+    - completed
+    - durationSeconds
+    - ended
+    - sentBack
+    - start
+    - waitingSeconds
+    - withPeople
+    type: object
+  TaskTable:
+    properties:
+      name:
+        type: string
+      uid:
+        type: string
+    required:
+    - name
+    - uid
     type: object
   TestAISettingsResp:
     properties:
@@ -12735,6 +12936,53 @@ paths:
       summary: Ask for an action on a record
       tags:
       - Records
+  /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/task-metrics:
+    get:
+      description: How long the task has taken and has waited for people, up to now
+        if it has not ended, and how often it needed them.
+      operationId: getRecordTaskMetrics
+      parameters:
+      - description: Project UID
+        in: path
+        name: projectUID
+        required: true
+        type: string
+      - description: Table UID
+        in: path
+        name: tableUID
+        required: true
+        type: string
+      - description: Record UID
+        in: path
+        name: recordUID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/TaskMetrics'
+        "400":
+          description: The table has no agent tasks
+          schema:
+            type: string
+        "403":
+          description: Permission denied
+          schema:
+            type: string
+        "404":
+          description: Project, table or record not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Get the metrics of an agent task
+      tags:
+      - Records
   /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/timeline:
     get:
       description: |-
@@ -13230,6 +13478,57 @@ paths:
       summary: List field types
       tags:
       - Fields
+  /projects/{projectUID}/task-metrics:
+    get:
+      description: |-
+        How much attention the agent tasks of the project have taken from the people, by the week in which they ended. The averages and the shares are
+        of all the tasks which have ended, also the ones which were stopped.
+      operationId: getTaskMetrics
+      parameters:
+      - description: Project UID
+        in: path
+        name: projectUID
+        required: true
+        type: string
+      - description: Number of the weeks up to the current one, 1 to 26, 8 by default
+        in: query
+        name: weeks
+        type: integer
+      - description: UID of a table of agent tasks, all of them if absent
+        in: query
+        name: table
+        type: string
+      - description: Time zone of the weeks, which start on Monday, e.g. Asia/Shanghai;
+          UTC by default
+        in: query
+        name: timezone
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ProjectTaskMetrics'
+        "400":
+          description: Invalid weeks or time zone, or the table is not of this project
+          schema:
+            type: string
+        "403":
+          description: Permission denied
+          schema:
+            type: string
+        "404":
+          description: Project not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Get the metrics of the agent tasks
+      tags:
+      - Projects
   /projects/{projectUID}/webhooks:
     get:
       description: |-

@@ -263,10 +263,12 @@ export const useBaseStore = defineStore('base', () => {
 
   /** What is wrong with the agent tasks of the table along with the numbers of the tasks, empty if all is well. */
   const taskProblems = computed(() =>
-    (isPublic.value ? [] : problemsOf(fields.value))
+    (hasTasks.value ? problemsOf(fields.value) : [])
       .map((problem) => ({ ...problem, count: queryRecords(ctx.value, records.value, { filter: problem.filter }).length }))
       .filter((problem) => problem.count),
   )
+  /** Whether the records of the table are agent tasks. */
+  const hasTasks = computed(() => !isPublic.value && problemsOf(fields.value).length > 0)
   const focusedKey = ref<TaskProblemKey | null>(null)
   /** The problem whose tasks are shown instead of the ones which the view filters. The view stays as it is, so the others do not see it. */
   const focusedProblem = computed(() => taskProblems.value.find((problem) => problem.key === focusedKey.value) ?? null)
@@ -1367,6 +1369,7 @@ export const useBaseStore = defineStore('base', () => {
     activeTable,
     activeView,
     ctx,
+    hasTasks,
     taskProblems,
     focusedProblem,
     focusProblem,

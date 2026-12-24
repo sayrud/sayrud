@@ -8916,6 +8916,74 @@
                 }
             }
         },
+        "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/task-metrics": {
+            "get": {
+                "description": "How long the task has taken and has waited for people, up to now if it has not ended, and how often it needed them.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Get the metrics of an agent task",
+                "operationId": "getRecordTaskMetrics",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/TaskMetrics"
+                        }
+                    },
+                    "400": {
+                        "description": "The table has no agent tasks",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/timeline": {
             "get": {
                 "description": "Return the live comments and the unmerged field changes of the record in one timeline ordered by time, for agents to read the context of the record.\nDeleted records return 404.\nEvery item has a stable ID, the writer and a text summary; long summaries and values are truncated, and ref is the API path reading the full comment or change.",
@@ -9322,6 +9390,78 @@
                     },
                     "404": {
                         "description": "Project or table not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/task-metrics": {
+            "get": {
+                "description": "How much attention the agent tasks of the project have taken from the people, by the week in which they ended. The averages and the shares are\nof all the tasks which have ended, also the ones which were stopped.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Projects"
+                ],
+                "summary": "Get the metrics of the agent tasks",
+                "operationId": "getTaskMetrics",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of the weeks up to the current one, 1 to 26, 8 by default",
+                        "name": "weeks",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "UID of a table of agent tasks, all of them if absent",
+                        "name": "table",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Time zone of the weeks, which start on Monday, e.g. Asia/Shanghai; UTC by default",
+                        "name": "timezone",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ProjectTaskMetrics"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid weeks or time zone, or the table is not of this project",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project not found",
                         "schema": {
                             "type": "string"
                         }
@@ -13214,6 +13354,48 @@
                 }
             }
         },
+        "CostlyTask": {
+            "type": "object",
+            "required": [
+                "durationSeconds",
+                "endedAt",
+                "interventions",
+                "recordUID",
+                "sentBack",
+                "tableUID",
+                "title",
+                "waitingSeconds"
+            ],
+            "properties": {
+                "durationSeconds": {
+                    "description": "DurationSeconds is the time from the creation to the end, or to now.",
+                    "type": "integer"
+                },
+                "endedAt": {
+                    "type": "string"
+                },
+                "interventions": {
+                    "type": "integer"
+                },
+                "recordUID": {
+                    "type": "string"
+                },
+                "sentBack": {
+                    "description": "SentBack is how often it was worked on and submitted again after a review.",
+                    "type": "integer"
+                },
+                "tableUID": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that.",
+                    "type": "integer"
+                }
+            }
+        },
         "CreateAccessToken": {
             "type": "object",
             "required": [
@@ -16080,6 +16262,58 @@
                 }
             }
         },
+        "ProjectTaskMetrics": {
+            "type": "object",
+            "required": [
+                "agents",
+                "previous",
+                "tables",
+                "tasks",
+                "total",
+                "weeks"
+            ],
+            "properties": {
+                "agents": {
+                    "description": "Agents are the bots which have worked on the tasks, the ones with the most tasks first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TaskMetricsAgent"
+                    }
+                },
+                "previous": {
+                    "$ref": "#/definitions/TaskMetricsSummary"
+                },
+                "tables": {
+                    "description": "Tables are all the tables of agent tasks.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TaskTable"
+                    }
+                },
+                "tasks": {
+                    "description": "Tasks are the 10 tasks which have waited the longest for people.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CostlyTask"
+                    }
+                },
+                "total": {
+                    "description": "Total is the whole time, and Previous the same time before it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/TaskMetricsSummary"
+                        }
+                    ]
+                },
+                "weeks": {
+                    "description": "Weeks are the weeks the newest first, also the ones without any task.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TaskMetricsWeek"
+                    }
+                }
+            }
+        },
         "PublishWorkflow": {
             "type": "object",
             "required": [
@@ -18229,6 +18463,162 @@
                     "items": {
                         "$ref": "#/definitions/SLView"
                     }
+                }
+            }
+        },
+        "TaskMetrics": {
+            "type": "object",
+            "required": [
+                "durationSeconds",
+                "interventions",
+                "sentBack",
+                "waitingSeconds"
+            ],
+            "properties": {
+                "durationSeconds": {
+                    "description": "DurationSeconds is the time from the creation to the end, or to now.",
+                    "type": "integer"
+                },
+                "interventions": {
+                    "type": "integer"
+                },
+                "sentBack": {
+                    "description": "SentBack is how often it was worked on and submitted again after a review.",
+                    "type": "integer"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that.",
+                    "type": "integer"
+                }
+            }
+        },
+        "TaskMetricsAgent": {
+            "type": "object",
+            "required": [
+                "completed",
+                "durationSeconds",
+                "ended",
+                "sentBack",
+                "userId",
+                "waitingSeconds",
+                "withPeople"
+            ],
+            "properties": {
+                "completed": {
+                    "type": "integer"
+                },
+                "durationSeconds": {
+                    "type": "integer"
+                },
+                "ended": {
+                    "description": "Ended is the number of the tasks, and Completed the ones completed or merged.",
+                    "type": "integer"
+                },
+                "sentBack": {
+                    "description": "SentBack is the total of the tasks.",
+                    "type": "integer"
+                },
+                "userId": {
+                    "description": "UserID is the bot, 0 for the tasks of nobody.",
+                    "type": "integer"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds and DurationSeconds are the averages of the ended tasks.",
+                    "type": "integer"
+                },
+                "withPeople": {
+                    "description": "WithPeople is the number of the ended tasks which have needed people.",
+                    "type": "integer"
+                }
+            }
+        },
+        "TaskMetricsSummary": {
+            "type": "object",
+            "required": [
+                "completed",
+                "durationSeconds",
+                "ended",
+                "sentBack",
+                "waitingSeconds",
+                "withPeople"
+            ],
+            "properties": {
+                "completed": {
+                    "type": "integer"
+                },
+                "durationSeconds": {
+                    "type": "integer"
+                },
+                "ended": {
+                    "description": "Ended is the number of the tasks, and Completed the ones completed or merged.",
+                    "type": "integer"
+                },
+                "sentBack": {
+                    "description": "SentBack is the total of the tasks.",
+                    "type": "integer"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds and DurationSeconds are the averages of the ended tasks.",
+                    "type": "integer"
+                },
+                "withPeople": {
+                    "description": "WithPeople is the number of the ended tasks which have needed people.",
+                    "type": "integer"
+                }
+            }
+        },
+        "TaskMetricsWeek": {
+            "type": "object",
+            "required": [
+                "completed",
+                "durationSeconds",
+                "ended",
+                "sentBack",
+                "start",
+                "waitingSeconds",
+                "withPeople"
+            ],
+            "properties": {
+                "completed": {
+                    "type": "integer"
+                },
+                "durationSeconds": {
+                    "type": "integer"
+                },
+                "ended": {
+                    "description": "Ended is the number of the tasks, and Completed the ones completed or merged.",
+                    "type": "integer"
+                },
+                "sentBack": {
+                    "description": "SentBack is the total of the tasks.",
+                    "type": "integer"
+                },
+                "start": {
+                    "description": "Start is the Monday, e.g. 2026-12-21.",
+                    "type": "string"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds and DurationSeconds are the averages of the ended tasks.",
+                    "type": "integer"
+                },
+                "withPeople": {
+                    "description": "WithPeople is the number of the ended tasks which have needed people.",
+                    "type": "integer"
+                }
+            }
+        },
+        "TaskTable": {
+            "type": "object",
+            "required": [
+                "name",
+                "uid"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "uid": {
+                    "type": "string"
                 }
             }
         },

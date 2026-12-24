@@ -130,7 +130,7 @@ func TaskSpec(template string, table *db.SLTable, fields db.SLFieldList, tr func
 		}
 	case TemplateTaskWaiting:
 		trigger.Offset = 24 * 60
-		stages = []db.TaskStage{db.TaskStageAnswer, db.TaskStageReview, db.TaskStageBlocked, db.TaskStageFailed}
+		stages = db.PersonStages
 		body += tr("workflow::task_waiting")
 	default:
 		return nil, errors.Errorf("unknown template %q", template)
