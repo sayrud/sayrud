@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -645,10 +644,7 @@ func (c *mcpCaller) updateRecord(in mcpUpdateRecordInput) (mcpWrite, error) {
 	}
 	return func(ctx context.Context) (interface{}, error) {
 		return c.writeRecord(ctx, project, table, func(b *collab.Batch) (*db.SLRecord, error) {
-			return b.UpdateRecord(table, record.UID, func(current map[string]interface{}) map[string]interface{} {
-				maps.Copy(current, in.Data)
-				return current
-			})
+			return patchRecord(b, table, record.UID, in.Data)
 		})
 	}, nil
 }

@@ -561,7 +561,8 @@ export interface CreateField {
     | "stalled"
     | "agent"
     | "requester"
-    | "watchers";
+    | "watchers"
+    | "mandate";
   type:
     | "text"
     | "long_text"
@@ -764,7 +765,8 @@ export interface FieldAttrs {
     | "stalled"
     | "agent"
     | "requester"
-    | "watchers";
+    | "watchers"
+    | "mandate";
   /** Shortcut is the optional shortcut of the new field for field.add. */
   shortcut?: FieldShortcut;
   /** Type is the type of the field, the values are converted for field.setType. */
@@ -1275,6 +1277,11 @@ export interface NotificationSettings {
 export interface Operation {
   actions: Action[];
   command: string;
+}
+
+export interface PatchRecord {
+  /** Data are the cell values to change, keyed by field UID. The other fields keep their values, and null clears one. */
+  data: Record<string, any>;
 }
 
 export interface PreviewFieldShortcut {
@@ -1793,7 +1800,8 @@ export interface SLField {
     | "stalled"
     | "agent"
     | "requester"
-    | "watchers";
+    | "watchers"
+    | "mandate";
   /** Shortcut generates the cell values from the other fields, it is absent if the values are edited by the users. */
   shortcut?: FieldShortcut;
   /** TableUID is the table of the field. */
@@ -3507,6 +3515,8 @@ export type GetRecordData = SLRecord;
 export type UpdateRecordData = any;
 
 export type DeleteRecordData = any;
+
+export type PatchRecordData = any;
 
 export type ListRecordChangesData = ListRecordChangesResp;
 
@@ -7013,6 +7023,31 @@ export class Api<
         path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}`,
         method: "DELETE",
         secure: true,
+        ...params,
+      }),
+
+    /**
+     * @description The fields left out keep their values, also the ones others are writing at the same time.
+     *
+     * @tags Records
+     * @name PatchRecord
+     * @summary Change some fields of a record
+     * @request PATCH:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}
+     * @secure
+     */
+    patchRecord: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      data: PatchRecord,
+      params: RequestParams = {},
+    ) =>
+      this.request<PatchRecordData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}`,
+        method: "PATCH",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
         ...params,
       }),
 

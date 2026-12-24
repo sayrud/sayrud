@@ -37,7 +37,7 @@ type CreateField struct {
 	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
 	// Role is the part the field plays in a table of agent tasks, by which the reports of the agents find the fields to write. stage and outcome are
 	// single_select, report is long_text, ended_at is datetime, and the others are member fields.
-	Role db.FieldRole `json:"role,omitempty" swaggertype:"string" enums:"stage,outcome,report,ended_at,progress_at,stalled,agent,requester,watchers"`
+	Role db.FieldRole `json:"role,omitempty" swaggertype:"string" enums:"stage,outcome,report,ended_at,progress_at,stalled,agent,requester,watchers,mandate"`
 } // @name CreateField
 
 // UpdateField only updates the non-null properties.
@@ -69,6 +69,11 @@ type UpdateRecord struct {
 	// Data replaces all the cell values of the record, keyed by field UID.
 	Data map[string]interface{} `json:"data"`
 } // @name UpdateRecord
+
+type PatchRecord struct {
+	// Data are the cell values to change, keyed by field UID. The other fields keep their values, and null clears one.
+	Data map[string]interface{} `json:"data"`
+} // @name PatchRecord
 
 type FetchRecords struct {
 	UIDs []string `json:"uids"`

@@ -34,7 +34,7 @@ test('the template has the fields and the options which the reports write', () =
   const optionsOf = (role: string) => (fields.find((f) => f.role === role)!.metadata as SingleSelectMetadata).options!.map((o) => o.uid)
   assert.deepEqual(optionsOf('stage'), fixture.stages)
   assert.deepEqual(optionsOf('outcome'), Object.values(fixture.outcomes))
-  for (const role of ['stage', 'outcome', 'report', 'ended_at', 'progress_at']) assert.deepEqual(fields.find((f) => f.role === role)!.writers, ['bot', 'workflow'], role)
+  for (const role of ['stage', 'outcome', 'report', 'ended_at', 'progress_at', 'mandate']) assert.deepEqual(fields.find((f) => f.role === role)!.writers, ['bot', 'workflow'], role)
   assert.equal(new Set(fields.map((f) => f.label)).size, fields.length)
   assert.equal(fields[0]!.type, 'text', 'the first field titles the tasks')
 })
@@ -105,7 +105,7 @@ test('member fields only take the members allowed', (t) => {
   assert.equal(defaultValueOf(field({ default: [ME, BOT], multiple: false })), null)
 })
 
-test('the progress reports of an agent fold into the last one of each run', () => {
+test('the reports of work going on fold into the last one of each run', () => {
   let id = 0
   const comment = (status?: CommentReport['status'], extra: Partial<RecordComment> = {}) =>
     ({ id: ++id, kind: status ? 'report' : 'comment', author: { userId: BOT }, body: '', mentions: [], ...(status && { report: { status } }), ...extra }) as RecordComment
@@ -122,6 +122,8 @@ test('the progress reports of an agent fold into the last one of each run', () =
   assert.deepEqual(shape([comment('progress'), comment('progress', { replies: [reply] }), comment('progress')]), [1, 2, 3], 'the ones discussed stay')
   id = 0
   assert.deepEqual(shape([comment('progress'), comment('progress', { author: { userId: 4 } })]), [1, 2], 'each agent has its own')
+  id = 0
+  assert.deepEqual(shape([comment('waiting'), comment('progress'), comment('waiting'), comment('blocked'), comment('blocked')]), ['fold 2', 3, 4, 5], 'only the ones which need nobody')
   assert.deepEqual(shape([]), [])
 })
 

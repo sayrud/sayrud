@@ -218,7 +218,7 @@ export interface FieldShortcut {
 export type WriterKind = 'human' | 'bot' | 'workflow'
 
 /** The part a field plays in the agent tasks of its table, by which the reports of the agents find the fields to write. */
-export type FieldRole = 'stage' | 'outcome' | 'report' | 'ended_at' | 'progress_at' | 'stalled' | 'agent' | 'requester' | 'watchers'
+export type FieldRole = 'stage' | 'outcome' | 'report' | 'ended_at' | 'progress_at' | 'stalled' | 'agent' | 'requester' | 'watchers' | 'mandate'
 
 export interface SLField<T extends FieldType = FieldType> {
   /** Identifier of the field, which is also the key of its values in the record data. */

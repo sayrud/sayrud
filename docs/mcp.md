@@ -168,6 +168,10 @@ the options are renamed: `optQueued`, `optWorking`, `optAnswer`, `optReview`, `o
 To find its work, an agent queries the tasks whose field with the role `agent` is `@me`, or reads the events with its ID in
 `addressed`. Use the token of a bot with the editor role: a personal token acts as a person, who can not write reports.
 
+A row added in the grid can have an agent before anyone has typed its title, so leave a task alone until it has some text. When
+you take one up, you can write who asked for it and how far you may go into the field with the role `mandate`, for everyone to
+check.
+
 Send a report of `progress` from time to time while you work. A task without any for two hours counts as stalled: it is listed
 above the table, and a workflow created with the template reminds the requester and the agent in a comment. A task which has
 waited for a person for a day is brought up the same way. The time of the last progress is in the field with the role

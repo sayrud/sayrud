@@ -1163,6 +1163,7 @@ definitions:
         - agent
         - requester
         - watchers
+        - mandate
         type: string
       type:
         enum:
@@ -1574,6 +1575,7 @@ definitions:
         - agent
         - requester
         - watchers
+        - mandate
         type: string
       shortcut:
         allOf:
@@ -2722,6 +2724,16 @@ definitions:
     - actions
     - command
     type: object
+  PatchRecord:
+    properties:
+      data:
+        additionalProperties: true
+        description: Data are the cell values to change, keyed by field UID. The other
+          fields keep their values, and null clears one.
+        type: object
+    required:
+    - data
+    type: object
   PreviewFieldShortcut:
     properties:
       fieldUID:
@@ -3852,6 +3864,7 @@ definitions:
         - agent
         - requester
         - watchers
+        - mandate
         type: string
       shortcut:
         allOf:
@@ -12292,6 +12305,80 @@ paths:
           schema:
             type: string
       summary: Get a record
+      tags:
+      - Records
+    patch:
+      consumes:
+      - application/json
+      description: The fields left out keep their values, also the ones others are
+        writing at the same time.
+      operationId: patchRecord
+      parameters:
+      - description: Project UID
+        in: path
+        name: projectUID
+        required: true
+        type: string
+      - description: Table UID
+        in: path
+        name: tableUID
+        required: true
+        type: string
+      - description: Record UID
+        in: path
+        name: recordUID
+        required: true
+        type: string
+      - description: Replays the first response to the retries with the same key of
+          the user within 24 hours, 1–255 visible ASCII characters
+        in: header
+        name: Idempotency-Key
+        type: string
+      - description: Values to change
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/PatchRecord'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+          headers:
+            Idempotent-Replayed:
+              description: true if the response is replayed for the Idempotency-Key
+              type: string
+        "400":
+          description: Field not found, value mismatches the field type, read-only
+            field, user out of the project, missing linked record or invalid Idempotency-Key
+          schema:
+            type: string
+        "403":
+          description: Permission denied, or a field is restricted to other writers
+          schema:
+            type: string
+        "404":
+          description: Project, table or record not found
+          schema:
+            type: string
+        "409":
+          description: A request with the same Idempotency-Key is in progress
+          schema:
+            type: string
+        "413":
+          description: Request body too large for an Idempotency-Key
+          schema:
+            type: string
+        "422":
+          description: The Idempotency-Key has been used for a different request
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Change some fields of a record
       tags:
       - Records
     put:

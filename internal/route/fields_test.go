@@ -224,3 +224,56 @@ func TestFieldWriters(t *testing.T) {
 	}
 	assert.Equal(t, map[string]bool{"Title": false, "Stage": false, "Allowed": true}, readOnly)
 }
+
+func TestPatchRecord(t *testing.T) {
+	ctx := context.Background()
+	f := newMCPFixture(t)
+	table := f.base + "/tables/" + f.table.UID
+	response := call(t, f.router, f.token, http.MethodPost, table+"/fields", `{"fields":[{"label":"Note","type":"text"},{"label":"Stage","type":"text","writers":["bot"]}]}`)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var created struct{ Data []*dto.Field }
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &created))
+	title, note, stage := f.field.UID, created.Data[0].UID, created.Data[1].UID
+	task := f.connect(f.botAll).createRecord(args{title: "task", note: "keep", stage: "queued"})
+	patch := func(token string, data args, header ...string) (int, string) {
+		t.Helper()
+		raw, err := json.Marshal(args{"data": data})
+		require.NoError(t, err)
+		response := call(t, f.router, token, http.MethodPatch, table+"/records/"+task.UID, string(raw), header...)
+		return response.Code, response.Body.String()
+	}
+	stored := func() map[string]interface{} {
+		record, err := db.SLRecords.GetByUID(ctx, task.UID)
+		require.NoError(t, err)
+		data := map[string]interface{}{}
+		require.NoError(t, json.Unmarshal(record.Data, &data))
+		return data
+	}
+	_, head := f.events(f.botEvents, "")
+
+	code, body := patch(f.botAll, args{stage: "working"}, "Idempotency-Key", "patch-1")
+	require.Equal(t, http.StatusNoContent, code, body)
+	assert.Equal(t, map[string]interface{}{title: "task", note: "keep", stage: "working"}, stored(), "the others stay")
+	code, _ = patch(f.token, args{title: "renamed", note: nil})
+	assert.Equal(t, http.StatusNoContent, code, "a person need not know the stage")
+	assert.Equal(t, map[string]interface{}{title: "renamed", stage: "working"}, stored())
+	code, _ = patch(f.botAll, args{stage: "review"})
+	assert.Equal(t, http.StatusNoContent, code)
+	code, _ = patch(f.botAll, args{stage: "working"}, "Idempotency-Key", "patch-1")
+	assert.Equal(t, http.StatusNoContent, code)
+	assert.Equal(t, map[string]interface{}{title: "renamed", stage: "review"}, stored(), "a late retry does not bring the old value back")
+	page := f.read(f.botEvents, head.Data.Next)
+	require.Len(t, page.Data.Events, 3)
+	assert.Equal(t, "Stage: queued → working", page.Data.Events[0].Summary)
+	assert.Equal(t, "Title: task → renamed; Note: keep → ∅", page.Data.Events[1].Summary)
+
+	code, body = patch(f.token, args{stage: "done"})
+	assert.Equal(t, http.StatusForbidden, code)
+	assert.Contains(t, body, `The field \"Stage\" can only be written by others`)
+	code, _ = patch(f.botAll, args{"fldnone": "x"})
+	assert.Equal(t, http.StatusBadRequest, code)
+	code, _ = patch(f.tokenOf(f.member("viewer", db.ProjectRoleViewer), allScopes), args{title: "x"})
+	assert.Equal(t, http.StatusForbidden, code)
+	assert.Equal(t, http.StatusNotFound, call(t, f.router, f.botAll, http.MethodPatch, table+"/records/recnone", `{"data":{}}`).Code)
+	assert.Equal(t, map[string]interface{}{title: "renamed", stage: "review"}, stored())
+}

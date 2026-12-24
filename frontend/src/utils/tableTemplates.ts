@@ -123,7 +123,7 @@ export function agentTaskTable(botId?: number): TableContent {
   const outcome = newField(t('agentTask.outcome'), 'single_select', { options: optionsOf(TASK_OUTCOMES, outcomeNames, OUTCOME_COLORS) }, { writers, role: 'outcome' })
   const progressAt = newField(t('agentTask.progressAt'), 'datetime', { ...dateTime, default: 'now' }, { writers, role: 'progress_at' })
   const endedAt = newField(t('agentTask.endedAt'), 'datetime', dateTime, { writers, role: 'ended_at' })
-  const mandate = newField(t('agentTask.mandate'), 'long_text', {}, { writers })
+  const mandate = newField(t('agentTask.mandate'), 'long_text', {}, { writers, role: 'mandate' })
   const hours = `DATEDIF({${progressAt.uid}}, NOW(), "H")`
   const stalled = newField(t('agentTask.stalled'), 'formula', { exp: `IF(AND(ISBLANK({${endedAt.uid}}), ${hours} >= ${STALLED_HOURS}), ${hours}, "")` }, { role: 'stalled' })
 

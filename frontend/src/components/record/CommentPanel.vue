@@ -35,7 +35,7 @@ const store = useBaseStore()
 const auth = useAuthStore()
 
 const roots = ref<RecordComment[]>([])
-/** The runs of progress reports opened. */
+/** The runs of folded reports opened. */
 const openedRuns = ref(new Set<number>())
 const entries = computed(() => foldProgress(roots.value, openedRuns.value))
 const nextCursor = ref(0)

@@ -7,6 +7,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"time"
 
@@ -350,6 +351,50 @@ func (schemalessRoute) UpdateRecord(ctx context.Context, hub *collab.Hub, user *
 	notifyRecordsChange(ctx, hub, project, table, map[string][]string{record.UID: changed}, false, origin.Writer())
 
 	return ctx.Status(http.StatusNoContent)
+}
+
+// PatchRecord
+// @Summary Change some fields of a record
+// @Tags Records
+// @Description The fields left out keep their values, also the ones others are writing at the same time.
+// @Accept json
+// @Produce json
+// @Param projectUID path string true "Project UID"
+// @Param tableUID path string true "Table UID"
+// @Param recordUID path string true "Record UID"
+// @Param Idempotency-Key header string false "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters"
+// @Param data body form.PatchRecord true "Values to change"
+// @Success 204 "No Content"
+// @Header 204 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
+// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
+// @Failure 403 {string} string "Permission denied, or a field is restricted to other writers"
+// @Failure 404 {string} string "Project, table or record not found"
+// @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
+// @Failure 413 {string} string "Request body too large for an Idempotency-Key"
+// @Failure 422 {string} string "The Idempotency-Key has been used for a different request"
+// @Failure 500 {string} string "Internal server error"
+// @ID patchRecord
+// @Router /projects/{projectUID}/tables/{tableUID}/records/{recordUID} [patch]
+func (schemalessRoute) PatchRecord(ctx context.Context, hub *collab.Hub, user *db.User, project *db.Project, table *db.SLTable, record *db.SLRecord, f form.PatchRecord) error {
+	options := collab.BatchOptions{Origin: collab.Origin{UserID: user.ID}}
+	if err := hub.Batch(ctx.Request().Context(), project, []*db.SLTable{table}, options, func(b *collab.Batch) error {
+		_, err := patchRecord(b, table, record.UID, f.Data)
+		return err
+	}); err != nil {
+		if errors.Is(err, db.ErrSLRecordNotFound) {
+			return ctx.ApiError(http.StatusNotFound, "record::not_found")
+		}
+		return recordError(ctx, err, "Failed to patch sl record")
+	}
+	return ctx.Status(http.StatusNoContent)
+}
+
+// patchRecord changes the values of the record in the batch, the other ones stay.
+func patchRecord(b *collab.Batch, table *db.SLTable, recordUID string, values map[string]interface{}) (*db.SLRecord, error) {
+	return b.UpdateRecord(table, recordUID, func(current map[string]interface{}) map[string]interface{} {
+		maps.Copy(current, values)
+		return current
+	})
 }
 
 // DeleteRecord

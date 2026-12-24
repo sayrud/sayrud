@@ -26,6 +26,8 @@ const (
 	// FieldRoleRequester is the member asking for the task, and FieldRoleWatchers are the others following it.
 	FieldRoleRequester FieldRole = "requester"
 	FieldRoleWatchers  FieldRole = "watchers"
+	// FieldRoleMandate is who allowed the agent to do the task and how far it may go, as the agent understood it.
+	FieldRoleMandate FieldRole = "mandate"
 )
 
 // fieldRoleTypes are the types of the fields with the roles.
@@ -39,6 +41,7 @@ var fieldRoleTypes = map[FieldRole]SLFieldType{
 	FieldRoleAgent:      MemberFieldType,
 	FieldRoleRequester:  MemberFieldType,
 	FieldRoleWatchers:   MemberFieldType,
+	FieldRoleMandate:    LongTextFieldType,
 }
 
 // ErrInvalidFieldRole means the role is unknown, or is not for the fields of the type.

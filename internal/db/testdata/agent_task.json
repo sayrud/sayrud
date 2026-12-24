@@ -8,7 +8,8 @@
     "stalled": "formula",
     "agent": "member",
     "requester": "member",
-    "watchers": "member"
+    "watchers": "member",
+    "mandate": "long_text"
   },
   "stages": ["optQueued", "optWorking", "optAnswer", "optReview", "optBlocked", "optFailed", "optWaiting", "optEnded"],
   "reports": {

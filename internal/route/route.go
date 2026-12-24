@@ -423,6 +423,7 @@ func New(opts Options) *flamego.Flame {
 								f.Combo("").
 									Get(api.Schemaless.GetRecord).
 									Put(canEdit, middleware.Idempotency, form.Bind(form.UpdateRecord{}), api.Schemaless.UpdateRecord).
+									Patch(canEdit, middleware.Idempotency, form.Bind(form.PatchRecord{}), api.Schemaless.PatchRecord).
 									Delete(canEdit, api.Schemaless.DeleteRecord)
 								// Any member may read and post comments, including the viewers.
 								f.Group("/comments", func() {

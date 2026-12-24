@@ -8132,6 +8132,111 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "patch": {
+                "description": "The fields left out keep their values, also the ones others are writing at the same time.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Change some fields of a record",
+                "operationId": "patchRecord",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Values to change",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/PatchRecord"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content",
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied, or a field is restricted to other writers",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "A request with the same Idempotency-Key is in progress",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "413": {
+                        "description": "Request body too large for an Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key has been used for a different request",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
             }
         },
         "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/changes": {
@@ -13607,7 +13712,8 @@ const docTemplate = `{
                         "stalled",
                         "agent",
                         "requester",
-                        "watchers"
+                        "watchers",
+                        "mandate"
                     ]
                 },
                 "type": {
@@ -14149,7 +14255,8 @@ const docTemplate = `{
                         "stalled",
                         "agent",
                         "requester",
-                        "watchers"
+                        "watchers",
+                        "mandate"
                     ]
                 },
                 "shortcut": {
@@ -15676,6 +15783,19 @@ const docTemplate = `{
                 },
                 "command": {
                     "type": "string"
+                }
+            }
+        },
+        "PatchRecord": {
+            "type": "object",
+            "required": [
+                "data"
+            ],
+            "properties": {
+                "data": {
+                    "description": "Data are the cell values to change, keyed by field UID. The other fields keep their values, and null clears one.",
+                    "type": "object",
+                    "additionalProperties": true
                 }
             }
         },
@@ -17211,7 +17331,8 @@ const docTemplate = `{
                         "stalled",
                         "agent",
                         "requester",
-                        "watchers"
+                        "watchers",
+                        "mandate"
                     ]
                 },
                 "shortcut": {
