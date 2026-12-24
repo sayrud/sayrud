@@ -13,6 +13,8 @@ type Webhook struct {
 	EventTypes []string `json:"eventTypes"`
 	// TableUIDs are the tables delivered, empty for all; the deleted tables are kept.
 	TableUIDs []string `json:"tableUIDs"`
+	// BotID only delivers the events addressed to the bot or about its tasks, 0 for all.
+	BotID int64 `json:"botId"`
 	// SecretPrefix tells the secret apart, e.g. whsec_AbCd.
 	SecretPrefix string `json:"secretPrefix"`
 	// Status is active, failing (retrying the next event), paused by a manager, or disabled after failing too many times.

@@ -1,6 +1,7 @@
 package collab
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -228,4 +229,60 @@ func TestProgressTime(t *testing.T) {
 		assert.Equal(t, old, f.data(recordUID("t1"))[uid])
 	}
 	assert.Equal(t, "optAnswer", f.stage())
+}
+
+func TestEventsOfAgents(t *testing.T) {
+	f := newAttentionFixture(t)
+	other := f.human("Other")
+	require.NoError(t, f.db.Model(other).Update("kind", db.UserKindBot).Error)
+	require.NoError(t, db.NewProjectMembersStore(f.db).Set(f.ctx, f.project.ID, other.ID, db.ProjectRoleEditor))
+	member := string(db.MemberFieldType)
+	f.commit(f.tasks, Action{Action: ActionAddField, FieldUID: roleField(db.FieldRoleAgent), Field: &FieldAttrs{Label: lo.ToPtr("Agent"), Type: &member, Metadata: map[string]interface{}{"multiple": true}, Role: db.FieldRoleAgent}})
+	f.log.next()
+	// next returns the types of the new events with the agents of their tasks.
+	next := func() []string {
+		return lo.Map(f.log.next(), func(e *db.ProjectEvent, _ int) string {
+			return e.Type + strings.Join(lo.Map(eventData(t, e).Agents, func(id int64, _ int) string {
+				return lo.CoalesceOrEmpty(map[int64]string{f.bot.ID: " bot", other.ID: " other"}[id], " someone")
+			}), "")
+		})
+	}
+	assign := func(users ...*db.User) {
+		require.NoError(t, f.as(f.ann, db.ProjectRoleEditor, f.tasks, Action{Action: ActionSetRecord, RecordUID: recordUID("t1"), Values: map[string]interface{}{roleField(db.FieldRoleAgent): userValue(users...)}}))
+	}
+	comment := func(name string) {
+		_, err := f.hub.CreateComment(f.ctx, f.project, f.tasks, f.record(name), Origin{UserID: f.ann.ID}, CommentOptions{Body: "one more thing"})
+		require.NoError(t, err)
+	}
+
+	comment("t1")
+	assert.Equal(t, []string{"comment.created"}, next(), "nobody works on it yet")
+	assign(f.ben, f.bot)
+	assert.Equal(t, []string{"record.updated bot"}, next(), "only the bots")
+	comment("t1")
+	comment("t2")
+	assert.Equal(t, []string{"comment.created bot", "comment.created"}, next())
+	assign(other)
+	assert.Equal(t, []string{"record.updated other bot"}, next(), "the bot learns that the task is given to another")
+	question := f.ask("Which plan?", planInput())
+	_, err := f.answer(f.ann, question, "", "a")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"comment.created other", "record.updated other", "comment.created other", "attention.resolved other", "record.updated other"}, next())
+	_, err = f.hub.Request(f.ctx, f.project, f.tasks, f.record("t1"), Origin{UserID: f.ann.ID}, RequestInput{FieldUID: roleField(db.FieldRoleStage), Value: "optEnded"})
+	require.NoError(t, err)
+	require.NoError(t, f.as(f.ann, db.ProjectRoleEditor, f.tasks, Action{Action: ActionDeleteRecords, RecordUIDs: []string{recordUID("t1")}}))
+	assert.Equal(t, []string{"record.action other", "record.deleted other"}, next())
+
+	// The filter reads what is addressed to the bot or about its tasks.
+	store := db.NewProjectEventsStore(f.db)
+	about := func(bot *db.User) int {
+		events, err := store.List(f.ctx, f.project.ID, db.ListProjectEventsOptions{Until: 1000, BotID: bot.ID, Limit: 1000})
+		require.NoError(t, err)
+		return len(events)
+	}
+	assert.Equal(t, 4, about(f.bot), "its task until it is given to the other, and the answer to its question")
+	before := about(other)
+	_, err = f.hub.CreateComment(f.ctx, f.project, f.tasks, f.record("t2"), Origin{UserID: f.ann.ID}, CommentOptions{Body: fmt.Sprintf("<@%d>", other.ID)})
+	require.NoError(t, err)
+	assert.Equal(t, before+1, about(other), "mentioned on the task of nobody")
 }

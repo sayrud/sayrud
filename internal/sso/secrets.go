@@ -4,7 +4,9 @@ package sso
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
@@ -95,6 +97,23 @@ func Open(sealed string) ([]byte, error) {
 		return nil, errors.Wrap(err, "decrypt")
 	}
 	return plaintext, nil
+}
+
+// Sign returns a signature of the message for the purpose in base64url, which only this site can make. It does not expire.
+func Sign(purpose, message string) (string, error) {
+	key, err := secretKey()
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte(purpose + "\n" + message))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16]), nil
+}
+
+// Verify reports whether the signature is the one Sign returns.
+func Verify(purpose, message, signature string) bool {
+	want, err := Sign(purpose, message)
+	return err == nil && hmac.Equal([]byte(want), []byte(signature))
 }
 
 func newAEAD() (cipher.AEAD, error) {

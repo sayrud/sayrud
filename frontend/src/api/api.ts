@@ -1289,6 +1289,8 @@ export interface ProjectEvent {
    * working on the task of record.action.
    */
   addressed: number[];
+  /** Agents are the bots working on the task of the record, in its field with the role agent. An update of the field has the ones before and after it. */
+  agents?: number[];
   /** Attention is the end of the question of attention.resolved, whose comment is Comment. */
   attention?: ProjectEventAttention;
   /** Changes are the fields of a record event: all the non-empty fields when created, the changed fields when updated. */
@@ -1543,6 +1545,20 @@ export interface RecordFieldChange {
   oldValue?: any;
 }
 
+export interface RecordLink {
+  /** Path is relative to the site. */
+  path: string;
+}
+
+export interface RecordReference {
+  /** Link is the link looked up. */
+  link: string;
+  /** Stage is the stage of an agent task, absent for the other records. */
+  stage?: ReferenceStage;
+  /** Title is the text of the primary field, the UID of the record if it is empty. */
+  title: string;
+}
+
 export interface RecordRequest {
   /** ActionUID is the action of the field, absent if another value is asked for. */
   actionUID?: string;
@@ -1615,6 +1631,13 @@ export interface RecordWriter {
   workflowId?: number;
 }
 
+export interface ReferenceStage {
+  color: number;
+  name: string;
+  /** UID is e.g. optWorking or optEnded, it does not change when the option is renamed. */
+  uid: string;
+}
+
 export interface RequestRecord {
   /** ActionUID is one of the actions in the metadata of the field, offered with the current value. */
   actionUID?: string;
@@ -1639,6 +1662,11 @@ export interface ResolveFieldOptions {
 export interface ResolveMembers {
   userIDs: number[];
   workflowIDs: number[];
+}
+
+export interface ResolveReferences {
+  /** Links are the links from getRecordReference, at most 100. */
+  links: string[];
 }
 
 export interface ResolvedLinkShare {
@@ -1829,6 +1857,8 @@ export interface SaveFieldShortcut {
 }
 
 export interface SaveWebhook {
+  /** BotID only delivers the events addressed to the bot or about its tasks, 0 for all. */
+  botId?: number;
   /** Description is an optional note of at most 200 characters. */
   description: string;
   /** Enabled pauses the webhook when false and resumes it from where it stopped when true, it is ignored when creating. */
@@ -2417,6 +2447,8 @@ export interface ViewAttrs {
 }
 
 export interface Webhook {
+  /** BotID only delivers the events addressed to the bot or about its tasks, 0 for all. */
+  botId: number;
   createdAt: string;
   description: string;
   disabledAt?: string | null;
@@ -3351,6 +3383,8 @@ export type DeleteRecordCommentData = any;
 
 export type ResolveRecordAttentionData = RecordComment;
 
+export type GetRecordReferenceData = RecordLink;
+
 export type RequestRecordData = RecordRequest;
 
 export type GetRecordTimelineData = RecordTimelineResp;
@@ -3422,6 +3456,8 @@ export type RollbackWorkflowData = PublishWorkflowResp;
 export type ListWorkflowRunsData = ListWorkflowRunsResp;
 
 export type GetWorkflowRunData = WorkflowRun;
+
+export type ResolveReferencesData = RecordReference[];
 
 export type CreateSetupAdminData = Profile;
 
@@ -5860,6 +5896,8 @@ export class Api<
         types?: string;
         /** Comma-separated table UIDs, up to 50, the deleted tables included */
         tables?: string;
+        /** me: only the events addressed to the calling bot or about its tasks */
+        agent?: "me";
         /** Exclude the events written by the caller */
         excludeSelf?: boolean;
         /** Number of events, 1 to 1000, 100 by default */
@@ -6993,6 +7031,29 @@ export class Api<
       }),
 
     /**
+     * @description The link opens the record for the members of the project. Everyone else signed in to the site can only look up its title and stage with the link, so it can be used in the tables of other projects. The path is relative to the site.
+     *
+     * @tags Records
+     * @name GetRecordReference
+     * @summary Get a link referring to a record
+     * @request GET:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/reference
+     * @secure
+     */
+    getRecordReference: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<GetRecordReferenceData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/reference`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
      * @description Ask the bots or the workflows writing a field for one of its actions, such as stopping a task, or for another value of the field. The record is not changed: a record.action event tells the ones writing the field, and the record shows the request until the field changes or a bot or a workflow comments on the record, except by a report of progress. A newer request replaces the previous one. Any member may ask.
      *
      * @tags Records
@@ -7857,6 +7918,27 @@ export class Api<
         path: `/projects/${projectUid}/ws`,
         method: "GET",
         secure: true,
+        ...params,
+      }),
+  };
+  references = {
+    /**
+     * @description Returns the current titles and stages of the records, nothing else, also from the projects which the caller has no access to. The links which do not refer to a record of the site, or whose record is deleted, are left out.
+     *
+     * @tags Records
+     * @name ResolveReferences
+     * @summary Look up the records which links refer to
+     * @request POST:/references
+     * @secure
+     */
+    resolveReferences: (data: ResolveReferences, params: RequestParams = {}) =>
+      this.request<ResolveReferencesData, string>({
+        path: `/references`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
         ...params,
       }),
   };

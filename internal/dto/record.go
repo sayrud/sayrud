@@ -70,3 +70,27 @@ type ListRecordsResp struct {
 	// Total is the number of records matching the query, regardless of limit and offset.
 	Total int64 `json:"total"`
 } // @name ListRecordsResp
+
+// RecordLink is a link referring to a record.
+type RecordLink struct {
+	// Path is relative to the site.
+	Path string `json:"path"`
+} // @name RecordLink
+
+// RecordReference is all that is told of a record in another project.
+type RecordReference struct {
+	// Link is the link looked up.
+	Link string `json:"link"`
+	// Title is the text of the primary field, the UID of the record if it is empty.
+	Title string `json:"title"`
+	// Stage is the stage of an agent task, absent for the other records.
+	Stage *ReferenceStage `json:"stage,omitempty"`
+} // @name RecordReference
+
+// ReferenceStage is the option of the stage field.
+type ReferenceStage struct {
+	// UID is e.g. optWorking or optEnded, it does not change when the option is renamed.
+	UID   string `json:"uid"`
+	Name  string `json:"name"`
+	Color int    `json:"color"`
+} // @name ReferenceStage

@@ -275,6 +275,20 @@ func TestDeliverFilters(t *testing.T) {
 	assert.Equal(t, int64(4), f.reload(w).CursorSeq, "the cursor passes the events that do not match")
 }
 
+func TestDeliverEventsOfOneBot(t *testing.T) {
+	f := newFixture(t)
+	w, _ := f.webhook(func(w *db.Webhook) { w.BotID = 4 })
+	f.append(
+		&db.ProjectEvent{Type: db.EventRecordCreated, Addressed: datatypes.JSONSlice[int64]{5}, Data: datatypes.JSON(`{"agents":[5]}`)},
+		&db.ProjectEvent{Type: db.EventCommentCreated, Addressed: datatypes.JSONSlice[int64]{5}, Data: datatypes.JSON(`{"agents":[5,4]}`)},
+	)
+	f.runOnce(f.dispatcher)
+	got := f.receiver.received()
+	require.Len(t, got, 1)
+	assert.Equal(t, fmt.Sprintf("evt_%s_2", f.project.UID), got[0].header.Get(HeaderEventID))
+	assert.Equal(t, int64(2), f.reload(w).CursorSeq)
+}
+
 func TestRetryScheduleAndDisable(t *testing.T) {
 	f := newFixture(t)
 	w, _ := f.webhook()

@@ -104,7 +104,7 @@ var scopeRules = []scopeRule{
 	// The POST routes that only read need the read scope like GET.
 	{
 		methods: []string{http.MethodPost},
-		path:    regexp.MustCompile(`^/_/projects/[^/]+/tables/[^/]+/(records/(query|fetch)|fields/options/resolve)$`),
+		path:    regexp.MustCompile(`^/_/(projects/[^/]+/tables/[^/]+/(records/(query|fetch)|fields/options/resolve)|references)$`),
 		scope:   db.AccessTokenScopeRead,
 	},
 	// The event stream needs the events scope only.

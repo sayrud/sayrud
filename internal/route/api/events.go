@@ -116,6 +116,18 @@ func eventsQuery(ctx context.Context, project *db.Project, user *db.User) (event
 		_ = ctx.ApiErrorFrom(http.StatusBadRequest, err)
 		return q, 0, false
 	}
+	switch ctx.Query("agent") {
+	case "":
+	case "me":
+		if !user.IsBot() {
+			_ = ctx.ApiError(http.StatusBadRequest, "events::not_an_agent")
+			return q, 0, false
+		}
+		q.BotID = user.ID
+	default:
+		_ = ctx.ApiError(http.StatusBadRequest, "events::invalid_agent")
+		return q, 0, false
+	}
 	switch ctx.Query("excludeSelf") {
 	case "", "false":
 	case "true":
@@ -209,6 +221,7 @@ func stillAllowed(ctx context.Context, user *db.User, token *db.AccessToken, pro
 // @Param after query string false "Cursor to read after, from the current position if absent"
 // @Param types query string false "Comma-separated event types, a prefix such as record.* matches the types of the records"
 // @Param tables query string false "Comma-separated table UIDs, up to 50, the deleted tables included"
+// @Param agent query string false "me: only the events addressed to the calling bot or about its tasks" Enums(me)
 // @Param excludeSelf query bool false "Exclude the events written by the caller"
 // @Param limit query int false "Number of events, 1 to 1000, 100 by default"
 // @Param wait query int false "Seconds to wait for new events, 0 to 30, 0 by default"

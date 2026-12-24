@@ -1430,6 +1430,8 @@ export default {
     updatedAt: '最后修改于 {time}',
     tabDetail: '详情',
     tabHistory: '历史',
+    copyReference: '复制引用链接',
+    referenceCopied: '已复制，粘贴到其他多维表格的链接字段会显示标题和阶段',
   },
   comments: {
     title: '评论',
@@ -1514,6 +1516,7 @@ export default {
     preview: '预览',
     markdownHint: '支持 Markdown',
     nothingToPreview: '没有可预览的内容',
+    referenceHint: '其他多维表格的记录，没有权限时只能看到标题和阶段',
   },
   relation: {
     search: '按标题搜索记录',
@@ -2080,8 +2083,8 @@ export default {
       commentUpdated: '评论编辑',
       commentDeleted: '评论删除',
       tableDeleted: '数据表删除',
-      attentionResolved: 'Attention 已解决',
-      recordAction: '卡片动作',
+      attentionResolved: '提问已回答或撤回',
+      recordAction: '请求动作',
       ping: '测试请求',
     },
     form: {
@@ -2096,6 +2099,9 @@ export default {
       allEventsHelp: '已全选，以后新增的事件类型也会投递',
       tables: '数据表',
       tablesHelp: '不选表示全部数据表',
+      bot: 'Bot',
+      allBots: '所有事件',
+      botHelp: '选择 Bot 后，只发送请求它处理的、或与它的任务有关的事件',
     },
     verify: {
       title: '如何验证签名',

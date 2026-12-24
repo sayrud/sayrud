@@ -127,6 +127,8 @@ type Query struct {
 	FromHead bool
 	Types    []string
 	TableIDs []int64
+	// BotID only reads the events addressed to the bot or about its tasks, 0 for all.
+	BotID int64
 	// ExcludeUserID excludes the events written by the user.
 	ExcludeUserID int64
 	Limit         int
@@ -169,6 +171,7 @@ func Read(ctx context.Context, store db.ProjectEventsStore, projectID int64, q Q
 		Until:         until,
 		Types:         q.Types,
 		TableIDs:      q.TableIDs,
+		BotID:         q.BotID,
 		ExcludeUserID: q.ExcludeUserID,
 		Limit:         q.Limit,
 	})
@@ -297,6 +300,7 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 			Addressed: lo.Ternary(e.Addressed == nil, []int64{}, []int64(e.Addressed)),
 		}
 		data := datas[i]
+		item.Agents = data.Agents
 		var summary string
 		switch e.Type {
 		case db.EventRecordCreated, db.EventRecordUpdated, db.EventRecordDeleted:

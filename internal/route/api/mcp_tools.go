@@ -45,10 +45,14 @@ var mcpTools = []mcpTool{
 	newMCPReadTool("get_timeline_item", db.AccessTokenScopeRead,
 		"Get the full text of a comment, or the complete old and new values of a change, by its ID in the timeline.",
 		(*mcpCaller).getTimelineItem),
+	newMCPReadTool("get_reference", db.AccessTokenScopeRead,
+		"Look up the title and the stage of a record by a link referring to it (/base/...?record=...&ref=...), also in a project which you have no access to. "+
+			"It tells nothing else of the record: ask the people there if you need more.",
+		(*mcpCaller).getReference),
 	newMCPReadTool("read_events", db.AccessTokenScopeEvents,
 		"Read what happened in a project after a cursor, in order: records and comments created, updated and deleted, and tables deleted. "+
 			"Without after it returns no events but the current position as next: keep next and pass it as after to get what happened since. "+
-			"addressed lists the bots mentioned, newly assigned or asked for something. record.action is someone asking for something about a task, e.g. to stop or to retry it: "+
+			"addressed lists the bots mentioned, newly assigned or asked for something, and agents the ones working on the task: with mine you only read what concerns you. record.action is someone asking for something about a task, e.g. to stop or to retry it: "+
 			"nothing has changed yet, so do it and report, or comment why not. "+
 			"Read an event with truncated: true in full with get_event, and a comment with get_timeline_item.",
 		(*mcpCaller).readEvents),
@@ -502,11 +506,27 @@ func (c *mcpCaller) getTimelineItem(in mcpTimelineItemInput) (interface{}, error
 	return collab.NewComment(record.UID, comment), nil
 }
 
+type mcpReferenceInput struct {
+	Link string `json:"link" jsonschema:"The link, with its record and ref parameters"`
+}
+
+func (c *mcpCaller) getReference(in mcpReferenceInput) (interface{}, error) {
+	references, err := resolveReferences(c.ctx, c.db, []string{in.Link})
+	if err != nil {
+		return nil, err
+	}
+	if len(references) == 0 {
+		return nil, i18n.Errorf("record::reference_not_found")
+	}
+	return references[0], nil
+}
+
 type mcpReadEventsInput struct {
 	mcpProjectInput
 	After       string   `json:"after,omitempty" jsonschema:"next of the previous read, or the cursor of an event"`
 	Types       []string `json:"types,omitempty" jsonschema:"Event types such as record.created, or record.* and comment.*, all if absent"`
 	Tables      []string `json:"tables,omitempty" jsonschema:"UIDs of the tables, all if absent"`
+	Mine        bool     `json:"mine,omitempty" jsonschema:"Only what is addressed to you or about the tasks you work on, only for bots"`
 	ExcludeSelf bool     `json:"excludeSelf,omitempty" jsonschema:"Leave out what you did yourself"`
 	Limit       mcpLimit `json:"limit,omitempty" jsonschema:"Number of events, 20 by default"`
 }
@@ -527,6 +547,12 @@ func (c *mcpCaller) readEvents(in mcpReadEventsInput) (interface{}, error) {
 	}
 	if q.TableIDs, err = eventTableIDs(c.ctx, project, in.Tables); err != nil {
 		return nil, err
+	}
+	if in.Mine {
+		if !c.user.IsBot() {
+			return nil, i18n.Errorf("events::not_an_agent")
+		}
+		q.BotID = c.user.ID
 	}
 	if in.ExcludeSelf {
 		q.ExcludeUserID = c.user.ID

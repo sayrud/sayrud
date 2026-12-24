@@ -9,3 +9,9 @@ type RequestRecord struct {
 	// Value is the value asked for instead of an action, in the same format as the record data.
 	Value interface{} `json:"value,omitempty"`
 } // @name RequestRecord
+
+// ResolveReferences are the links referring to records.
+type ResolveReferences struct {
+	// Links are the links from getRecordReference, at most 100.
+	Links []string `json:"links"`
+} // @name ResolveReferences

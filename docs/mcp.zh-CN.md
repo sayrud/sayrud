@@ -24,7 +24,7 @@ Bot 的权限不会超过它的归属人。如果想让 Agent 以你自己的身
 
 | 权限范围 | 工具 |
 | --- | --- |
-| 读取 `read` | `list_projects`、`list_tables`、`list_members`、`get_table_schema`、`query_records`、`get_record`、`get_record_timeline`、`get_timeline_item` |
+| 读取 `read` | `list_projects`、`list_tables`、`list_members`、`get_table_schema`、`query_records`、`get_record`、`get_record_timeline`、`get_timeline_item`、`get_reference` |
 | 写入 `write` | `create_record`、`update_record`、`add_comment`，Bot 另有 `write_report`、`ask_question`、`close_question` |
 | 事件 `events` | `read_events`、`get_event` |
 
@@ -127,7 +127,8 @@ curl https://sayrud.example.com/_/mcp \
 | `get_record` | 单条记录，值完整返回。 |
 | `get_record_timeline` | 一条记录的评论和字段修改，合并在一条时间线里。 |
 | `get_timeline_item` | 一条评论的全文，或一次修改的完整新旧值。 |
-| `read_events`、`get_event` | 项目在某个游标之后发生的事。不会等待新事件，需要长轮询时用 `GET /_/projects/{projectUID}/events`。 |
+| `get_reference` | 用引用链接查询其他多维表格里一条记录的标题和阶段，见[与 Agent 协作](agents.zh-CN.md#依赖别的多维表格的任务)。 |
+| `read_events`、`get_event` | 项目在某个游标之后发生的事，`mine` 表示只看与令牌的 Bot 有关的。不会等待新事件，需要长轮询时用 `GET /_/projects/{projectUID}/events`。 |
 | `create_record`、`update_record` | 写记录。新建时没有传的字段取默认值；更新只改传入的字段，`null` 清空字段；限定由其他写入者填写的字段不能修改。 |
 | `add_comment` | 在记录下评论或回复，`<@ID>` 提及成员。 |
 | `write_report` | 汇报任务，仅供 Bot 使用，见 [Agent 任务](#agent-任务)。 |

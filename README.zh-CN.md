@@ -39,7 +39,7 @@ Sayrud 是一款可以自己部署的协作式多维表格，用来整理项目�
 - 提供 REST API 和 [OpenAPI 描述文件](docs/swagger.yaml)。
 - 内置 [MCP Server](docs/mcp.zh-CN.md)，Claude Code、Cursor、Codex 等 Agent 可以用 Bot 身份读写数据，权限单独控制。
 - 从模板创建 Agent 任务看板：把任务指派给 Bot，跟进它的 Report，点一下就能回答它的提问，优先看到需要自己处理的任务，
-  停滞的任务会提醒你。
+  停滞的任务会提醒你。见[与 Agent 协作](docs/agents.zh-CN.md)。
 - 一个收件箱汇总所有多维表格里需要你处理的事：提问、等你处理的任务、提及和指派，站内实时提示，也可以发邮件。
 
 ## 🚀 部署方式

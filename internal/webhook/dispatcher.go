@@ -187,7 +187,7 @@ func (d *Dispatcher) process(ctx context.Context, w *db.Webhook) error {
 			release()
 			return nil
 		}
-		page, err := eventstream.Read(ctx, d.events, w.ProjectID, eventstream.Query{After: cursor, Types: w.EventTypes, TableIDs: w.TableIDs, Limit: 1})
+		page, err := eventstream.Read(ctx, d.events, w.ProjectID, eventstream.Query{After: cursor, Types: w.EventTypes, TableIDs: w.TableIDs, BotID: w.BotID, Limit: 1})
 		if errors.Is(err, eventstream.ErrCursorExpired) {
 			// The events were pruned before they were delivered, skip them and say so.
 			skipped := &db.WebhookDelivery{

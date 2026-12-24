@@ -1,4 +1,4 @@
-/** The event types the writes produce, in the order shown; the reserved types are delivered when the event types are left empty. */
+/** The event types in the order shown, the same as the backend. */
 export const WEBHOOK_EVENT_TYPES = [
   'record.created',
   'record.updated',
@@ -6,6 +6,8 @@ export const WEBHOOK_EVENT_TYPES = [
   'comment.created',
   'comment.updated',
   'comment.deleted',
+  'attention.resolved',
+  'record.action',
   'table.deleted',
 ] as const
 

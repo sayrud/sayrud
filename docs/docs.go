@@ -5327,6 +5327,15 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "me"
+                        ],
+                        "type": "string",
+                        "description": "me: only the events addressed to the calling bot or about its tasks",
+                        "name": "agent",
+                        "in": "query"
+                    },
+                    {
                         "type": "boolean",
                         "description": "Exclude the events written by the caller",
                         "name": "excludeSelf",
@@ -8579,6 +8588,74 @@ const docTemplate = `{
                 }
             }
         },
+        "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/reference": {
+            "get": {
+                "description": "The link opens the record for the members of the project. Everyone else signed in to the site can only look up its title and stage with\nthe link, so it can be used in the tables of other projects. The path is relative to the site.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Get a link referring to a record",
+                "operationId": "getRecordReference",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RecordLink"
+                        }
+                    },
+                    "400": {
+                        "description": "No secret key configured",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/requests": {
             "post": {
                 "description": "Ask the bots or the workflows writing a field for one of its actions, such as stopping a task, or for another value of the field.\nThe record is not changed: a record.action event tells the ones writing the field, and the record shows the request until the field changes or\na bot or a workflow comments on the record, except by a report of progress. A newer request replaces the previous one. Any member may ask.",
@@ -10873,6 +10950,56 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Project not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/references": {
+            "post": {
+                "description": "Returns the current titles and stages of the records, nothing else, also from the projects which the caller has no access to.\nThe links which do not refer to a record of the site, or whose record is deleted, are left out.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Look up the records which links refer to",
+                "operationId": "resolveReferences",
+                "parameters": [
+                    {
+                        "description": "Links",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ResolveReferences"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/RecordReference"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Too many links",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
                         "schema": {
                             "type": "string"
                         }
@@ -15280,6 +15407,13 @@ const docTemplate = `{
                         "type": "integer"
                     }
                 },
+                "agents": {
+                    "description": "Agents are the bots working on the task of the record, in its field with the role agent. An update of the field has the ones before and after it.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
                 "attention": {
                     "description": "Attention is the end of the question of attention.resolved, whose comment is Comment.",
                     "allOf": [
@@ -16031,6 +16165,43 @@ const docTemplate = `{
                 }
             }
         },
+        "RecordLink": {
+            "type": "object",
+            "required": [
+                "path"
+            ],
+            "properties": {
+                "path": {
+                    "description": "Path is relative to the site.",
+                    "type": "string"
+                }
+            }
+        },
+        "RecordReference": {
+            "type": "object",
+            "required": [
+                "link",
+                "title"
+            ],
+            "properties": {
+                "link": {
+                    "description": "Link is the link looked up.",
+                    "type": "string"
+                },
+                "stage": {
+                    "description": "Stage is the stage of an agent task, absent for the other records.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ReferenceStage"
+                        }
+                    ]
+                },
+                "title": {
+                    "description": "Title is the text of the primary field, the UID of the record if it is empty.",
+                    "type": "string"
+                }
+            }
+        },
         "RecordRequest": {
             "type": "object",
             "required": [
@@ -16263,6 +16434,26 @@ const docTemplate = `{
                 }
             }
         },
+        "ReferenceStage": {
+            "type": "object",
+            "required": [
+                "color",
+                "name",
+                "uid"
+            ],
+            "properties": {
+                "color": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "uid": {
+                    "description": "UID is e.g. optWorking or optEnded, it does not change when the option is renamed.",
+                    "type": "string"
+                }
+            }
+        },
         "RequestRecord": {
             "type": "object",
             "required": [
@@ -16333,6 +16524,21 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "integer"
+                    }
+                }
+            }
+        },
+        "ResolveReferences": {
+            "type": "object",
+            "required": [
+                "links"
+            ],
+            "properties": {
+                "links": {
+                    "description": "Links are the links from getRecordReference, at most 100.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
                     }
                 }
             }
@@ -16905,6 +17111,10 @@ const docTemplate = `{
                 "url"
             ],
             "properties": {
+                "botId": {
+                    "description": "BotID only delivers the events addressed to the bot or about its tasks, 0 for all.",
+                    "type": "integer"
+                },
                 "description": {
                     "description": "Description is an optional note of at most 200 characters.",
                     "type": "string"
@@ -18571,6 +18781,7 @@ const docTemplate = `{
         "Webhook": {
             "type": "object",
             "required": [
+                "botId",
                 "createdAt",
                 "description",
                 "disabledAt",
@@ -18588,6 +18799,10 @@ const docTemplate = `{
                 "url"
             ],
             "properties": {
+                "botId": {
+                    "description": "BotID only delivers the events addressed to the bot or about its tasks, 0 for all.",
+                    "type": "integer"
+                },
                 "createdAt": {
                     "type": "string"
                 },

@@ -27,6 +27,8 @@ type Event struct {
 	// Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, whose question is answered or closed by another, or
 	// working on the task of record.action.
 	Addressed []int64 `json:"addressed"`
+	// Agents are the bots working on the task of the record, in its field with the role agent. An update of the field has the ones before and after it.
+	Agents []int64 `json:"agents,omitempty"`
 	// Summary is the event as text in the language of the request, truncated to 500 characters.
 	Summary string `json:"summary"`
 	// Truncated reports the summary or any value is shortened, the full content is read from Ref.

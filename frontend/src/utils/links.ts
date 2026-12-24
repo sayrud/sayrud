@@ -45,6 +45,13 @@ export function completeAddress(text: string): string {
   return /^(?:[a-z\d-]+\.)+[a-z\d-]{2,}(?::\d+)?(?:[/?#]|$)/i.test(t) ? `https://${t}` : t
 }
 
+/** Whether the address refers to a record of this site, whose title and stage can be looked up with it. */
+export function isReference(url: string, origin = window.location.origin): boolean {
+  if (!url.startsWith(`${origin}/base/`)) return false
+  const { searchParams } = new URL(url)
+  return searchParams.has('record') && searchParams.has('ref')
+}
+
 export type LinkKind = 'github_pr' | 'github_issue' | 'github' | 'chat' | 'web'
 
 const GITHUB = /^(?:www\.)?github\.com(?:\/|$)/i

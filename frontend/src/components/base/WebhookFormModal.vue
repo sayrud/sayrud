@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { webhooksApi, type Webhook } from '@/api/webhooks'
 import TokenSecret from '@/components/tokens/TokenSecret.vue'
 import { useSecretGuard } from '@/composables/useSecretGuard'
+import { memberChoices, userName } from '@/utils/directory'
 import {
   SIGNATURE_FORMAT,
   VERIFY_SAMPLE,
@@ -24,7 +25,7 @@ const visible = defineModel<boolean>('visible', { required: true })
 const emit = defineEmits<{ saved: [webhook: Webhook] }>()
 const { t } = useI18n()
 
-const form = reactive({ url: '', description: '', eventTypes: [] as string[], tableUIDs: [] as string[] })
+const form = reactive({ url: '', description: '', eventTypes: [] as string[], tableUIDs: [] as string[], botId: undefined as number | undefined })
 const saving = ref(false)
 const secret = ref('')
 const { copied, requestClose } = useSecretGuard(secret, () => (visible.value = false))
@@ -37,6 +38,7 @@ watch(visible, (open) => {
   form.description = props.webhook?.description ?? ''
   form.eventTypes = selectedEventTypes(props.webhook?.eventTypes ?? [])
   form.tableUIDs = [...(props.webhook?.tableUIDs ?? [])]
+  form.botId = props.webhook?.botId || undefined
 }, { immediate: true })
 
 const urlError = computed(() => (form.url.trim() && !isValidWebhookURL(form.url) ? t('webhookPage.form.urlInvalid') : ''))
@@ -47,6 +49,13 @@ const tableOptions = computed(() => {
   return [...known, ...missing]
 })
 
+/** The bots of the project, and the one chosen even if it has left. */
+const botOptions = computed(() => {
+  const bots = memberChoices({ botsOnly: true }).map((bot) => ({ value: bot.id, label: bot.userName }))
+  if (form.botId && !bots.some((bot) => bot.value === form.botId)) bots.push({ value: form.botId, label: userName(form.botId) })
+  return bots
+})
+
 async function save() {
   if (!valid.value || saving.value) return
   saving.value = true
@@ -55,6 +64,7 @@ async function save() {
     description: form.description.trim(),
     eventTypes: normalizeEventTypes(form.eventTypes),
     tableUIDs: form.tableUIDs,
+    botId: form.botId,
   }
   try {
     if (props.webhook) {
@@ -116,6 +126,9 @@ async function save() {
       </a-form-item>
       <a-form-item field="tableUIDs" :label="t('webhookPage.form.tables')" :help="t('webhookPage.form.tablesHelp')">
         <a-select v-model="form.tableUIDs" :options="tableOptions" multiple allow-clear :placeholder="t('webhookPage.allTables')" />
+      </a-form-item>
+      <a-form-item v-if="botOptions.length" field="botId" :label="t('webhookPage.form.bot')" :help="t('webhookPage.form.botHelp')">
+        <a-select v-model="form.botId" :options="botOptions" allow-clear :placeholder="t('webhookPage.form.allBots')" />
       </a-form-item>
     </a-form>
     <template #footer>

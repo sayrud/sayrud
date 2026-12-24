@@ -21,6 +21,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/eventstream"
 	"github.com/wuhan005/sayrud/internal/form"
 	"github.com/wuhan005/sayrud/internal/i18n"
+	"github.com/wuhan005/sayrud/internal/routeutil"
 	"github.com/wuhan005/sayrud/internal/sso"
 	"github.com/wuhan005/sayrud/internal/webhook"
 )
@@ -60,6 +61,7 @@ func toWebhook(w *db.Webhook, tableUIDs map[int64]string) *dto.Webhook {
 		URL:            w.URL,
 		EventTypes:     lo.Ternary(w.EventTypes == nil, []string{}, []string(w.EventTypes)),
 		TableUIDs:      []string{},
+		BotID:          w.BotID,
 		SecretPrefix:   w.SecretPrefix,
 		FailureCount:   w.FailureCount,
 		FailingSince:   w.FailingSince,
@@ -173,6 +175,24 @@ func webhookConfig(ctx context.Context, project *db.Project, f form.SaveWebhook)
 	return url, description, eventstream.SortedTypes(types), tableIDs, true
 }
 
+// webhookBot checks the bot whose events are delivered is in the project, it writes the response and returns false if not.
+func webhookBot(ctx context.Context, tx dbutil.Transactor, project *db.Project, id int64) bool {
+	if id == 0 {
+		return true
+	}
+	directory, err := routeutil.LoadDirectory(ctx.Request().Context(), gormOf(tx), project.ID)
+	if err != nil {
+		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to load members")
+		_ = ctx.ApiServerError()
+		return false
+	}
+	if user := directory.User(id); user == nil || !user.IsBot() || !directory.IsMember(id) {
+		_ = ctx.ApiError(http.StatusBadRequest, "webhook::bot_not_found")
+		return false
+	}
+	return true
+}
+
 // newWebhookSecret returns a new secret and its sealed form.
 func newWebhookSecret(ctx context.Context) (string, string, bool) {
 	if !sso.SecretsReady() {
@@ -233,10 +253,10 @@ func (webhookRoute) List(ctx context.Context, project *db.Project) error {
 // @Failure 500 {string} string "Internal server error"
 // @ID createWebhook
 // @Router /projects/{projectUID}/webhooks [post]
-func (webhookRoute) Create(ctx context.Context, user *db.User, locale i18n.Locale, project *db.Project, f form.SaveWebhook) error {
+func (webhookRoute) Create(ctx context.Context, tx dbutil.Transactor, user *db.User, locale i18n.Locale, project *db.Project, f form.SaveWebhook) error {
 	c := ctx.Request().Context()
 	url, description, types, tableIDs, ok := webhookConfig(ctx, project, f)
-	if !ok {
+	if !ok || !webhookBot(ctx, tx, project, f.BotID) {
 		return nil
 	}
 	count, err := db.Webhooks.Count(c, project.ID)
@@ -262,6 +282,7 @@ func (webhookRoute) Create(ctx context.Context, user *db.User, locale i18n.Local
 		URL:           url,
 		EventTypes:    datatypes.JSONSlice[string](types),
 		TableIDs:      datatypes.JSONSlice[int64](tableIDs),
+		BotID:         f.BotID,
 		SecretSealed:  sealed,
 		SecretPrefix:  secret[:len(webhookSecretPrefix)+4],
 		Lang:          locale.Lang(),
@@ -329,10 +350,10 @@ func resumeColumns(userID int64) map[string]interface{} {
 // @Failure 500 {string} string "Internal server error"
 // @ID updateWebhook
 // @Router /projects/{projectUID}/webhooks/{webhookUID} [put]
-func (webhookRoute) Update(ctx context.Context, hub *collab.Hub, user *db.User, locale i18n.Locale, project *db.Project, w *db.Webhook, f form.SaveWebhook) error {
+func (webhookRoute) Update(ctx context.Context, tx dbutil.Transactor, hub *collab.Hub, user *db.User, locale i18n.Locale, project *db.Project, w *db.Webhook, f form.SaveWebhook) error {
 	c := ctx.Request().Context()
 	url, description, types, tableIDs, ok := webhookConfig(ctx, project, f)
-	if !ok {
+	if !ok || !webhookBot(ctx, tx, project, f.BotID) {
 		return nil
 	}
 	columns := map[string]interface{}{
@@ -340,6 +361,7 @@ func (webhookRoute) Update(ctx context.Context, hub *collab.Hub, user *db.User, 
 		"description": description,
 		"event_types": datatypes.JSONSlice[string](types),
 		"table_ids":   datatypes.JSONSlice[int64](tableIDs),
+		"bot_id":      f.BotID,
 		"lang":        locale.Lang(),
 		"updated_by":  user.ID,
 	}

@@ -1432,6 +1432,8 @@ const es: typeof zhCN = {
     updatedAt: 'Modificado por última vez el {time}',
     tabDetail: 'Detalles',
     tabHistory: 'Historial',
+    copyReference: 'Copiar enlace al registro',
+    referenceCopied: 'Copiado. En un campo URL de otra base, el enlace muestra el título y la etapa',
   },
   comments: {
     title: 'Comentarios',
@@ -1516,6 +1518,7 @@ const es: typeof zhCN = {
     preview: 'Vista previa',
     markdownHint: 'Admite Markdown',
     nothingToPreview: 'No hay nada que previsualizar',
+    referenceHint: 'Registro de otra base: sin acceso solo se ven su título y su etapa',
   },
   relation: {
     search: 'Buscar registros por título',
@@ -2082,8 +2085,8 @@ const es: typeof zhCN = {
       commentUpdated: 'Comentario editado',
       commentDeleted: 'Comentario eliminado',
       tableDeleted: 'Tabla eliminada',
-      attentionResolved: 'Attention resuelta',
-      recordAction: 'Acción de tarjeta',
+      attentionResolved: 'Pregunta respondida o retirada',
+      recordAction: 'Acción solicitada',
       ping: 'Solicitud de prueba',
     },
     form: {
@@ -2098,6 +2101,9 @@ const es: typeof zhCN = {
       allEventsHelp: 'Todos seleccionados: también se entregarán los tipos que se añadan más adelante',
       tables: 'Tablas',
       tablesHelp: 'Déjalo vacío para todas las tablas',
+      bot: 'Bot',
+      allBots: 'Todos los eventos',
+      botHelp: 'Con un bot, solo se envían los eventos dirigidos a él o relacionados con sus tareas',
     },
     verify: {
       title: 'Cómo verificar la firma',

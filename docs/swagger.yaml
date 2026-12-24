@@ -2738,6 +2738,13 @@ definitions:
         items:
           type: integer
         type: array
+      agents:
+        description: Agents are the bots working on the task of the record, in its
+          field with the role agent. An update of the field has the ones before and
+          after it.
+        items:
+          type: integer
+        type: array
       attention:
         allOf:
         - $ref: '#/definitions/ProjectEventAttention'
@@ -3307,6 +3314,31 @@ definitions:
     - fieldType
     - fieldUID
     type: object
+  RecordLink:
+    properties:
+      path:
+        description: Path is relative to the site.
+        type: string
+    required:
+    - path
+    type: object
+  RecordReference:
+    properties:
+      link:
+        description: Link is the link looked up.
+        type: string
+      stage:
+        allOf:
+        - $ref: '#/definitions/ReferenceStage'
+        description: Stage is the stage of an agent task, absent for the other records.
+      title:
+        description: Title is the text of the primary field, the UID of the record
+          if it is empty.
+        type: string
+    required:
+    - link
+    - title
+    type: object
   RecordRequest:
     properties:
       actionUID:
@@ -3471,6 +3503,21 @@ definitions:
       workflowId:
         type: integer
     type: object
+  ReferenceStage:
+    properties:
+      color:
+        type: integer
+      name:
+        type: string
+      uid:
+        description: UID is e.g. optWorking or optEnded, it does not change when the
+          option is renamed.
+        type: string
+    required:
+    - color
+    - name
+    - uid
+    type: object
   RequestRecord:
     properties:
       actionUID:
@@ -3524,6 +3571,16 @@ definitions:
     required:
     - userIDs
     - workflowIDs
+    type: object
+  ResolveReferences:
+    properties:
+      links:
+        description: Links are the links from getRecordReference, at most 100.
+        items:
+          type: string
+        type: array
+    required:
+    - links
     type: object
   ResolvedLinkShare:
     properties:
@@ -3970,6 +4027,10 @@ definitions:
     type: object
   SaveWebhook:
     properties:
+      botId:
+        description: BotID only delivers the events addressed to the bot or about
+          its tasks, 0 for all.
+        type: integer
       description:
         description: Description is an optional note of at most 200 characters.
         type: string
@@ -5218,6 +5279,10 @@ definitions:
     type: object
   Webhook:
     properties:
+      botId:
+        description: BotID only delivers the events addressed to the bot or about
+          its tasks, 0 for all.
+        type: integer
       createdAt:
         type: string
       description:
@@ -5271,6 +5336,7 @@ definitions:
       url:
         type: string
     required:
+    - botId
     - createdAt
     - description
     - disabledAt
@@ -10266,6 +10332,13 @@ paths:
         in: query
         name: tables
         type: string
+      - description: 'me: only the events addressed to the calling bot or about its
+          tasks'
+        enum:
+        - me
+        in: query
+        name: agent
+        type: string
       - description: Exclude the events written by the caller
         in: query
         name: excludeSelf
@@ -12310,6 +12383,54 @@ paths:
       summary: Close a question
       tags:
       - Record comments
+  /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/reference:
+    get:
+      description: |-
+        The link opens the record for the members of the project. Everyone else signed in to the site can only look up its title and stage with
+        the link, so it can be used in the tables of other projects. The path is relative to the site.
+      operationId: getRecordReference
+      parameters:
+      - description: Project UID
+        in: path
+        name: projectUID
+        required: true
+        type: string
+      - description: Table UID
+        in: path
+        name: tableUID
+        required: true
+        type: string
+      - description: Record UID
+        in: path
+        name: recordUID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/RecordLink'
+        "400":
+          description: No secret key configured
+          schema:
+            type: string
+        "403":
+          description: Permission denied
+          schema:
+            type: string
+        "404":
+          description: Project, table or record not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Get a link referring to a record
+      tags:
+      - Records
   /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/requests:
     post:
       consumes:
@@ -14107,6 +14228,41 @@ paths:
       summary: Collaborate on the project over WebSocket
       tags:
       - Collaboration
+  /references:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Returns the current titles and stages of the records, nothing else, also from the projects which the caller has no access to.
+        The links which do not refer to a record of the site, or whose record is deleted, are left out.
+      operationId: resolveReferences
+      parameters:
+      - description: Links
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/ResolveReferences'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/RecordReference'
+            type: array
+        "400":
+          description: Too many links
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Look up the records which links refer to
+      tags:
+      - Records
   /setup/admin:
     post:
       consumes:

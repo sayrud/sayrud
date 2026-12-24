@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -112,6 +113,8 @@ type ProjectEvent struct {
 
 // ProjectEventData is the content of an event: the changes of a record event, the structure of a comment event, or the name of a deleted table.
 type ProjectEventData struct {
+	// Agents are the bots in the agent field of the record, an update counts the ones before and after it.
+	Agents    []int64               `json:"agents,omitempty"`
 	Changes   []*ProjectEventChange `json:"changes,omitempty"`
 	RootID    int64                 `json:"rootId,omitempty"`
 	ReplyToID int64                 `json:"replyToId,omitempty"`
@@ -156,6 +159,8 @@ type ListProjectEventsOptions struct {
 	Types []string
 	// TableIDs are the tables to match, empty for all.
 	TableIDs []int64
+	// BotID matches the events addressed to the bot or about its tasks, 0 for all.
+	BotID int64
 	// ExcludeUserID excludes the events written by the user if not 0.
 	ExcludeUserID int64
 	// Limit is the maximum number of the events.
@@ -241,6 +246,10 @@ func (db *projectEvents) List(ctx context.Context, projectID int64, opts ListPro
 	}
 	if len(opts.TableIDs) > 0 {
 		q = q.Where("table_id IN ?", opts.TableIDs)
+	}
+	if opts.BotID != 0 {
+		bot := fmt.Sprintf("[%d]", opts.BotID)
+		q = q.Where("(addressed @> ? OR data -> 'agents' @> ?)", bot, bot)
 	}
 	if opts.ExcludeUserID != 0 {
 		q = q.Where("actor_user_id <> ?", opts.ExcludeUserID)

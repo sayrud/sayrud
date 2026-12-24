@@ -1432,6 +1432,8 @@ const de: typeof zhCN = {
     updatedAt: 'Zuletzt geändert am {time}',
     tabDetail: 'Details',
     tabHistory: 'Verlauf',
+    copyReference: 'Link zum Datensatz kopieren',
+    referenceCopied: 'Kopiert. In einem URL-Feld einer anderen Base zeigt der Link Titel und Phase',
   },
   comments: {
     title: 'Kommentare',
@@ -1516,6 +1518,7 @@ const de: typeof zhCN = {
     preview: 'Vorschau',
     markdownHint: 'Unterstützt Markdown',
     nothingToPreview: 'Keine Vorschau verfügbar',
+    referenceHint: 'Datensatz einer anderen Base: Ohne Zugriff sind nur Titel und Phase zu sehen',
   },
   relation: {
     search: 'Einträge nach Titel suchen',
@@ -2082,8 +2085,8 @@ const de: typeof zhCN = {
       commentUpdated: 'Kommentar bearbeitet',
       commentDeleted: 'Kommentar gelöscht',
       tableDeleted: 'Tabelle gelöscht',
-      attentionResolved: 'Attention gelöst',
-      recordAction: 'Kartenaktion',
+      attentionResolved: 'Frage beantwortet oder zurückgezogen',
+      recordAction: 'Aktion angefordert',
       ping: 'Testanfrage',
     },
     form: {
@@ -2098,6 +2101,9 @@ const de: typeof zhCN = {
       allEventsHelp: 'Alle ausgewählt: Später hinzukommende Ereignistypen werden ebenfalls zugestellt',
       tables: 'Tabellen',
       tablesHelp: 'Leer lassen für alle Tabellen',
+      bot: 'Bot',
+      allBots: 'Alle Ereignisse',
+      botHelp: 'Mit einem Bot werden nur Ereignisse gesendet, die sich an ihn richten oder seine Aufgaben betreffen',
     },
     verify: {
       title: 'So prüfen Sie die Signatur',

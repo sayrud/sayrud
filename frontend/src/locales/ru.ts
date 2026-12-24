@@ -1432,6 +1432,8 @@ const ru: typeof zhCN = {
     updatedAt: 'Изменено {time}',
     tabDetail: 'Подробности',
     tabHistory: 'История',
+    copyReference: 'Скопировать ссылку на запись',
+    referenceCopied: 'Скопировано. В поле URL другой базы ссылка показывает название и этап',
   },
   comments: {
     title: 'Комментарии',
@@ -1516,6 +1518,7 @@ const ru: typeof zhCN = {
     preview: 'Просмотр',
     markdownHint: 'Поддерживается Markdown',
     nothingToPreview: 'Нечего показать',
+    referenceHint: 'Запись другой базы: без доступа видны только её название и этап',
   },
   relation: {
     search: 'Поиск записей по названию',
@@ -2082,8 +2085,8 @@ const ru: typeof zhCN = {
       commentUpdated: 'Комментарий изменён',
       commentDeleted: 'Комментарий удалён',
       tableDeleted: 'Таблица удалена',
-      attentionResolved: 'Attention решена',
-      recordAction: 'Действие карточки',
+      attentionResolved: 'Вопрос закрыт',
+      recordAction: 'Запрошено действие',
       ping: 'Тестовый запрос',
     },
     form: {
@@ -2098,6 +2101,9 @@ const ru: typeof zhCN = {
       allEventsHelp: 'Выбраны все: типы, добавленные позже, тоже будут доставляться',
       tables: 'Таблицы',
       tablesHelp: 'Оставьте пустым для всех таблиц',
+      bot: 'Бот',
+      allBots: 'Все события',
+      botHelp: 'Если выбран бот, отправляются только события, адресованные ему или связанные с его задачами',
     },
     verify: {
       title: 'Как проверить подпись',

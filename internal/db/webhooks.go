@@ -95,6 +95,8 @@ type Webhook struct {
 	EventTypes datatypes.JSONSlice[string] `gorm:"type:jsonb;not null"`
 	// TableIDs are the tables delivered, empty for all.
 	TableIDs datatypes.JSONSlice[int64] `gorm:"type:jsonb;not null"`
+	// BotID only delivers the events addressed to the bot or about its tasks, 0 for all.
+	BotID int64 `gorm:"not null;default:0"`
 	// SecretSealed is the signing secret encrypted like the credentials, SecretPrefix tells it apart.
 	SecretSealed string `gorm:"type:text;not null"`
 	SecretPrefix string `gorm:"type:varchar(16);not null"`

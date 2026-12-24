@@ -271,6 +271,9 @@ func New(opts Options) *flamego.Flame {
 			f.Post("/done", form.Bind(form.DoneInbox{}), api.Inbox.Done)
 		}, api.Auth.Authenticator)
 
+		// The links tell the titles and the stages of the records to everyone signed in.
+		f.Post("/references", api.Auth.TokenAuthenticator, form.Bind(form.ResolveReferences{}), api.Schemaless.ResolveReferences)
+
 		// The MCP server for the agents, the SDK responds 405 to the other methods than POST.
 		f.Any("/mcp", api.Auth.TokenOnly, api.MCP.Serve)
 
@@ -431,6 +434,7 @@ func New(opts Options) *flamego.Flame {
 								})
 								// They are requests to the writers of the fields, so any member may make them, as with the comments.
 								f.Post("/requests", middleware.Idempotency, form.Bind(form.RequestRecord{}), api.Schemaless.RequestRecord)
+								f.Get("/reference", api.Schemaless.GetRecordReference)
 								f.Get("/changes", api.Schemaless.ListChanges)
 								f.Get("/changes/{changeID}", api.Schemaless.GetChange)
 								f.Get("/timeline", api.Schemaless.Timeline)

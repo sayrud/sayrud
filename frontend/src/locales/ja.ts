@@ -1432,6 +1432,8 @@ const ja: typeof zhCN = {
     updatedAt: '{time} に最終更新',
     tabDetail: '詳細',
     tabHistory: '履歴',
+    copyReference: 'レコードへのリンクをコピー',
+    referenceCopied: 'コピーしました。他のベースの URL フィールドに貼り付けると、タイトルとステージが表示されます',
   },
   comments: {
     title: 'コメント',
@@ -1516,6 +1518,7 @@ const ja: typeof zhCN = {
     preview: 'プレビュー',
     markdownHint: 'Markdown に対応',
     nothingToPreview: 'プレビューする内容がありません',
+    referenceHint: '他のベースのレコードです。アクセス権がない場合はタイトルとステージのみ表示されます',
   },
   relation: {
     search: 'タイトルでレコードを検索',
@@ -2082,8 +2085,8 @@ const ja: typeof zhCN = {
       commentUpdated: 'コメント編集',
       commentDeleted: 'コメント削除',
       tableDeleted: 'テーブル削除',
-      attentionResolved: 'Attention 解決',
-      recordAction: 'カードアクション',
+      attentionResolved: '質問の回答・取り下げ',
+      recordAction: 'アクションのリクエスト',
       ping: 'テストリクエスト',
     },
     form: {
@@ -2098,6 +2101,9 @@ const ja: typeof zhCN = {
       allEventsHelp: 'すべて選択中：今後追加されるイベントタイプも配信されます',
       tables: 'テーブル',
       tablesHelp: '空欄の場合はすべてのテーブル',
+      bot: 'Bot',
+      allBots: 'すべてのイベント',
+      botHelp: 'Bot を選ぶと、その Bot 宛て、またはその Bot のタスクに関するイベントだけを送信します',
     },
     verify: {
       title: '署名の検証方法',

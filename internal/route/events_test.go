@@ -37,6 +37,7 @@ type eventPage struct {
 				UserID int64
 			}
 			Addressed []int64
+			Agents    []int64
 			Summary   string
 			Ref       string
 			Changes   []struct {
@@ -131,6 +132,41 @@ func (f *eventsFixture) createRecord(auth, title string, header ...string) strin
 	var created struct{ Data struct{ UID string } }
 	require.NoError(f.t, json.Unmarshal(response.Body.Bytes(), &created))
 	return created.Data.UID
+}
+
+func TestEventsOfOneBot(t *testing.T) {
+	ctx := context.Background()
+	f := newMCPFixture(t)
+	agent, err := db.SLFields.Create(ctx, db.CreateSLFieldOptions{SLTableID: f.table.ID, Label: "Agent", Type: db.MemberFieldType, Role: db.FieldRoleAgent, Metadata: map[string]interface{}{}})
+	require.NoError(t, err)
+	_, start := f.events(f.botEvents, "")
+	mine, others := f.createRecord(f.token, "mine"), f.createRecord(f.token, "others")
+	response := call(t, f.router, f.token, http.MethodPut, f.base+"/tables/"+f.table.UID+"/records/"+mine, fmt.Sprintf(`{"data":{"%s":"mine","%s":[%d]}}`, f.field.UID, agent.UID, f.bot.ID))
+	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+	for _, uid := range []string{mine, others} {
+		response = call(t, f.router, f.token, http.MethodPost, f.base+"/tables/"+f.table.UID+"/records/"+uid+"/comments", `{"body":"one more thing"}`)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	}
+
+	all, page := f.read(f.botEvents, start.Data.Next), f.read(f.botEvents, start.Data.Next, "agent", "me")
+	assert.Len(t, all.Data.Events, 5)
+	require.Len(t, page.Data.Events, 2)
+	assert.Equal(t, []string{db.EventRecordUpdated, db.EventCommentCreated}, []string{page.Data.Events[0].Type, page.Data.Events[1].Type})
+	assert.Equal(t, []int64{f.bot.ID}, page.Data.Events[1].Agents)
+	assert.Empty(t, page.Data.Events[1].Addressed, "nothing is asked of it")
+	assert.Equal(t, all.Data.Next, page.Data.Next, "the position passes the events of the others")
+	c := f.connect(f.botAll)
+	var read struct{ Events []struct{ RecordUID string } }
+	c.call("read_events", args{"after": start.Data.Next, "mine": true}, &read)
+	assert.Len(t, read.Events, 2)
+
+	owner := f.tokenOf(f.owner, allScopes)
+	for query, message := range map[string]string{"agent=me": "Only bots work on tasks", "agent=4": "agent must be me"} {
+		code, page := f.events(owner, query)
+		assert.Equal(t, http.StatusBadRequest, code)
+		assert.Contains(t, page.Msg, message)
+	}
+	assert.Contains(t, f.connect(owner).fail("read_events", args{"mine": true}), "Only bots work on tasks")
 }
 
 func TestEventStreamRoutes(t *testing.T) {
@@ -415,7 +451,7 @@ func TestWebhookRoutes(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, call(t, f.router, f.token, http.MethodPost, hooks, body).Code, "a token can not create a webhook")
 	assert.Equal(t, http.StatusForbidden, call(t, f.router, f.token, http.MethodGet, hooks, "").Code, "a token can not read the webhooks")
 	assert.Equal(t, http.StatusForbidden, call(t, f.router, "session:"+editorSession, http.MethodGet, hooks, "").Code, "an editor can not manage webhooks")
-	for _, bad := range []string{`{"url":"ftp://x"}`, `{"url":"https://a:b@x"}`, `{"url":"https://x","eventTypes":["nope"]}`, `{"url":"https://x","tableUIDs":["tblnope"]}`} {
+	for _, bad := range []string{fmt.Sprintf(`{"url":"https://x","botId":%d}`, f.owner.ID), `{"url":"https://x","botId":999}`, `{"url":"ftp://x"}`, `{"url":"https://a:b@x"}`, `{"url":"https://x","eventTypes":["nope"]}`, `{"url":"https://x","tableUIDs":["tblnope"]}`} {
 		assert.Equal(t, http.StatusBadRequest, call(t, f.router, session, http.MethodPost, hooks, bad).Code, bad)
 	}
 
@@ -491,8 +527,9 @@ func TestWebhookRoutes(t *testing.T) {
 	<-bodies
 	assert.Equal(t, http.StatusNotFound, call(t, f.router, session, http.MethodGet, hooks+"/"+hook.UID+"/deliveries/999999", "").Code)
 
-	paused := call(t, f.router, session, http.MethodPut, hooks+"/"+hook.UID, `{"url":"`+receiver.URL+`/hook","enabled":false}`)
+	paused := call(t, f.router, session, http.MethodPut, hooks+"/"+hook.UID, fmt.Sprintf(`{"url":"%s/hook","enabled":false,"botId":%d}`, receiver.URL, f.bot.ID))
 	require.Equal(t, http.StatusOK, paused.Code, paused.Body.String())
+	assert.Contains(t, paused.Body.String(), fmt.Sprintf(`"botId":%d`, f.bot.ID))
 	assert.Contains(t, paused.Body.String(), `"status":"paused"`)
 	assert.Contains(t, paused.Body.String(), `"eventTypes":[]`)
 	resumed := call(t, f.router, session, http.MethodPost, hooks+"/"+hook.UID+"/resume", `{"skipBacklog":true}`)

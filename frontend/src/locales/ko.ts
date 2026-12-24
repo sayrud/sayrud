@@ -1432,6 +1432,8 @@ const ko: typeof zhCN = {
     updatedAt: '{time}에 마지막 수정',
     tabDetail: '상세',
     tabHistory: '기록',
+    copyReference: '레코드 링크 복사',
+    referenceCopied: '복사했습니다. 다른 베이스의 URL 필드에 붙여 넣으면 제목과 단계가 표시됩니다',
   },
   comments: {
     title: '댓글',
@@ -1516,6 +1518,7 @@ const ko: typeof zhCN = {
     preview: '미리보기',
     markdownHint: 'Markdown 지원',
     nothingToPreview: '미리 볼 내용이 없습니다',
+    referenceHint: '다른 베이스의 레코드입니다. 권한이 없으면 제목과 단계만 보입니다',
   },
   relation: {
     search: '제목으로 레코드 검색',
@@ -2082,8 +2085,8 @@ const ko: typeof zhCN = {
       commentUpdated: '댓글 수정',
       commentDeleted: '댓글 삭제',
       tableDeleted: '테이블 삭제',
-      attentionResolved: 'Attention 해결',
-      recordAction: '카드 동작',
+      attentionResolved: '질문 답변 또는 철회',
+      recordAction: '동작 요청',
       ping: '테스트 요청',
     },
     form: {
@@ -2098,6 +2101,9 @@ const ko: typeof zhCN = {
       allEventsHelp: '모두 선택됨: 나중에 추가되는 이벤트 유형도 전송됩니다',
       tables: '테이블',
       tablesHelp: '비워 두면 모든 테이블',
+      bot: 'Bot',
+      allBots: '모든 이벤트',
+      botHelp: 'Bot을 선택하면 그 Bot을 향한 이벤트나 그 Bot의 작업에 관한 이벤트만 보냅니다',
     },
     verify: {
       title: '서명 검증 방법',

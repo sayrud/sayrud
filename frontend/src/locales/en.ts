@@ -1432,6 +1432,8 @@ const en: typeof zhCN = {
     updatedAt: 'Last modified {time}',
     tabDetail: 'Details',
     tabHistory: 'History',
+    copyReference: 'Copy link to the record',
+    referenceCopied: 'Copied. In a URL field of another base, the link shows the title and the stage',
   },
   comments: {
     title: 'Comments',
@@ -1516,6 +1518,7 @@ const en: typeof zhCN = {
     preview: 'Preview',
     markdownHint: 'Supports Markdown',
     nothingToPreview: 'Nothing to preview',
+    referenceHint: 'A record of another base: without access, only its title and stage are shown',
   },
   relation: {
     search: 'Search records by title',
@@ -2082,8 +2085,8 @@ const en: typeof zhCN = {
       commentUpdated: 'Comment edited',
       commentDeleted: 'Comment deleted',
       tableDeleted: 'Table deleted',
-      attentionResolved: 'Attention resolved',
-      recordAction: 'Card action',
+      attentionResolved: 'Question answered or withdrawn',
+      recordAction: 'Action requested',
       ping: 'Test request',
     },
     form: {
@@ -2098,6 +2101,9 @@ const en: typeof zhCN = {
       allEventsHelp: 'All selected: the event types added later are delivered too',
       tables: 'Tables',
       tablesHelp: 'Leave empty for all tables',
+      bot: 'Bot',
+      allBots: 'All events',
+      botHelp: 'With a bot, only the events addressed to it or about its tasks are sent',
     },
     verify: {
       title: 'How to verify the signature',

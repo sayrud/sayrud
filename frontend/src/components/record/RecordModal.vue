@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, ChevronUp, Copy, Ellipsis, Lock, Plus, Trash, X } from '@lucide/vue'
+import { Message } from '@arco-design/web-vue'
+import { ChevronDown, ChevronRight, ChevronUp, Copy, Ellipsis, Link2, Lock, Plus, Trash, X } from '@lucide/vue'
 import dayjs from 'dayjs'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { recordsApi } from '@/api/bitable'
 import FieldValueEditor from '@/components/cell/FieldValueEditor.vue'
 import MemberTag from '@/components/cell/MemberTag.vue'
 import FieldTypeIcon from '@/components/field/FieldTypeIcon.vue'
@@ -97,6 +99,15 @@ function addField(e: MouseEvent) {
   store.openFieldEditor({ mode: 'create', anchor: { x: r.left, y: r.top, width: r.width, height: r.height } })
 }
 
+async function copyReference() {
+  try {
+    await navigator.clipboard.writeText(await recordsApi.reference(store.project!.uid, store.activeTableUID, record.value!.uid))
+    Message.success(t('record.referenceCopied'))
+  } catch (e) {
+    Message.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
 function onKey(e: KeyboardEvent) {
   if (!state.value) return
   const t = e.target as HTMLElement
@@ -135,6 +146,7 @@ onBeforeUnmount(() => {
           <span v-if="index >= 0" class="pos">{{ index + 1 }} / {{ list.length }}</span>
         </div>
         <span class="spacer" />
+        <button v-if="collaborative" class="icon-btn" :title="t('record.copyReference')" :aria-label="t('record.copyReference')" @click="copyReference"><Link2 :size="16" /></button>
         <button v-if="store.canEdit" class="icon-btn" @click="openMore"><Ellipsis :size="16" /></button>
         <button class="icon-btn" @click="close"><X :size="16" /></button>
       </div>

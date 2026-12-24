@@ -1432,6 +1432,8 @@ const zhTW: typeof zhCN = {
     updatedAt: '最後修改於 {time}',
     tabDetail: '詳情',
     tabHistory: '歷史',
+    copyReference: '複製引用連結',
+    referenceCopied: '已複製，貼到其他多維表格的連結欄位會顯示標題和階段',
   },
   comments: {
     title: '評論',
@@ -1516,6 +1518,7 @@ const zhTW: typeof zhCN = {
     preview: '預覽',
     markdownHint: '支援 Markdown',
     nothingToPreview: '沒有可預覽的內容',
+    referenceHint: '其他多維表格的記錄，沒有權限時只能看到標題和階段',
   },
   relation: {
     search: '按標題搜尋記錄',
@@ -2082,8 +2085,8 @@ const zhTW: typeof zhCN = {
       commentUpdated: '編輯留言',
       commentDeleted: '刪除留言',
       tableDeleted: '刪除資料表',
-      attentionResolved: 'Attention 已解決',
-      recordAction: '卡片動作',
+      attentionResolved: '提問已回答或撤回',
+      recordAction: '請求動作',
       ping: '測試請求',
     },
     form: {
@@ -2098,6 +2101,9 @@ const zhTW: typeof zhCN = {
       allEventsHelp: '已全選，日後新增的事件類型也會投遞',
       tables: '資料表',
       tablesHelp: '不選表示全部資料表',
+      bot: 'Bot',
+      allBots: '所有事件',
+      botHelp: '選擇 Bot 後，只傳送請求它處理的、或與它的任務有關的事件',
     },
     verify: {
       title: '如何驗證簽名',

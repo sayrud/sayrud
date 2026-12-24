@@ -31,6 +31,7 @@ type pendingEvent struct {
 	asker int64
 	// action is what is asked of the agents of the task.
 	action *db.ProjectEventAction
+	// agents are the bots in the agent field of the record, which are only read by flush unless something is asked of them.
 	agents []int64
 }
 
@@ -185,7 +186,11 @@ func (e *txEvents) flush(ctx context.Context, tx *gorm.DB) error {
 		return nil
 	}
 	userIDs := []int64{}
+	if err := e.loadAgents(ctx, tx); err != nil {
+		return err
+	}
 	for _, p := range e.pending {
+		userIDs = append(userIDs, p.agents...)
 		if p.origin.WorkflowID == 0 && p.origin.UserID != 0 {
 			userIDs = append(userIDs, p.origin.UserID)
 		}
@@ -258,6 +263,7 @@ func (e *txEvents) flush(ctx context.Context, tx *gorm.DB) error {
 		default:
 			data.TableName = p.table.Name
 		}
+		data.Agents = lo.Filter(lo.Uniq(p.agents), func(id int64, _ int) bool { return bots[id] })
 		// The writer never addresses itself.
 		addressed = lo.Without(lo.Uniq(addressed), event.ActorUserID)
 		event.Addressed = datatypes.JSONSlice[int64](addressed)
@@ -272,6 +278,37 @@ func (e *txEvents) flush(ctx context.Context, tx *gorm.DB) error {
 		return errors.Wrap(err, "append events")
 	}
 	e.flushed = true
+	return nil
+}
+
+// loadAgents reads who works on the tasks of the events. An update also counts who did before it, so that a bot learns that its task is given to another.
+func (e *txEvents) loadAgents(ctx context.Context, tx *gorm.DB) error {
+	commented := map[int64]*db.SLRecord{}
+	for _, p := range e.pending {
+		if p.record == nil && p.comment == nil {
+			continue
+		}
+		fields, err := e.fieldsOf(ctx, tx, p.table)
+		if err != nil {
+			return err
+		}
+		field := fields.ByRole(db.FieldRoleAgent)
+		if field == nil {
+			continue
+		}
+		if p.record != nil {
+			p.agents = append(memberIDsOf(p.record.Record.Data, field.UID), memberIDsOf(p.record.Previous, field.UID)...)
+			continue
+		}
+		record, ok := commented[p.comment.SLRecordID]
+		if !ok {
+			if record, err = db.NewSLRecordsStore(tx).GetByID(ctx, p.comment.SLRecordID); err != nil {
+				return errors.Wrap(err, "get record")
+			}
+			commented[record.ID] = record
+		}
+		p.agents = memberIDsOf(record.Data, field.UID)
+	}
 	return nil
 }
 

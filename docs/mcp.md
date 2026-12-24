@@ -28,7 +28,7 @@ The scopes decide which tools the agent sees:
 
 | Scope | Tools |
 | --- | --- |
-| `read` | `list_projects`, `list_tables`, `list_members`, `get_table_schema`, `query_records`, `get_record`, `get_record_timeline`, `get_timeline_item` |
+| `read` | `list_projects`, `list_tables`, `list_members`, `get_table_schema`, `query_records`, `get_record`, `get_record_timeline`, `get_timeline_item`, `get_reference` |
 | `write` | `create_record`, `update_record`, `add_comment`, and for bots `write_report`, `ask_question`, `close_question` |
 | `events` | `read_events`, `get_event` |
 
@@ -135,7 +135,8 @@ curl https://sayrud.example.com/_/mcp \
 | `get_record` | One record with complete values. |
 | `get_record_timeline` | Comments and field changes of a record in one timeline. |
 | `get_timeline_item` | Full text of a comment, or the complete old and new values of a change. |
-| `read_events`, `get_event` | What happened in a project after a cursor. It does not wait for new events; to long-poll, use `GET /_/projects/{projectUID}/events`. |
+| `get_reference` | Title and stage of a record in another base, by a link to it. See [Working with agents](agents.md#tasks-which-depend-on-another-base). |
+| `read_events`, `get_event` | What happened in a project after a cursor; with `mine` only what concerns the bot of the token. It does not wait for new events; to long-poll, use `GET /_/projects/{projectUID}/events`. |
 | `create_record`, `update_record` | Write records. A new record takes the default values of the fields left out, and an update changes only the fields it is given, and `null` clears one. A field limited to other writers can not be changed. |
 | `add_comment` | Comment on a record or reply. `<@ID>` mentions a member. |
 | `write_report` | Report on a task, only for bots. See [Agent tasks](#agent-tasks). |

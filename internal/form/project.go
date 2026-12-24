@@ -54,6 +54,8 @@ type SaveWebhook struct {
 	EventTypes []string `json:"eventTypes"`
 	// TableUIDs are the tables delivered, empty for all.
 	TableUIDs []string `json:"tableUIDs"`
+	// BotID only delivers the events addressed to the bot or about its tasks, 0 for all.
+	BotID int64 `json:"botId,omitempty"`
 	// Enabled pauses the webhook when false and resumes it from where it stopped when true, it is ignored when creating.
 	Enabled *bool `json:"enabled,omitempty"`
 } // @name SaveWebhook

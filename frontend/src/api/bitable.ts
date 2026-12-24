@@ -105,6 +105,9 @@ export const recordsApi = {
   request: async (projectUID: string, tableUID: string, recordUID: string, request: RequestRecord, idempotencyKey: string) => {
     await client.projects.requestRecord(projectUID, tableUID, recordUID, request, { headers: { 'Idempotency-Key': idempotencyKey } })
   },
+  /** The address referring to the record, by which people without access to it can look up its title and stage. */
+  reference: async (projectUID: string, tableUID: string, recordUID: string) =>
+    window.location.origin + (await client.projects.getRecordReference(projectUID, tableUID, recordUID)).data.path,
 }
 
 export const syncApi = {

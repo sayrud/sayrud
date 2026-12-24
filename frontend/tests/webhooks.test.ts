@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import {
@@ -20,11 +21,16 @@ test('webhook URLs follow the server rules', () => {
   }
 })
 
+test('every event type of the backend can be chosen', () => {
+  const source = readFileSync(new URL('../../internal/db/project_events.go', import.meta.url), 'utf8')
+  assert.deepEqual([...WEBHOOK_EVENT_TYPES].sort(), [...source.matchAll(/^\tEvent\w+ += "(\w+\.\w+)"$/gm)].map((m) => m[1]).sort())
+})
+
 test('selecting all the event types saves empty to deliver everything', () => {
   assert.deepEqual(normalizeEventTypes([...WEBHOOK_EVENT_TYPES]), [])
-  assert.deepEqual(normalizeEventTypes(['comment.created', 'record.created', 'record.action']), ['record.created', 'comment.created'])
+  assert.deepEqual(normalizeEventTypes(['comment.created', 'record.created', 'file.created']), ['record.created', 'comment.created'])
   assert.deepEqual(selectedEventTypes([]), [...WEBHOOK_EVENT_TYPES])
-  assert.deepEqual(selectedEventTypes(['record.deleted', 'record.action']), ['record.deleted'])
+  assert.deepEqual(selectedEventTypes(['record.deleted', 'file.created']), ['record.deleted'])
 })
 
 test('webhook statuses', () => {

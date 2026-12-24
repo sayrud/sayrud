@@ -11,6 +11,7 @@ import PageHeader from '@/components/console/PageHeader.vue'
 import SettingsSection from '@/components/console/SettingsSection.vue'
 import TokenSecret from '@/components/tokens/TokenSecret.vue'
 import { useSecretGuard } from '@/composables/useSecretGuard'
+import { userName } from '@/utils/directory'
 import { canResume, webhookHost, webhookStatusColor } from '@/utils/webhooks'
 
 import WebhookDeliveriesDrawer from './WebhookDeliveriesDrawer.vue'
@@ -111,6 +112,7 @@ function pause(webhook: Webhook) {
       description: webhook.description,
       eventTypes: webhook.eventTypes,
       tableUIDs: webhook.tableUIDs,
+      botId: webhook.botId,
       enabled: false,
     }))
     Message.success(t('webhookPage.paused'))
@@ -238,6 +240,7 @@ onBeforeUnmount(() => { request++ })
             <a-space v-else :size="4" wrap>
               <a-tag v-for="uid in record.tableUIDs" :key="uid" size="small">{{ tableName(uid) }}</a-tag>
             </a-space>
+            <div v-if="record.botId" class="text-desc status-note">{{ t('webhookPage.form.bot') }} · {{ userName(record.botId) }}</div>
           </template>
           <template #status="{ record }">
             <a-tag :color="webhookStatusColor(record.status)">{{ statusLabel(t, record.status) }}</a-tag>
