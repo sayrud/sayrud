@@ -13,8 +13,10 @@ import type {
   WorkflowRun,
   WorkflowSpec,
 } from '@/types/workflow'
-import type { WorkflowSpec as GeneratedSpec } from './api'
+import type { CredentialUse, WorkflowSpec as GeneratedSpec } from './api'
 import { client } from './client'
+
+export type { CredentialUse }
 
 /** Request to save a credential: empty Secrets keep the saved values, and the fields in ClearSecrets are cleared. */
 export interface SaveCredentialRequest {
@@ -117,6 +119,8 @@ export const credentialsApi = {
   remove: async (projectUID: string, credentialUID: string) => {
     await client.projects.deleteCredential(projectUID, credentialUID)
   },
+  /** The requests which the bots have sent with an http credential, older than the cursor. */
+  uses: async (projectUID: string, credentialUID: string, cursor?: number) => (await client.projects.listCredentialUses(projectUID, credentialUID, { cursor })).data,
   test: async (projectUID: string, body: SaveCredentialRequest & { credentialUID?: string; input: Record<string, string> }) => {
     await client.projects.testCredential(projectUID, body)
   },

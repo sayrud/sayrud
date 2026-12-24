@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { credentialsApi, type SaveCredentialRequest } from '@/api/workflow'
 import ProviderIcon from '@/components/common/ProviderIcon.vue'
 import type { Credential, FieldDef, OptionDef } from '@/types/workflow'
+import { memberChoices, userName } from '@/utils/directory'
 import { credentialTypeDef, dslText, isBlank, secretsReady } from '@/utils/modules'
 
 /** Dialog rendered from the credential type DSL that creates a credential, or edits credential if given. */
@@ -63,6 +64,12 @@ const numberOf = (f: FieldDef) => draft.data[f.key!] as number | undefined
 const choiceOf = (f: FieldDef) => draft.data[f.key!] as string | number | boolean | undefined
 const textOf = (f: FieldDef) => (draft.data[f.key!] as string | undefined) ?? ''
 
+/** The bots of the project, and the ones chosen even if they have left. */
+const botsOf = (f: FieldDef) => {
+  const bots = memberChoices({ botsOnly: true }).map((bot) => ({ id: bot.id, name: bot.userName }))
+  const gone = ((draft.data[f.key!] as number[] | undefined) ?? []).filter((id) => !bots.some((bot) => bot.id === id))
+  return [...bots, ...gone.map((id) => ({ id, name: userName(id) || `#${id}` }))]
+}
 const optionLabel = (o: OptionDef) => (o.label ? dslText(o.label) : String(o.value))
 
 function selectOption(f: FieldDef, v: unknown) {
@@ -178,7 +185,7 @@ function remove() {
         <div v-if="section.title" class="group-title">{{ dslText(section.title) }}</div>
         <a-typography-text v-if="section.description" type="secondary" class="workflow-field-tip alert">{{ dslText(section.description) }}</a-typography-text>
         <div class="grid">
-          <a-form-item v-for="f in section.fields" :key="f.key" :label="dslText(f.label)" :extra="dslText(f.help) || undefined" :required="f.required" :class="{ wide: f.widget === 'select' || f.multiline }">
+          <a-form-item v-for="f in section.fields" :key="f.key" :label="dslText(f.label)" :extra="dslText(f.help) || undefined" :required="f.required" :class="{ wide: f.widget === 'select' || f.widget === 'checkboxes' || f.widget === 'bots' || f.multiline }">
             <div v-if="f.secret && f.multiline" class="multiline-secret">
               <a-textarea
                 v-model="draft.secrets[f.key!]"
@@ -218,6 +225,13 @@ function remove() {
                 <template v-else>{{ optionLabel(o) }}</template>
               </a-option>
             </a-select>
+            <a-checkbox-group v-else-if="f.widget === 'checkboxes'" :model-value="(draft.data[f.key!] as string[]) ?? []" @change="(v) => (draft.data[f.key!] = v)">
+              <a-checkbox v-for="o in f.options" :key="String(o.value)" :value="o.value">{{ optionLabel(o) }}</a-checkbox>
+            </a-checkbox-group>
+            <a-select v-else-if="f.widget === 'bots'" :model-value="(draft.data[f.key!] as number[]) ?? []" multiple allow-clear @change="(v) => (draft.data[f.key!] = v)">
+              <a-option v-for="bot in botsOf(f)" :key="bot.id" :value="bot.id" :label="bot.name">{{ bot.name }}</a-option>
+            </a-select>
+            <a-textarea v-else-if="f.multiline" :model-value="textOf(f)" :auto-size="{ minRows: 2, maxRows: 6 }" :max-length="f.maxLength" :placeholder="dslText(f.placeholder) || undefined" spellcheck="false" @update:model-value="(v) => (draft.data[f.key!] = v)" />
             <a-input v-else :model-value="textOf(f)" @update:model-value="(v) => (draft.data[f.key!] = v)" :max-length="f.maxLength" :placeholder="dslText(f.placeholder) || undefined" autocomplete="off" />
           </a-form-item>
         </div>

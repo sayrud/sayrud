@@ -11,8 +11,10 @@ import ProviderIcon from '@/components/common/ProviderIcon.vue'
 import PageHeader from '@/components/console/PageHeader.vue'
 import SettingsSection from '@/components/console/SettingsSection.vue'
 import CredentialDialog from '@/components/workflow/module/CredentialDialog.vue'
+import CredentialUses from './CredentialUses.vue'
 import type { Credential, CredentialTypeDef, FieldDef } from '@/types/workflow'
-import { credentialTypeDef, dslText, moduleIcon, setModuleDefs } from '@/utils/modules'
+import { userName } from '@/utils/directory'
+import { credentialTypeDef, dslText, isBlank, moduleIcon, setModuleDefs } from '@/utils/modules'
 
 const props = defineProps<{ projectUid: string; canManage: boolean; sidebarCollapsed?: boolean }>()
 const emit = defineEmits<{ expandSidebar: [] }>()
@@ -184,7 +186,9 @@ function fieldValue(field: FieldDef) {
   const value = selected.value?.data[field.key!]
   const option = field.options?.find((item) => item.value === value)
   if (option?.label) return dslText(option.label)
-  if (value === undefined || value === null || value === '') return '—'
+  if (isBlank(value)) return '—'
+  if (field.widget === 'bots') return (value as number[]).map((id) => userName(id) || `#${id}`).join(', ')
+  if (Array.isArray(value)) return value.join(', ')
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 
@@ -349,6 +353,8 @@ onBeforeUnmount(() => { listRequest++; detailRequest++ })
             <a-descriptions-item :label="t('credentialPage.createdAt')">{{ formatTime(selected.createdAt) }}</a-descriptions-item>
             <a-descriptions-item :label="t('credentialPage.updatedAt')">{{ formatTime(selected.updatedAt) }}</a-descriptions-item>
           </a-descriptions>
+
+          <CredentialUses v-if="canManage && selected.type === 'http'" :project-uid="projectUid" :credential-uid="selected.uid" />
         </a-space>
       </a-spin>
       <template #footer>

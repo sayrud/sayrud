@@ -151,6 +151,9 @@ func (e *Engine) maintain(ctx context.Context) {
 			if _, err := db.NewWorkflowRunsStore(e.db).DeleteBefore(ctx, dbutil.Now().Add(-runRetention)); err != nil && ctx.Err() == nil {
 				logrus.WithContext(ctx).WithError(err).Error("Failed to delete old workflow runs")
 			}
+			if _, err := db.NewCredentialUsesStore(e.db).DeleteBefore(ctx, dbutil.Now().Add(-credentialUseRetention)); err != nil && ctx.Err() == nil {
+				logrus.WithContext(ctx).WithError(err).Error("Failed to delete old credential uses")
+			}
 		}
 		select {
 		case <-ctx.Done():

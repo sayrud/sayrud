@@ -161,8 +161,10 @@ func TestMCPToolDefinitions(t *testing.T) {
 		if write {
 			assert.Contains(t, tool.InputSchema.Required, "idempotencyKey", tool.Name)
 			require.NotNil(t, tool.Annotations.DestructiveHint, tool.Name)
-			assert.Equal(t, tool.Name == "update_record", *tool.Annotations.DestructiveHint, tool.Name)
+			assert.Equal(t, tool.Name == "update_record" || tool.Name == "send_http_request", *tool.Annotations.DestructiveHint, tool.Name)
 		}
+		require.NotNil(t, tool.Annotations.OpenWorldHint, tool.Name)
+		assert.Equal(t, tool.Name == "send_http_request", *tool.Annotations.OpenWorldHint, "%s: the others stay in Sayrud", tool.Name)
 		assert.Empty(t, string(tool.OutputSchema), tool.Name)
 	}
 }

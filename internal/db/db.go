@@ -50,7 +50,7 @@ func Init() (*gorm.DB, error) {
 
 		&File{},
 
-		&Workflow{}, &WorkflowRevision{}, &WorkflowRun{}, &WorkflowJob{}, &WorkflowKey{}, &Credential{}, &WorkflowPlugin{},
+		&Workflow{}, &WorkflowRevision{}, &WorkflowRun{}, &WorkflowJob{}, &WorkflowKey{}, &Credential{}, &CredentialUse{}, &WorkflowPlugin{},
 	}
 
 	// Serialize startup DDL across replicas. A transaction releases the advisory
@@ -133,6 +133,7 @@ func SetDatabaseStore(db *gorm.DB) {
 	WorkflowJobs = NewWorkflowJobsStore(db)
 	WorkflowKeys = NewWorkflowKeysStore(db)
 	Credentials = NewCredentialsStore(db)
+	CredentialUses = NewCredentialUsesStore(db)
 	WorkflowPlugins = NewWorkflowPluginsStore(db)
 }
 

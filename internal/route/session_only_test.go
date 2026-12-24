@@ -65,7 +65,7 @@ func tokenRoutesTestDB(t *testing.T) *gorm.DB {
 		&db.SLTable{}, &db.SLField{}, &db.SLRecord{}, &db.SLView{}, &db.SLChangeset{}, &db.SLRecordChange{}, &db.SLRecordComment{},
 		&db.CustomFieldShortcut{}, &db.SLShortcutJob{}, &db.SLImport{}, &db.ProjectEventStream{}, &db.ProjectEvent{}, &db.Notification{}, &db.Webhook{}, &db.WebhookDelivery{},
 		&db.File{},
-		&db.Workflow{}, &db.WorkflowRevision{}, &db.WorkflowRun{}, &db.WorkflowJob{}, &db.WorkflowKey{}, &db.Credential{}, &db.WorkflowPlugin{},
+		&db.Workflow{}, &db.WorkflowRevision{}, &db.WorkflowRun{}, &db.WorkflowJob{}, &db.WorkflowKey{}, &db.Credential{}, &db.CredentialUse{}, &db.WorkflowPlugin{},
 	))
 
 	users, sessions, tokens, keys, projects, members := db.Users, db.UserSessions, db.AccessTokens, db.IdempotencyKeys, db.Projects, db.ProjectMembers

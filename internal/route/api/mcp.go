@@ -341,7 +341,9 @@ type mcpTool struct {
 }
 
 func newMCPTool[In any](name string, scope db.AccessTokenScope, description string, annotations *mcp.ToolAnnotations, call func(*mcpCaller, In) (interface{}, error)) mcpTool {
-	annotations.OpenWorldHint = lo.ToPtr(false)
+	if annotations.OpenWorldHint == nil {
+		annotations.OpenWorldHint = lo.ToPtr(false)
+	}
 	tool := &mcp.Tool{
 		Name:        name,
 		Description: description,
@@ -368,13 +370,18 @@ func newMCPReadTool[In any](name string, scope db.AccessTokenScope, description 
 // so that a replay needs the same access as the write. destructive tells the clients that the tool replaces existing data.
 func newMCPWriteTool[In mcpWriteInput](name, description string, destructive bool, prepare func(*mcpCaller, In) (mcpWrite, error)) mcpTool {
 	annotations := &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: &destructive}
-	return newMCPTool(name, db.AccessTokenScopeWrite, description, annotations, func(c *mcpCaller, in In) (interface{}, error) {
+	return newMCPTool(name, db.AccessTokenScopeWrite, description, annotations, onceMCP(name, prepare))
+}
+
+// onceMCP runs the writes of a tool once for each idempotency key.
+func onceMCP[In mcpWriteInput](name string, prepare func(*mcpCaller, In) (mcpWrite, error)) func(c *mcpCaller, in In) (interface{}, error) {
+	return func(c *mcpCaller, in In) (interface{}, error) {
 		write, err := prepare(c, in)
 		if err != nil {
 			return nil, err
 		}
 		return c.once(name, in, write)
-	})
+	}
 }
 
 // forBots returns the tool offered only to the bots.

@@ -27,6 +27,17 @@ To keep an agent inside its boundary:
 - Limit its token to these bases. Then a base which the bot is added to by mistake stays out of reach.
 - Give the token only the scopes it needs. An agent which only watches needs no `write`.
 
+## Credentials an agent uses but does not see
+
+What an agent can read, it can also repeat: in a comment, in a log, or because a web page told it to. So do not give it the
+tokens of other services. Add an **HTTP credential** to the base and choose the bots which can use it, and for which hosts and
+methods. The agent asks Sayrud to send its requests, see [Requests with a credential](mcp.md#requests-with-a-credential).
+
+- Create the token with as few permissions as possible at the service itself. The hosts and the methods only limit where it goes.
+- Only enter services you trust. The credential is removed from their responses, but a service which returns it scrambled on
+  purpose can not be recognized. Never enter a service which echoes requests.
+- Look at the usage in the details of the credential now and then: which bot, for which task, to which address.
+
 ## Several agents in one base
 
 Add the bots to the base, and give each task to one of them with the field **Agent** of the [task table](mcp.md#agent-tasks).

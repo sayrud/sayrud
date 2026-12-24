@@ -651,6 +651,38 @@ export interface Credential {
   updatedAt: string;
 }
 
+export interface CredentialResponse {
+  binary?: boolean;
+  body?: string;
+  /** Error is why there is no response or only a part of it. The server may have carried out the request. */
+  error?: string;
+  /** Headers are the headers in lowercase, without the cookies. */
+  headers?: Record<string, string>;
+  /** Status is the status code, 0 if there is no response. */
+  status: number;
+  /** Truncated reports the body is longer than returned, and Binary that it is not a text and left out. */
+  truncated?: boolean;
+}
+
+export interface CredentialUse {
+  createdAt: string;
+  durationMs: number;
+  error: string;
+  /** FinishedAt is null while the request is under way, or if the server stopped meanwhile. */
+  finishedAt?: string | null;
+  id: number;
+  method: string;
+  recordUID: string;
+  /** Status is the status code, 0 without a response; Error is what went wrong. */
+  status: number;
+  /** TableUID and RecordUID are the record which the request was for, Title is its title now, empty if it is deleted. */
+  tableUID: string;
+  title: string;
+  /** URL is the address without the values of the query. */
+  url: string;
+  userId: number;
+}
+
 export interface DebugWorkflow {
   /** Body is the JSON request body, empty means no request body is sent. */
   body?: object;
@@ -1144,6 +1176,12 @@ export interface ListChangesetsResp {
   changesets: Changeset[];
   /** HasMore reports there are more changesets after the last one, the client should fetch again from its revision. */
   hasMore: boolean;
+}
+
+export interface ListCredentialUsesResp {
+  items: CredentialUse[];
+  /** NextCursor is the cursor of the next page, 0 if there is none. */
+  nextCursor: number;
 }
 
 export interface ListMyBotsResp {
@@ -1883,6 +1921,19 @@ export interface SaveWorkflowDraftResp {
   draftVersion: number;
   issues: WorkflowIssue[];
   updatedAt: string;
+}
+
+export interface SendCredentialRequest {
+  /** Body is the text of the request, at most 1 MiB. */
+  body?: string;
+  /** Headers are the headers besides the credential. */
+  headers?: Record<string, string>;
+  /** Method is GET by default. */
+  method?: string;
+  recordUID: string;
+  /** TableUID and RecordUID are the record which the request is for, e.g. a task. */
+  tableUID: string;
+  url: string;
 }
 
 export interface SetAuthProviderPositions {
@@ -2638,7 +2689,7 @@ export interface WorkflowFieldDef {
   /** ShowIf is another field of the same config; this field is hidden while that one is empty. */
   showIf?: string;
   suffix?: string;
-  /** Widget is value, number, select, text, email, password, credential, table, bot, filters, sort, fieldMapping, conditions, headers, body, status or branches. */
+  /** Widget is value, number, select, checkboxes, text, email, password, credential, table, bot, bots, filters, sort, fieldMapping, conditions, headers, body, status or branches. */
   widget: string;
 }
 
@@ -3278,6 +3329,10 @@ export type GetCredentialData = Credential;
 export type UpdateCredentialData = Credential;
 
 export type DeleteCredentialData = any;
+
+export type SendCredentialRequestData = CredentialResponse;
+
+export type ListCredentialUsesData = ListCredentialUsesResp;
 
 export type ListProjectEventsData = ProjectEventsResp;
 
@@ -5875,6 +5930,58 @@ export class Api<
         path: `/projects/${projectUid}/credentials/${credentialUid}`,
         method: "DELETE",
         secure: true,
+        ...params,
+      }),
+
+    /**
+     * @description Send a request to a service with an http credential, which the caller never sees: it is added to the request, and removed from the response. Only the bots chosen in the credential can use it, for its hosts and methods. Each use is recorded with the record it is for. Redirects are not followed. A failure after the request is sent is told in error with status 200, as the service may have carried it out.
+     *
+     * @tags Credentials
+     * @name SendCredentialRequest
+     * @summary Send an HTTP request with a credential
+     * @request POST:/projects/{projectUID}/credentials/{credentialUID}/requests
+     * @secure
+     */
+    sendCredentialRequest: (
+      projectUid: string,
+      credentialUid: string,
+      data: SendCredentialRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<SendCredentialRequestData, string>({
+        path: `/projects/${projectUid}/credentials/${credentialUid}/requests`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description The requests sent with an http credential in the last 180 days, the newest first.
+     *
+     * @tags Credentials
+     * @name ListCredentialUses
+     * @summary List the uses of a credential
+     * @request GET:/projects/{projectUID}/credentials/{credentialUID}/uses
+     * @secure
+     */
+    listCredentialUses: (
+      projectUid: string,
+      credentialUid: string,
+      query?: {
+        /** nextCursor of the previous page */
+        cursor?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ListCredentialUsesData, string>({
+        path: `/projects/${projectUid}/credentials/${credentialUid}/uses`,
+        method: "GET",
+        query: query,
+        secure: true,
+        format: "json",
         ...params,
       }),
 

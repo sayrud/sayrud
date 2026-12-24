@@ -100,8 +100,8 @@ export interface WorkflowStep {
 // ---- JSON DSL of modules and credential types, matching the backend workflow.ModuleDef / CredentialTypeDef; text fields are i18n keys ----
 
 export type FieldWidget =
-  | 'value' | 'number' | 'select' | 'text' | 'email' | 'password' | 'credential' | 'table'
-  | 'bot' | 'filters' | 'sort' | 'fieldMapping' | 'conditions' | 'headers' | 'body' | 'status' | 'branches'
+  | 'value' | 'number' | 'select' | 'checkboxes' | 'text' | 'email' | 'password' | 'credential' | 'table'
+  | 'bot' | 'bots' | 'filters' | 'sort' | 'fieldMapping' | 'conditions' | 'headers' | 'body' | 'status' | 'branches'
 
 export interface OptionDef {
   value: string | number | boolean

@@ -41,7 +41,7 @@ Sayrud is a self-hosted collaborative spreadsheet database for organizing shared
   Google, Microsoft, Keycloak, and more.
 - REST API with an [OpenAPI specification](docs/swagger.yaml).
 - Built-in [MCP server](docs/mcp.md), so that agents such as Claude Code, Cursor, and Codex read and write your data as bots
-  with their own permissions.
+  with their own permissions, and send requests to other services with credentials they never see.
 - Agent task boards from a template: assign tasks to bots, follow their reports, answer their questions with a click, see
   first the tasks waiting for you, and be reminded of the ones that stall. See [Working with agents](docs/agents.md).
 - One inbox for all your bases, live and by email: questions, tasks waiting for you, mentions, and assignments.

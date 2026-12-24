@@ -8,13 +8,15 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 
 import type { SaveCredentialRequest } from '../src/api/workflow.ts'
 import type { Credential, CredentialTypeDef, FieldDef } from '../src/types/workflow.ts'
+import * as directory from '../src/utils/directory.ts'
+import { user } from './fixtures.ts'
 
 function setup<T>(file: string, props: object, overrides: Record<string, unknown>, emit = (_event: string, _value: unknown) => {}) {
   const script = compileScript(parse(readFileSync(new URL(file, import.meta.url), 'utf8')).descriptor, { id: 'credential-test' })
   const compiled = ts.transpileModule(script.content, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   const module = { exports: {} as { default?: { setup: (props: object, context: object) => T } } }
   const require = createRequire(import.meta.url)
-  new Function('require', 'module', 'exports', compiled)((id: string) => overrides[id] ?? (id.endsWith('.vue') ? {} : require(id)), module, module.exports)
+  new Function('require', 'module', 'exports', compiled)((id: string) => overrides[id] ?? (id === '@/utils/directory' ? directory : id.endsWith('.vue') ? {} : require(id)), module, module.exports)
   return module.exports.default!.setup(props, { expose: () => {}, emit })
 }
 
@@ -262,4 +264,49 @@ test('editing a cloud credential preserves its provider and requires fresh secre
   assert.deepEqual(dialog.fields.value.map((field) => field.key), ['provider', 'tenantId', 'clientId', 'clientSecret', 'subscriptionId'])
   assert.deepEqual(dialog.body().secrets, {})
   assert.equal(dialog.incomplete.value, true)
+})
+
+test('an http credential is limited to its hosts and methods, and nobody can use it by default', (t) => {
+  const def: CredentialTypeDef = JSON.parse(readFileSync(new URL('../../internal/workflow/defs/credentials/http.json', import.meta.url), 'utf8'))
+  const scope = vue.effectScope()
+  directory.resetDirectory(1)
+  directory.setMembers([user(1, 'Ann', 'ann@example.com'), user(4, 'Agent', 'agent@bots.invalid', true)])
+  t.after(() => {
+    scope.stop()
+    directory.resetDirectory()
+  })
+  const open = (saved: Credential | null) => scope.run(() => setup<{
+    draft: { data: Record<string, unknown>; secrets: Record<string, string> }
+    fields: vue.ComputedRef<FieldDef[]>; incomplete: vue.ComputedRef<boolean>
+    botsOf: (field: FieldDef) => { id: number; name: string }[]; body: () => SaveCredentialRequest
+  }>('../src/components/workflow/module/CredentialDialog.vue', { projectUid: 'project', type: 'http', credential: saved }, {
+    vue: { ...vue, useModel: () => vue.ref(true) },
+    'vue-i18n': { useI18n: () => ({ t: (key: string) => key }) },
+    '@/utils/modules': { credentialTypeDef: () => def, dslText: (text: string) => text ?? '', secretsReady: () => true, isBlank: (value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length) },
+    '@/api/workflow': { credentialsApi: {} },
+  }))!
+
+  const dialog = open(null)
+  const { draft } = dialog
+  assert.deepEqual([draft.data.auth, draft.data.scheme, draft.data.methods, draft.data.bots], ['bearer', 'https', ['GET'], undefined])
+  draft.secrets.token = 'secret'
+  assert.equal(dialog.incomplete.value, true, 'the hosts are missing')
+  draft.data.hosts = 'api.github.com'
+  assert.equal(dialog.incomplete.value, false)
+  draft.data.methods = []
+  assert.equal(dialog.incomplete.value, true)
+  draft.data.methods = ['GET', 'POST']
+  assert.deepEqual(dialog.botsOf(dialog.fields.value.find((f) => f.key === 'bots')!), [{ id: 4, name: 'Agent' }], 'only the bots can be chosen')
+  draft.data.bots = [4]
+  draft.data.auth = 'header'
+  Object.assign(draft.data, { header: 'X-API-Key', username: 'left over' })
+  assert.equal(dialog.incomplete.value, true, 'the token is not the value of the header')
+  draft.secrets.value = 'key'
+  assert.deepEqual([dialog.body().data, dialog.body().secrets], [
+    { auth: 'header', header: 'X-API-Key', hosts: 'api.github.com', methods: ['GET', 'POST'], scheme: 'https', bots: [4] },
+    { value: 'key' },
+  ])
+
+  const gone = open({ ...credential(1), type: 'http', data: { auth: 'bearer', hosts: 'api.github.com', methods: ['GET'], scheme: 'https', bots: [4, 9] } })
+  assert.deepEqual(gone.botsOf(gone.fields.value.find((f) => f.key === 'bots')!).map((bot) => bot.name), ['Agent', '#9'], 'a bot which has left can be taken out')
 })

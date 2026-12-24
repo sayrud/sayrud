@@ -3,12 +3,16 @@ package workflow
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
+	"net/http"
 	"net/mail"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
+	"github.com/samber/lo"
 
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/i18n"
@@ -45,6 +49,13 @@ func PrepareCredential(def *CredentialTypeDef, in CredentialInput, current map[s
 		if saved.Provider != in.Data["provider"] {
 			current = nil
 		}
+	}
+
+	if def.Type == CredentialTypeHTTP && len(in.CurrentData) > 0 && widensHosts(in.CurrentData, Text(in.Data["hosts"])) {
+		if !lo.SomeBy(lo.Values(in.Secrets), func(v string) bool { return v != "" }) {
+			return nil, nil, i18n.Errorf("credential::hosts_need_secret")
+		}
+		current = nil
 	}
 
 	for k, v := range current {
@@ -109,6 +120,12 @@ func PrepareCredential(def *CredentialTypeDef, in CredentialInput, current map[s
 		}
 	}
 
+	if def.Type == CredentialTypeHTTP {
+		if err := prepareHTTPCredential(data, secrets); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	return data, secrets, nil
 }
 
@@ -158,6 +175,23 @@ func normalizeCredentialValue(f FieldDef, v interface{}) (interface{}, error) {
 			}
 		}
 		return nil, i18n.Errorf("credential::invalid_field", f.Key)
+	case "checkboxes":
+		chosen, _ := v.([]interface{})
+		values := lo.FilterMap(f.Options, func(o OptionDef, _ int) (interface{}, bool) {
+			var option interface{}
+			_ = json.Unmarshal(o.Value, &option)
+			return option, slices.Contains(chosen, option)
+		})
+		if len(values) != len(lo.Uniq(chosen)) {
+			return nil, i18n.Errorf("credential::invalid_field", f.Key)
+		}
+		if f.Required && len(values) == 0 {
+			return nil, i18n.Errorf("credential::field_required", f.Key)
+		}
+		return values, nil
+	case "bots":
+		ids, _ := v.([]interface{})
+		return lo.Uniq(lo.Filter(ids, func(id interface{}, _ int) bool { n, ok := id.(float64); return ok && n > 0 && n == math.Trunc(n) })), nil
 	default:
 		s, _ := v.(string)
 		s = strings.TrimSpace(s)
@@ -269,6 +303,24 @@ var credentialTesters = map[string]func(ctx context.Context, values map[string]i
 			return err
 		}
 		return SendSMTP(ctx, *server, Mail{To: []string{input["to"]}, Subject: msg.Subject, Content: msg.Content}, networkAllowlist(ctx, db.Settings))
+	},
+	CredentialTypeHTTP: func(ctx context.Context, values map[string]interface{}, input map[string]string, _ CredentialTestMessage) error {
+		c, err := decodeValues[HTTPCredential](values)
+		if err != nil {
+			return err
+		}
+		c.Methods = []string{http.MethodGet}
+		proxy := &Proxy{Settings: db.Settings}
+		req, err := proxy.Prepare(ctx, c, ProxyRequest{URL: input["url"]})
+		if err != nil {
+			return err
+		}
+		if resp := proxy.Send(c, req); resp.Status == 0 {
+			return &ActionError{Message: resp.Error}
+		} else if resp.Status >= http.StatusBadRequest {
+			return &ActionError{Message: fmt.Sprintf("the server responded %d", resp.Status)}
+		}
+		return nil
 	},
 }
 

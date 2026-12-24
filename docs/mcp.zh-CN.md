@@ -24,8 +24,8 @@ Bot 的权限不会超过它的归属人。如果想让 Agent 以你自己的身
 
 | 权限范围 | 工具 |
 | --- | --- |
-| 读取 `read` | `list_projects`、`list_tables`、`list_members`、`get_table_schema`、`query_records`、`get_record`、`get_record_timeline`、`get_timeline_item`、`get_reference` |
-| 写入 `write` | `create_record`、`update_record`、`add_comment`，Bot 另有 `write_report`、`ask_question`、`close_question` |
+| 读取 `read` | `list_projects`、`list_tables`、`list_members`、`get_table_schema`、`query_records`、`get_record`、`get_record_timeline`、`get_timeline_item`、`get_reference`，Bot 另有 `list_credentials` |
+| 写入 `write` | `create_record`、`update_record`、`add_comment`，Bot 另有 `write_report`、`ask_question`、`close_question`、`send_http_request` |
 | 事件 `events` | `read_events`、`get_event` |
 
 各范围互不包含，多数 Agent 需要 `read` 和 `write`。
@@ -133,6 +133,7 @@ curl https://sayrud.example.com/_/mcp \
 | `add_comment` | 在记录下评论或回复，`<@ID>` 提及成员。 |
 | `write_report` | 汇报任务，仅供 Bot 使用，见 [Agent 任务](#agent-任务)。 |
 | `ask_question`、`close_question` | 向人提出带选项的问题，仅供 Bot 使用，见 [提问](#提问)。 |
+| `list_credentials`、`send_http_request` | 用自己看不到的凭据发送 HTTP 请求，仅供 Bot 使用，见 [用凭据发请求](#用凭据发请求)。 |
 
 写入与网页和 REST API 走同一条路径：以令牌的用户记入修改历史和事件流，立即推送到打开的网页，并触发工作流和字段捷径。
 工具不提供删除、修改字段和上传文件，需要时用 REST API。
@@ -185,6 +186,26 @@ Agent 负责的内容，人不直接改，而是提出请求：点任务上的�
 
 拖动卡片时没有 `actionUID`，`action.value` 是那一列的选项。任务上会一直显示"已请求"，直到 Agent 改变阶段或在记录下评论；`progress` 状态的
 Report 不算，它不说明 Agent 看到了请求。不打算照做时，评论说明原因。按钮在阶段字段的设置里配置，其他不允许人写的单选字段也可以有自己的按钮。
+
+### 用凭据发请求
+
+Agent 经常需要别的服务的令牌，但它看到的内容都可能出现在评论、日志或提示词里。把令牌留在多维表格里：管理员在 **项目凭据** 里新建
+**HTTP 凭据**，填写它用于哪些域名和方法、哪些 Bot 可以使用。Agent 用 `list_credentials` 找到它，把请求交给 Sayrud：
+
+```json
+{ "credentialUID": "crd…", "tableUID": "tbl…", "recordUID": "rec…", "method": "POST",
+  "url": "https://api.github.com/repos/acme/app/issues", "body": "{\"title\": \"登录很慢\"}", "idempotencyKey": "…" }
+```
+
+Sayrud 加上凭据、发出请求，返回 `status`、`headers` 和 `body`；服务在响应里回显的凭据会被替换成 `***`。需要注意：
+
+- `recordUID` 是这个请求服务的任务。管理员能看到最近 180 天的每一次请求：哪个 Bot、哪个任务、什么地址。
+- 不跟随重定向，`3xx` 和 `location` 原样返回，由你决定。
+- 结果里有 `error` 表示请求已发出但没有收到完整的响应，对方可能已经处理，重发之前先确认。用同一个 `idempotencyKey` 重试只会得到同样的结果，
+  不会再发一次。
+- 这里的 `body` 最多 32 KiB，更长的带 `truncated`。REST API 最多返回 1 MiB：
+  `POST /_/projects/{projectUID}/credentials/{credentialUID}/requests`。
+- 内网地址需要系统管理员加入网络白名单，与工作流相同。
 
 ### 先摘要，按需展开
 

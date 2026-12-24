@@ -83,3 +83,17 @@ type TestCredential struct {
 	// Input holds the values of test.fields in the credential type DSL, e.g. the recipient of the test email.
 	Input map[string]string `json:"input"`
 } // @name TestCredential
+
+// SendCredentialRequest is an HTTP request to send with a credential.
+type SendCredentialRequest struct {
+	// TableUID and RecordUID are the record which the request is for, e.g. a task.
+	TableUID  string `json:"tableUID"`
+	RecordUID string `json:"recordUID"`
+	// Method is GET by default.
+	Method string `json:"method,omitempty"`
+	URL    string `json:"url"`
+	// Headers are the headers besides the credential.
+	Headers map[string]string `json:"headers,omitempty"`
+	// Body is the text of the request, at most 1 MiB.
+	Body string `json:"body,omitempty"`
+} // @name SendCredentialRequest

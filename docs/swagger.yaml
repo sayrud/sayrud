@@ -1320,6 +1320,79 @@ definitions:
     - uid
     - updatedAt
     type: object
+  CredentialResponse:
+    properties:
+      binary:
+        type: boolean
+      body:
+        type: string
+      error:
+        description: Error is why there is no response or only a part of it. The server
+          may have carried out the request.
+        type: string
+      headers:
+        additionalProperties:
+          type: string
+        description: Headers are the headers in lowercase, without the cookies.
+        type: object
+      status:
+        description: Status is the status code, 0 if there is no response.
+        type: integer
+      truncated:
+        description: Truncated reports the body is longer than returned, and Binary
+          that it is not a text and left out.
+        type: boolean
+    required:
+    - status
+    type: object
+  CredentialUse:
+    properties:
+      createdAt:
+        type: string
+      durationMs:
+        type: integer
+      error:
+        type: string
+      finishedAt:
+        description: FinishedAt is null while the request is under way, or if the
+          server stopped meanwhile.
+        type: string
+        x-nullable: true
+      id:
+        type: integer
+      method:
+        type: string
+      recordUID:
+        type: string
+      status:
+        description: Status is the status code, 0 without a response; Error is what
+          went wrong.
+        type: integer
+      tableUID:
+        description: TableUID and RecordUID are the record which the request was for,
+          Title is its title now, empty if it is deleted.
+        type: string
+      title:
+        type: string
+      url:
+        description: URL is the address without the values of the query.
+        type: string
+      userId:
+        type: integer
+    required:
+    - createdAt
+    - durationMs
+    - error
+    - finishedAt
+    - id
+    - method
+    - recordUID
+    - status
+    - tableUID
+    - title
+    - url
+    - userId
+    type: object
   DebugWorkflow:
     properties:
       body:
@@ -2405,6 +2478,19 @@ definitions:
     required:
     - changesets
     - hasMore
+    type: object
+  ListCredentialUsesResp:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/CredentialUse'
+        type: array
+      nextCursor:
+        description: NextCursor is the cursor of the next page, 0 if there is none.
+        type: integer
+    required:
+    - items
+    - nextCursor
     type: object
   ListMyBotsResp:
     properties:
@@ -4091,6 +4177,32 @@ definitions:
     - issues
     - updatedAt
     type: object
+  SendCredentialRequest:
+    properties:
+      body:
+        description: Body is the text of the request, at most 1 MiB.
+        type: string
+      headers:
+        additionalProperties:
+          type: string
+        description: Headers are the headers besides the credential.
+        type: object
+      method:
+        description: Method is GET by default.
+        type: string
+      recordUID:
+        type: string
+      tableUID:
+        description: TableUID and RecordUID are the record which the request is for,
+          e.g. a task.
+        type: string
+      url:
+        type: string
+    required:
+    - recordUID
+    - tableUID
+    - url
+    type: object
   SetAuthProviderPositions:
     properties:
       ids:
@@ -5734,9 +5846,9 @@ definitions:
       suffix:
         type: string
       widget:
-        description: Widget is value, number, select, text, email, password, credential,
-          table, bot, filters, sort, fieldMapping, conditions, headers, body, status
-          or branches.
+        description: Widget is value, number, select, checkboxes, text, email, password,
+          credential, table, bot, bots, filters, sort, fieldMapping, conditions, headers,
+          body, status or branches.
         type: string
     required:
     - widget
@@ -10259,6 +10371,126 @@ paths:
           schema:
             type: string
       summary: Update a credential
+      tags:
+      - Credentials
+  /projects/{projectUID}/credentials/{credentialUID}/requests:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Send a request to a service with an http credential, which the caller never sees: it is added to the request, and removed from the response.
+        Only the bots chosen in the credential can use it, for its hosts and methods. Each use is recorded with the record it is for.
+        Redirects are not followed. A failure after the request is sent is told in error with status 200, as the service may have carried it out.
+      operationId: sendCredentialRequest
+      parameters:
+      - description: Project UID
+        in: path
+        name: projectUID
+        required: true
+        type: string
+      - description: Credential UID
+        in: path
+        name: credentialUID
+        required: true
+        type: string
+      - description: Replays the first response to the retries with the same key of
+          the user within 24 hours, 1–255 visible ASCII characters
+        in: header
+        name: Idempotency-Key
+        type: string
+      - description: Request
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/SendCredentialRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          headers:
+            Idempotent-Replayed:
+              description: true if the response is replayed for the Idempotency-Key
+              type: string
+          schema:
+            $ref: '#/definitions/CredentialResponse'
+        "400":
+          description: The credential is not for requests, or the request is out of
+            its limits
+          schema:
+            type: string
+        "403":
+          description: The caller is not a bot which can use the credential
+          schema:
+            type: string
+        "404":
+          description: Project, credential, table or record not found
+          schema:
+            type: string
+        "409":
+          description: A request with the same Idempotency-Key is in progress
+          schema:
+            type: string
+        "422":
+          description: The Idempotency-Key was used for another request
+          schema:
+            type: string
+        "429":
+          description: Too many requests
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Send an HTTP request with a credential
+      tags:
+      - Credentials
+  /projects/{projectUID}/credentials/{credentialUID}/uses:
+    get:
+      description: The requests sent with an http credential in the last 180 days,
+        the newest first.
+      operationId: listCredentialUses
+      parameters:
+      - description: Project UID
+        in: path
+        name: projectUID
+        required: true
+        type: string
+      - description: Credential UID
+        in: path
+        name: credentialUID
+        required: true
+        type: string
+      - description: nextCursor of the previous page
+        in: query
+        name: cursor
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListCredentialUsesResp'
+        "400":
+          description: Invalid cursor
+          schema:
+            type: string
+        "403":
+          description: Not a manager
+          schema:
+            type: string
+        "404":
+          description: Project or credential not found
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: List the uses of a credential
       tags:
       - Credentials
   /projects/{projectUID}/credentials/test:

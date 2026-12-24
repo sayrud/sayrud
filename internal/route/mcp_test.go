@@ -304,9 +304,9 @@ func TestMCPAuthentication(t *testing.T) {
 
 func TestMCPScopes(t *testing.T) {
 	f := newMCPFixture(t)
-	read := []string{"get_record", "get_record_timeline", "get_reference", "get_table_schema", "get_timeline_item", "list_members", "list_projects", "list_tables", "query_records"}
+	read := []string{"get_record", "get_record_timeline", "get_reference", "get_table_schema", "get_timeline_item", "list_credentials", "list_members", "list_projects", "list_tables", "query_records"}
 	events := []string{"get_event", "read_events"}
-	write := []string{"add_comment", "ask_question", "close_question", "create_record", "update_record", "write_report"}
+	write := []string{"add_comment", "ask_question", "close_question", "create_record", "send_http_request", "update_record", "write_report"}
 	for _, tc := range []struct {
 		scope db.AccessTokenScope
 		tools []string

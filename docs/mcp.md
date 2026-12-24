@@ -28,8 +28,8 @@ The scopes decide which tools the agent sees:
 
 | Scope | Tools |
 | --- | --- |
-| `read` | `list_projects`, `list_tables`, `list_members`, `get_table_schema`, `query_records`, `get_record`, `get_record_timeline`, `get_timeline_item`, `get_reference` |
-| `write` | `create_record`, `update_record`, `add_comment`, and for bots `write_report`, `ask_question`, `close_question` |
+| `read` | `list_projects`, `list_tables`, `list_members`, `get_table_schema`, `query_records`, `get_record`, `get_record_timeline`, `get_timeline_item`, `get_reference`, and for bots `list_credentials` |
+| `write` | `create_record`, `update_record`, `add_comment`, and for bots `write_report`, `ask_question`, `close_question`, `send_http_request` |
 | `events` | `read_events`, `get_event` |
 
 No scope includes another. Most agents need `read` and `write`.
@@ -141,6 +141,7 @@ curl https://sayrud.example.com/_/mcp \
 | `add_comment` | Comment on a record or reply. `<@ID>` mentions a member. |
 | `write_report` | Report on a task, only for bots. See [Agent tasks](#agent-tasks). |
 | `ask_question`, `close_question` | Ask people a question with options to choose from, only for bots. See [Questions](#questions). |
+| `list_credentials`, `send_http_request` | Send HTTP requests with credentials you never see, only for bots. See [Requests with a credential](#requests-with-a-credential). |
 
 Writes go through the same path as the web app and the REST API: they appear in the history and the event stream under
 the user of the token, reach open browsers at once, and trigger workflows and field shortcuts. The tools do not delete
@@ -204,6 +205,28 @@ A dragged card has the option of the column in `action.value` instead of `action
 changes its stage or comments on it; reports of `progress` do not count, as they do not tell that the request was seen. When the
 agent will not do it, it comments why. The buttons are set in the settings of the stage field, and any single-select field that
 people can not write can have its own.
+
+### Requests with a credential
+
+An agent often needs a token of another service, but whatever it sees may end up in a comment, a log or a prompt. Keep the
+token in the base instead: a manager adds an **HTTP credential** under **Project credentials**, with the hosts and the methods it is for
+and the bots which can use it. The agent finds it with `list_credentials` and passes the request:
+
+```json
+{ "credentialUID": "crd…", "tableUID": "tbl…", "recordUID": "rec…", "method": "POST",
+  "url": "https://api.github.com/repos/acme/app/issues", "body": "{\"title\": \"Login is slow\"}", "idempotencyKey": "…" }
+```
+
+Sayrud adds the credential, sends the request and returns `status`, `headers` and `body`; the credential is replaced by `***`
+wherever the service repeats it. A few things to know:
+
+- `recordUID` is the task you do it for. The managers see every request of the last 180 days with its bot, task and address.
+- Redirects are not followed. You get the `3xx` with its `location`, and decide yourself.
+- A result with `error` was sent but not answered completely. The service may have carried it out, so check before you send it
+  again. A retry with the same `idempotencyKey` returns the same result and sends nothing.
+- `body` has at most 32 KiB here, longer ones are marked with `truncated`. The REST API returns up to 1 MiB:
+  `POST /_/projects/{projectUID}/credentials/{credentialUID}/requests`.
+- Private addresses need the network allowlist of the system administrator, like the workflows.
 
 ### Summaries first, details on demand
 

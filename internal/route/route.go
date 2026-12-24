@@ -356,6 +356,8 @@ func New(opts Options) *flamego.Flame {
 					f.Post("/test", api.Auth.SessionOnly, canManage, form.Bind(form.TestCredential{}), api.Credential.Test)
 					f.Group("/{credentialUID}", func() {
 						f.Get("", api.Credential.Get)
+						f.Post("/requests", middleware.Idempotency, form.Bind(form.SendCredentialRequest{}), api.Credential.SendRequest)
+						f.Get("/uses", canManage, api.Credential.ListUses)
 						f.Combo("", api.Auth.SessionOnly, canManage).
 							Put(form.Bind(form.SaveCredential{}), api.Credential.Update).
 							Delete(api.Credential.Delete)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/lo"
 
 	"github.com/wuhan005/sayrud/internal/collab"
@@ -17,6 +18,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/dto"
 	"github.com/wuhan005/sayrud/internal/eventstream"
 	"github.com/wuhan005/sayrud/internal/i18n"
+	"github.com/wuhan005/sayrud/internal/workflow"
 )
 
 // mcpTools are all the tools, the token of a request decides which are offered.
@@ -80,6 +82,14 @@ var mcpTools = []mcpTool{
 	newMCPWriteTool("close_question",
 		"Close your pending question: withdraw it when you no longer need the answer, or pass the reply if someone answered with a text instead of an option.", false,
 		(*mcpCaller).closeQuestion).forBots(),
+	newMCPReadTool("list_credentials", db.AccessTokenScopeRead,
+		"List the credentials of a project which you can send HTTP requests with, and the hosts and the methods they are for. You never see the credentials themselves.",
+		(*mcpCaller).listCredentials).forBots(),
+	newMCPTool("send_http_request", db.AccessTokenScopeWrite,
+		"Send an HTTP request to a service with a credential from list_credentials, which is added for you. Tell the record you do it for: every request is recorded. "+
+			"Redirects are not followed, and the credential is replaced by *** in the response. With an error the service may still have carried out the request: check before you send it again.",
+		&mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: lo.ToPtr(true), OpenWorldHint: lo.ToPtr(true)},
+		onceMCP("send_http_request", (*mcpCaller).sendHTTPRequest)).forBots(),
 }
 
 // mcpPageSize is the number of the projects or the tables of a page.
@@ -784,5 +794,75 @@ func (c *mcpCaller) closeQuestion(in mcpCloseQuestionInput) (mcpWrite, error) {
 			return nil, err
 		}
 		return newMCPComment(comment), nil
+	}, nil
+}
+
+// mcpCredential is a credential which the bot can use.
+type mcpCredential struct {
+	UID  string `json:"uid"`
+	Name string `json:"name"`
+	// Hosts include their subdomains.
+	Hosts   []string `json:"hosts"`
+	Methods []string `json:"methods"`
+}
+
+type mcpCredentials struct {
+	Credentials []mcpCredential `json:"credentials"`
+}
+
+func (c *mcpCaller) listCredentials(in mcpProjectInput) (interface{}, error) {
+	project, err := c.project(in.ProjectUID, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	list, err := db.Credentials.List(c.ctx, project.ID, workflow.CredentialTypeHTTP)
+	if err != nil {
+		return nil, errors.Wrap(err, "list credentials")
+	}
+	out := mcpCredentials{Credentials: []mcpCredential{}}
+	for _, item := range list {
+		var config workflow.HTTPCredential
+		if err := json.Unmarshal(item.Data, &config); err == nil && lo.Contains(config.Bots, c.user.ID) {
+			out.Credentials = append(out.Credentials, mcpCredential{UID: item.UID, Name: item.Name, Hosts: config.HostList(), Methods: config.Methods})
+		}
+	}
+	return out, nil
+}
+
+// maxMCPResponse is the size of the response body given to the model, the REST API returns more.
+const maxMCPResponse = 32 << 10
+
+type mcpSendRequestInput struct {
+	mcpRecordInput
+	CredentialUID string            `json:"credentialUID" jsonschema:"UID of the credential, from list_credentials"`
+	Method        string            `json:"method,omitempty" jsonschema:"GET by default"`
+	URL           string            `json:"url" jsonschema:"The complete address"`
+	Headers       map[string]string `json:"headers,omitempty" jsonschema:"Headers besides the credential, such as Accept"`
+	Body          string            `json:"body,omitempty" jsonschema:"Text of the request, such as JSON"`
+	mcpWriteKey
+}
+
+func (c *mcpCaller) sendHTTPRequest(in mcpSendRequestInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	credential, err := db.Credentials.GetByUID(c.ctx, in.CredentialUID)
+	if errors.Is(err, db.ErrCredentialNotFound) || (err == nil && credential.ProjectID != project.ID) {
+		return nil, i18n.Errorf("credential::not_found")
+	} else if err != nil {
+		return nil, errors.Wrap(err, "get credential")
+	}
+	send, err := prepareCredentialRequest(c.ctx, c.user, project, credentialTask{table, record}, credential, workflow.ProxyRequest{Method: in.Method, URL: in.URL, Headers: in.Headers, Body: in.Body})
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		response, err := send(ctx)
+		if err != nil {
+			return nil, err
+		}
+		response.Cut(maxMCPResponse)
+		return response, nil
 	}, nil
 }

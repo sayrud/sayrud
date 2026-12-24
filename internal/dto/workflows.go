@@ -225,6 +225,40 @@ type Credential struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 } // @name Credential
 
+// CredentialUse is a request sent with a credential by a bot.
+type CredentialUse struct {
+	ID     int64 `json:"id"`
+	UserID int64 `json:"userId"`
+	// TableUID and RecordUID are the record which the request was for, Title is its title now, empty if it is deleted.
+	TableUID  string `json:"tableUID"`
+	RecordUID string `json:"recordUID"`
+	Title     string `json:"title"`
+	Method    string `json:"method"`
+	// URL is the address without the values of the query.
+	URL string `json:"url"`
+	// Status is the status code, 0 without a response; Error is what went wrong.
+	Status     int       `json:"status"`
+	Error      string    `json:"error"`
+	DurationMs int64     `json:"durationMs"`
+	CreatedAt  time.Time `json:"createdAt"`
+	// FinishedAt is null while the request is under way, or if the server stopped meanwhile.
+	FinishedAt *time.Time `json:"finishedAt" extensions:"x-nullable"`
+} // @name CredentialUse
+
+// ToCredentialUse converts the use of the record with the title.
+func ToCredentialUse(use *db.CredentialUse, title string) *CredentialUse {
+	return &CredentialUse{
+		ID: use.ID, UserID: use.UserID, TableUID: use.TableUID, RecordUID: use.RecordUID, Title: title, Method: use.Method, URL: use.URL,
+		Status: use.Status, Error: use.Error, DurationMs: use.DurationMs, CreatedAt: use.CreatedAt, FinishedAt: use.FinishedAt,
+	}
+}
+
+type ListCredentialUsesResp struct {
+	Items []*CredentialUse `json:"items"`
+	// NextCursor is the cursor of the next page, 0 if there is none.
+	NextCursor int64 `json:"nextCursor"`
+} // @name ListCredentialUsesResp
+
 // ToCredential converts the credential, secrets are the names of the saved secret fields.
 func ToCredential(c *db.Credential, secrets []string) *Credential {
 	data := map[string]interface{}{}

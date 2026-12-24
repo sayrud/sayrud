@@ -5281,6 +5281,176 @@
                 }
             }
         },
+        "/projects/{projectUID}/credentials/{credentialUID}/requests": {
+            "post": {
+                "description": "Send a request to a service with an http credential, which the caller never sees: it is added to the request, and removed from the response.\nOnly the bots chosen in the credential can use it, for its hosts and methods. Each use is recorded with the record it is for.\nRedirects are not followed. A failure after the request is sent is told in error with status 200, as the service may have carried it out.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Credentials"
+                ],
+                "summary": "Send an HTTP request with a credential",
+                "operationId": "sendCredentialRequest",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Credential UID",
+                        "name": "credentialUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Request",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SendCredentialRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CredentialResponse"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The credential is not for requests, or the request is out of its limits",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is not a bot which can use the credential",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, credential, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "A request with the same Idempotency-Key is in progress",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key was used for another request",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/credentials/{credentialUID}/uses": {
+            "get": {
+                "description": "The requests sent with an http credential in the last 180 days, the newest first.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Credentials"
+                ],
+                "summary": "List the uses of a credential",
+                "operationId": "listCredentialUses",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Credential UID",
+                        "name": "credentialUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "nextCursor of the previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListCredentialUsesResp"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or credential not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/projects/{projectUID}/events": {
             "get": {
                 "description": "Return the events after the cursor in commit order: the record and comment changes and the table deletions, for agents and integrations to follow the project.\nWithout after, the read starts from the current position and only returns newer events; every response carries next, pass it as after to continue. hasMore means read again at once.\nWith wait, the request waits up to that many seconds for new events when there are none (long polling), and returns an empty page on timeout.\nA token needs the events scope. An expired cursor responds 410 with the current and the earliest positions in data.",
@@ -13499,6 +13669,99 @@
                 }
             }
         },
+        "CredentialResponse": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "binary": {
+                    "type": "boolean"
+                },
+                "body": {
+                    "type": "string"
+                },
+                "error": {
+                    "description": "Error is why there is no response or only a part of it. The server may have carried out the request.",
+                    "type": "string"
+                },
+                "headers": {
+                    "description": "Headers are the headers in lowercase, without the cookies.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "description": "Status is the status code, 0 if there is no response.",
+                    "type": "integer"
+                },
+                "truncated": {
+                    "description": "Truncated reports the body is longer than returned, and Binary that it is not a text and left out.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "CredentialUse": {
+            "type": "object",
+            "required": [
+                "createdAt",
+                "durationMs",
+                "error",
+                "finishedAt",
+                "id",
+                "method",
+                "recordUID",
+                "status",
+                "tableUID",
+                "title",
+                "url",
+                "userId"
+            ],
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "durationMs": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "finishedAt": {
+                    "description": "FinishedAt is null while the request is under way, or if the server stopped meanwhile.",
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "recordUID": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is the status code, 0 without a response; Error is what went wrong.",
+                    "type": "integer"
+                },
+                "tableUID": {
+                    "description": "TableUID and RecordUID are the record which the request was for, Title is its title now, empty if it is deleted.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the address without the values of the query.",
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "integer"
+                }
+            }
+        },
         "DebugWorkflow": {
             "type": "object",
             "required": [
@@ -14936,6 +15199,25 @@
                 "hasMore": {
                     "description": "HasMore reports there are more changesets after the last one, the client should fetch again from its revision.",
                     "type": "boolean"
+                }
+            }
+        },
+        "ListCredentialUsesResp": {
+            "type": "object",
+            "required": [
+                "items",
+                "nextCursor"
+            ],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CredentialUse"
+                    }
+                },
+                "nextCursor": {
+                    "description": "NextCursor is the cursor of the next page, 0 if there is none.",
+                    "type": "integer"
                 }
             }
         },
@@ -17181,6 +17463,41 @@
                 }
             }
         },
+        "SendCredentialRequest": {
+            "type": "object",
+            "required": [
+                "recordUID",
+                "tableUID",
+                "url"
+            ],
+            "properties": {
+                "body": {
+                    "description": "Body is the text of the request, at most 1 MiB.",
+                    "type": "string"
+                },
+                "headers": {
+                    "description": "Headers are the headers besides the credential.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "method": {
+                    "description": "Method is GET by default.",
+                    "type": "string"
+                },
+                "recordUID": {
+                    "type": "string"
+                },
+                "tableUID": {
+                    "description": "TableUID and RecordUID are the record which the request is for, e.g. a task.",
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
         "SetAuthProviderPositions": {
             "type": "object",
             "required": [
@@ -19360,7 +19677,7 @@
                     "type": "string"
                 },
                 "widget": {
-                    "description": "Widget is value, number, select, text, email, password, credential, table, bot, filters, sort, fieldMapping, conditions, headers, body, status or branches.",
+                    "description": "Widget is value, number, select, checkboxes, text, email, password, credential, table, bot, bots, filters, sort, fieldMapping, conditions, headers, body, status or branches.",
                     "type": "string"
                 }
             }
