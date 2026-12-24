@@ -458,7 +458,7 @@ const ja: typeof zhCN = {
       argCount: '関数 {name} の引数の数が正しくありません',
       randomLength: 'RANDSTR の長さは 0～4096 の整数で指定してください',
       divByZero: '0 で割ることはできません',
-      dateUnit: '{name} の単位は D、M、Y のいずれかにしてください',
+      dateUnit: '{name} の単位は H、D、M、Y のいずれかにしてください',
     },
     fn: {
       SUM: {
@@ -602,11 +602,11 @@ const ja: typeof zhCN = {
         desc: '曜日（月曜日が1）',
       },
       DATEDIF: {
-        usage: 'DATEDIF(開始日, 終了日, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEDIF(開始日, 終了日, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: '2つの日付の間隔',
       },
       DATEADD: {
-        usage: 'DATEADD(日付, 加算量, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEADD(日付, 加算量, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: '日付に指定期間を加えます',
       },
     },
@@ -1077,6 +1077,11 @@ const ja: typeof zhCN = {
     botHelp: '新しいタスクは既定でこの Bot に割り当てられます',
     noBots: 'このベースにはまだ Bot がいません。「共有」から招待し、後で担当 Agent フィールドで選択できます。',
     botIsViewer: 'この Bot は閲覧のみ可能です。レポートを書けるように編集権限を付与してください。',
+    reminders: 'リマインダーのワークフローも作成する',
+    remindersHelp: 'タスクが 2 時間停滞したとき、または誰かの対応を 1 日待っているときに、コメントで担当者に知らせます。時間と文面はワークフローで変更できます。',
+    stalledReminder: '{table}：停滞リマインダー',
+    waitingReminder: '{table}：対応待ちリマインダー',
+    remindersFailed: 'テーブルは作成されましたが、リマインダーは作成できませんでした：{reason}',
   },
   agentTask: {
     title: 'タイトル',
@@ -1109,6 +1114,18 @@ const ja: typeof zhCN = {
     stopConfirm: 'タスクを停止しますか？エージェントは進行中の作業を中断します',
     retry: '再試行',
     reevaluate: '再評価',
+    progressAt: '最終進展日時',
+    stalled: '停滞時間（時間）',
+  },
+  taskHealth: {
+    title: 'タスクの状況',
+    stalled: '停滞',
+    stalledHint: 'Agent が作業しているはずですが、長時間進展がありません',
+    failed: '失敗',
+    failedHint: 'Agent だけでは続行できません',
+    waiting: '対応待ち',
+    waitingHint: '回答待ち、レビュー待ち、またはブロック中',
+    showView: 'ビューのレコード表示に戻す',
   },
   report: {
     progress: '進捗',
@@ -2736,6 +2753,7 @@ const ja: typeof zhCN = {
       answerText: '補足のテキスト',
       answer: '回答の全文',
       answeredBy: '回答者',
+      responsible: '担当者',
     },
     write: {
       addMapping: 'フィールドを追加',
@@ -2822,7 +2840,7 @@ const ja: typeof zhCN = {
     },
     comment: {
       body: 'コメント',
-      bodyHelp: 'Markdown に対応しています。メンバーをメンションするには、アットマークとユーザー ID を山かっこで囲みます。',
+      bodyHelp: 'Markdown に対応しています。変数のメンバーはメンションされます。アットマークとユーザー ID を山かっこで囲んでもメンションできます。',
       author: '投稿者',
       authorHelp: 'ワークフローが書いたコメントは「指定なし」のときだけトリガーします',
       authorAny: '指定なし',

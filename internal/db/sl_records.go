@@ -1053,7 +1053,7 @@ SELECT prev.sl_table_id, prev.id, @kind, k.key, COALESCE(f.label, ''), COALESCE(
 FROM prev CROSS JOIN next
 CROSS JOIN LATERAL (SELECT jsonb_object_keys(prev.data) UNION SELECT jsonb_object_keys(next.data)) AS k(key)
 LEFT JOIN sl_fields f ON f.sl_table_id = prev.sl_table_id AND f.uid = k.key AND f.deleted_at IS NULL
-WHERE (prev.data -> k.key) IS DISTINCT FROM (next.data -> k.key) AND COALESCE(f.role, '') NOT IN ('report', 'ended_at')`
+WHERE (prev.data -> k.key) IS DISTINCT FROM (next.data -> k.key) AND COALESCE(f.role, '') NOT IN ('report', 'ended_at', 'progress_at')`
 
 func (db *slRecords) Update(ctx context.Context, slRecordID int64, jsonBytes json.RawMessage, writer SLRecordWriter) error {
 	if !writer.IsZero() {

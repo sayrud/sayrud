@@ -3,6 +3,7 @@ package collab
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/samber/lo"
@@ -301,13 +302,13 @@ func (b *Batch) stageOf(table *db.SLTable, record *db.SLRecord) db.TaskStage {
 	return db.TaskStage(stage)
 }
 
-// setStage changes the stage of the task of the record by origin, if it is a task with the stage and origin can write it.
+// setStage changes the stage of the task of the record by origin along with the time of the progress, if it is a task with the stage and origin can write it.
 func (b *Batch) setStage(table *db.SLTable, recordUID string, origin Origin, stage db.TaskStage) error {
 	fields, err := b.Fields(table)
 	if err != nil {
 		return err
 	}
-	field := db.SLFieldList(fields).ByRole(db.FieldRoleStage)
+	field, progressAt := db.SLFieldList(fields).ByRole(db.FieldRoleStage), db.SLFieldList(fields).ByRole(db.FieldRoleProgressAt)
 	if field == nil || stage == "" || !routeutil.CheckValue(field, string(stage)) {
 		return nil
 	}
@@ -319,9 +320,15 @@ func (b *Batch) setStage(table *db.SLTable, recordUID string, origin Origin, sta
 		if !field.WritableBy(kind) {
 			return nil
 		}
+		if progressAt != nil && !progressAt.WritableBy(kind) {
+			progressAt = nil
+		}
 	}
 	_, err = b.as(origin).UpdateRecord(table, recordUID, func(current map[string]interface{}) map[string]interface{} {
 		current[field.UID] = string(stage)
+		if progressAt != nil {
+			current[progressAt.UID] = dbutil.Now().UTC().Format(time.RFC3339)
+		}
 		return current
 	})
 	return err

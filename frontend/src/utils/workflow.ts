@@ -518,6 +518,8 @@ function recordNodes(prefix: string, table: TableMeta | undefined): VarNode[] {
     { path: `${prefix}.uid`, label: t('workflow.vars.uid'), kind: 'string' },
     { path: `${prefix}.createdAt`, label: t('workflow.vars.createdAt'), kind: 'string' },
     { path: `${prefix}.updatedAt`, label: t('workflow.vars.updatedAt'), kind: 'string' },
+    // The people an agent task waits for, matching isTask of the backend.
+    ...(table?.fields.some((f) => f.role === 'stage' && f.type === 'single_select') ? [{ path: `${prefix}.responsible`, label: t('workflow.vars.responsible'), kind: 'array' as const }] : []),
     ...(table?.fields ?? []).map((f): VarNode => {
       const path = `${prefix}.fields.${f.uid}`
       const children = f.type === 'url' ? Object.entries(LINK_VARS).map(([key, label]): VarNode => ({ path: `${path}.${key}`, label: label(), kind: 'string' })) : undefined
@@ -707,7 +709,7 @@ export function describeVar(spec: WorkflowSpec, path: string, tables: Map<string
       const field = fieldOf(tableUID, rest[1])
       return [field?.label ?? rest[1], ...rest.slice(2).map((r) => (field?.type === 'url' ? LINK_VARS[r]?.() : undefined) ?? r)]
     }
-    const names: Record<string, string> = { uid: t('workflow.vars.uid'), createdAt: t('workflow.vars.createdAt'), updatedAt: t('workflow.vars.updatedAt') }
+    const names: Record<string, string> = { uid: t('workflow.vars.uid'), createdAt: t('workflow.vars.createdAt'), updatedAt: t('workflow.vars.updatedAt'), responsible: t('workflow.vars.responsible') }
     return rest.map((r) => names[r] ?? r)
   }
   switch (parts[0]) {

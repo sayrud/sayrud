@@ -102,6 +102,9 @@ function optionsOf<K extends string>(uids: Record<K, string>, names: Record<K, (
   return (Object.keys(uids) as K[]).map((key) => ({ uid: uids[key], name: names[key](), color: colors[key] }))
 }
 
+/** After how many hours without progress a task counts as stalled, the same as the first reminders. */
+const STALLED_HOURS = 2
+
 /** The board of the tasks done by the agents, a new task is given to the bot if there is one. */
 export function agentTaskTable(botId?: number): TableContent {
   /** The agents and the workflows write what the agents are responsible for, the people only read it. */
@@ -118,13 +121,16 @@ export function agentTaskTable(botId?: number): TableContent {
   const watchers = newField(t('agentTask.watchers'), 'member', member({ multiple: true }), { role: 'watchers' })
   const link = newField(t('agentTask.link'), 'url')
   const outcome = newField(t('agentTask.outcome'), 'single_select', { options: optionsOf(TASK_OUTCOMES, outcomeNames, OUTCOME_COLORS) }, { writers, role: 'outcome' })
+  const progressAt = newField(t('agentTask.progressAt'), 'datetime', { ...dateTime, default: 'now' }, { writers, role: 'progress_at' })
   const endedAt = newField(t('agentTask.endedAt'), 'datetime', dateTime, { writers, role: 'ended_at' })
   const mandate = newField(t('agentTask.mandate'), 'long_text', {}, { writers })
+  const hours = `DATEDIF({${progressAt.uid}}, NOW(), "H")`
+  const stalled = newField(t('agentTask.stalled'), 'formula', { exp: `IF(AND(ISBLANK({${endedAt.uid}}), ${hours} >= ${STALLED_HOURS}), ${hours}, "")` }, { role: 'stalled' })
 
   const hide = (...fields: TemplateField[]) => fields.map((f) => f.uid)
   const isMe = (field: TemplateField): QueryFilter => ({ fieldUID: field.uid, operation: 'in', value: JSON.stringify([ME_FILTER_VALUE]) })
   return {
-    fields: [title, request, stage, report, agent, requester, watchers, link, outcome, endedAt, mandate],
+    fields: [title, request, stage, report, stalled, agent, requester, watchers, link, outcome, progressAt, endedAt, mandate],
     views: [
       {
         name: t('agentTask.needsMe'),
@@ -134,7 +140,7 @@ export function agentTaskTable(botId?: number): TableContent {
             { fieldUID: stage.uid, operation: 'in', value: JSON.stringify(PERSON_STAGES) },
             { ...isMe(requester), or: [isMe(watchers)] },
           ],
-          hiddenFields: hide(request, watchers, outcome, endedAt, mandate),
+          hiddenFields: hide(request, watchers, outcome, progressAt, endedAt, mandate),
           fieldWidths: { [report.uid]: 360 },
           rowHeight: 'medium',
         }),
@@ -144,7 +150,7 @@ export function agentTaskTable(botId?: number): TableContent {
         type: 'kanban',
         config: defaultViewConfig({
           filter: [{ fieldUID: stage.uid, operation: 'neq', value: TASK_STAGES.ended }],
-          hiddenFields: hide(request, watchers, outcome, endedAt, mandate),
+          hiddenFields: hide(request, watchers, outcome, progressAt, endedAt, mandate),
           kanbanFieldUID: stage.uid,
         }),
       },
@@ -155,7 +161,7 @@ export function agentTaskTable(botId?: number): TableContent {
           filter: [{ fieldUID: stage.uid, operation: 'eq', value: TASK_STAGES.ended }],
           sort: [{ fieldUID: endedAt.uid, order: 'desc' }],
           group: [{ fieldUID: outcome.uid }],
-          hiddenFields: hide(request, stage, watchers, mandate),
+          hiddenFields: hide(request, stage, stalled, watchers, progressAt, mandate),
         }),
       },
     ],
@@ -170,6 +176,8 @@ export interface TableTemplate {
   /** Asks for the bot doing the tasks. */
   withBot: boolean
   create: (botId?: number) => TableContent
+  /** The workflows to create along with the table, by the names of the templates of the server. */
+  reminders: { template: 'task_stalled' | 'task_waiting'; name: (table: string) => string }[]
 }
 
 export const TABLE_TEMPLATES: TableTemplate[] = [
@@ -183,5 +191,9 @@ export const TABLE_TEMPLATES: TableTemplate[] = [
     },
     withBot: true,
     create: agentTaskTable,
+    reminders: [
+      { template: 'task_stalled', name: (table) => t('tableTemplate.stalledReminder', { table }) },
+      { template: 'task_waiting', name: (table) => t('tableTemplate.waitingReminder', { table }) },
+    ],
   },
 ]

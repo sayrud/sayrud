@@ -165,3 +165,67 @@ func TestReportWithoutFields(t *testing.T) {
 	label, typ := "Bad", "text"
 	f.rejected(f.try(f.tasks, Action{Action: ActionAddField, FieldUID: "fldBad0000", Field: &FieldAttrs{Label: &label, Type: &typ, Role: db.FieldRoleStage}}), "field::invalid_role")
 }
+
+func TestProgressTime(t *testing.T) {
+	f := newAttentionFixture(t)
+	f.addTaskField(f.tasks, db.FieldRoleProgressAt, db.DateTimeFieldType, nil)
+	uid, old := roleField(db.FieldRoleProgressAt), "2026-01-01T00:00:00Z"
+	// moved reports whether the write moves the time, which is long ago before it.
+	moved := func(write func() error) bool {
+		t.Helper()
+		require.NoError(t, f.as(f.bot, db.ProjectRoleEditor, f.tasks, Action{Action: ActionSetRecord, RecordUID: recordUID("t1"), Values: map[string]interface{}{uid: old}}))
+		require.NoError(t, write())
+		value, _ := f.data(recordUID("t1"))[uid].(string)
+		if value == old {
+			return false
+		}
+		at, err := time.Parse(time.RFC3339, value)
+		require.NoError(t, err)
+		assert.WithinDuration(t, time.Now(), at, time.Minute)
+		return true
+	}
+	report := func(status db.ReportStatus) func() error {
+		return func() error {
+			_, err := f.report(status, "x")
+			return err
+		}
+	}
+	var question *Comment
+	ask := func() error {
+		question = f.ask("Which plan?", planInput())
+		return nil
+	}
+
+	assert.True(t, moved(report(db.ReportProgress)))
+	assert.True(t, moved(ask), "waiting for the answer since then")
+	assert.False(t, moved(report(db.ReportReady)), "the answer is still missing")
+	assert.True(t, moved(func() error {
+		_, err := f.answer(f.ann, question, "", "a")
+		return err
+	}), "the bot goes on from now")
+	assert.Equal(t, "optReview", f.stage())
+	require.NoError(t, ask())
+	assert.True(t, moved(func() error {
+		_, err := f.close(Origin{UserID: f.bot.ID}, question, 0)
+		return err
+	}))
+	assert.True(t, moved(report(db.ReportEnded)))
+	assert.False(t, moved(func() error {
+		_, err := f.hub.CreateComment(f.ctx, f.project, f.tasks, f.record("t1"), Origin{UserID: f.bot.ID}, CommentOptions{Body: "hello"})
+		return err
+	}), "talking is no progress")
+
+	// It is a copy like the text of the report, which is not in the history either.
+	for _, change := range recordChanges(t, f.db, f.tasks, recordUID("t1")) {
+		assert.NotContains(t, []string{uid, roleField(db.FieldRoleReport), roleField(db.FieldRoleEndedAt)}, change.FieldUID)
+	}
+
+	// The time is left alone where the bots can not write it.
+	require.NoError(t, f.db.Model(&db.SLField{}).Where("uid = ?", uid).Update("writers", `["human"]`).Error)
+	for _, write := range []func() error{report(db.ReportProgress), ask} {
+		require.NoError(t, f.db.Exec(`UPDATE sl_records SET data = jsonb_set(data, ?, to_jsonb(?::text)) WHERE uid = ?`, "{"+uid+"}", old, recordUID("t1")).Error)
+		require.NoError(t, write())
+		assert.Equal(t, old, f.data(recordUID("t1"))[uid])
+	}
+	assert.Equal(t, "optAnswer", f.stage())
+}

@@ -458,7 +458,7 @@ const ko: typeof zhCN = {
       argCount: '{name} 함수의 인수 개수가 잘못되었습니다',
       randomLength: 'RANDSTR 길이는 0~4096 사이의 정수여야 합니다',
       divByZero: '0으로 나눌 수 없습니다',
-      dateUnit: '{name}의 단위는 D, M 또는 Y여야 합니다',
+      dateUnit: '{name}의 단위는 H, D, M 또는 Y여야 합니다',
     },
     fn: {
       SUM: {
@@ -602,11 +602,11 @@ const ko: typeof zhCN = {
         desc: '요일 (월요일은 1)',
       },
       DATEDIF: {
-        usage: 'DATEDIF(시작 날짜, 종료 날짜, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEDIF(시작 날짜, 종료 날짜, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: '두 날짜 사이의 간격',
       },
       DATEADD: {
-        usage: 'DATEADD(날짜, 더할 수, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEADD(날짜, 더할 수, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: '날짜에 기간 더하기',
       },
     },
@@ -1077,6 +1077,11 @@ const ko: typeof zhCN = {
     botHelp: '새 작업은 기본적으로 이 Bot에 할당됩니다',
     noBots: '이 베이스에는 아직 Bot이 없습니다. 공유에서 초대한 뒤 담당 Agent 필드에서 선택하세요.',
     botIsViewer: '이 Bot은 보기만 할 수 있습니다. 보고서를 작성할 수 있도록 편집 권한을 부여하세요.',
+    reminders: '알림 워크플로도 함께 만들기',
+    remindersHelp: '작업이 2시간 동안 정체되거나 하루 동안 누군가를 기다리면 댓글로 담당자에게 알립니다. 시간과 내용은 워크플로에서 바꿀 수 있습니다.',
+    stalledReminder: '{table}: 정체 알림',
+    waitingReminder: '{table}: 처리 대기 알림',
+    remindersFailed: '테이블은 만들어졌지만 알림은 만들지 못했습니다: {reason}',
   },
   agentTask: {
     title: '제목',
@@ -1109,6 +1114,18 @@ const ko: typeof zhCN = {
     stopConfirm: '작업을 중지할까요? 에이전트가 진행 중인 일을 그만둡니다',
     retry: '다시 시도',
     reevaluate: '다시 평가',
+    progressAt: '마지막 진전',
+    stalled: '정체 시간(시간)',
+  },
+  taskHealth: {
+    title: '작업 상태',
+    stalled: '정체',
+    stalledHint: 'Agent가 작업 중이어야 하지만 오랫동안 진전이 없습니다',
+    failed: '실패',
+    failedHint: 'Agent가 도움 없이 계속할 수 없습니다',
+    waiting: '처리 대기',
+    waitingHint: '답변이나 검토를 기다리거나 막혀 있습니다',
+    showView: '뷰의 레코드 다시 보기',
   },
   report: {
     progress: '진행',
@@ -2736,6 +2753,7 @@ const ko: typeof zhCN = {
       answerText: '덧붙인 글',
       answer: '전체 답변',
       answeredBy: '답변한 사람',
+      responsible: '담당자',
     },
     write: {
       addMapping: '필드 추가',
@@ -2822,7 +2840,7 @@ const ko: typeof zhCN = {
     },
     comment: {
       body: '댓글 내용',
-      bodyHelp: 'Markdown을 지원합니다. 멤버를 멘션하려면 골뱅이 기호와 사용자 ID를 꺾쇠괄호로 감싸세요.',
+      bodyHelp: 'Markdown을 지원합니다. 변수에 있는 멤버는 멘션되며, 골뱅이 기호와 사용자 ID를 꺾쇠괄호로 감싸도 멘션됩니다.',
       author: '작성자',
       authorHelp: '워크플로가 작성한 댓글은 작성자 제한이 없을 때만 트리거됩니다',
       authorAny: '제한 없음',

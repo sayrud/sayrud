@@ -4,8 +4,11 @@ import { Bot } from '@lucide/vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { workflowsApi } from '@/api/workflow'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import { useBaseStore } from '@/stores/base'
+import { useProjectWorkflowsStore } from '@/stores/projectWorkflows'
+import { browserTimezone } from '@/stores/workflowEditor'
 import { memberChoices } from '@/utils/directory'
 import { TABLE_TEMPLATES } from '@/utils/tableTemplates'
 
@@ -13,10 +16,12 @@ const visible = defineModel<boolean>('visible', { default: false })
 const emit = defineEmits<{ created: [tableUID: string] }>()
 const { t } = useI18n()
 const store = useBaseStore()
+const workflows = useProjectWorkflowsStore()
 
 const template = shallowRef(TABLE_TEMPLATES[0]!)
 const name = ref('')
 const botId = ref<number>()
+const withReminders = ref(true)
 const saving = ref(false)
 const bots = computed(() => memberChoices({ botsOnly: true }))
 /** The bots who can only view, they need to edit the records to write their reports. */
@@ -34,6 +39,7 @@ watch(
     if (!v) return
     choose(TABLE_TEMPLATES[0]!)
     botId.value = undefined
+    withReminders.value = true
     const members = await store.loadMembers()
     viewers.value = new Set(members.filter((m) => m.role === 'viewer').map((m) => m.user.id))
     if (bots.value.length === 1) botId.value = bots.value[0]!.id
@@ -41,11 +47,27 @@ watch(
   { immediate: true },
 )
 
+/** Creates and publishes the workflows reminding of the tasks of the table. */
+async function createReminders(tableUID: string, tableName: string) {
+  const projectUID = store.project!.uid
+  await store.tableSaved(tableUID)
+  for (const { template: kind, name: nameOf } of template.value.reminders) {
+    const draft = await workflowsApi.create(projectUID, { name: nameOf(tableName).slice(0, 64), triggerType: 'date_reached', template: kind, tableUID, timezone: browserTimezone() })
+    workflows.upsert(draft)
+    const { workflow } = await workflowsApi.publish(projectUID, draft.uid, draft.draftVersion)
+    if (workflow) workflows.upsert(workflow)
+  }
+}
+
 async function create() {
   if (!name.value.trim() || saving.value) return
   saving.value = true
   try {
     const table = await store.createTable(name.value.trim(), template.value.create(botId.value))
+    if (withReminders.value && store.canManage) {
+      // The table is there without them, and they can still be built by hand.
+      await createReminders(table.uid, table.name).catch((e) => Message.warning(t('tableTemplate.remindersFailed', { reason: e instanceof Error ? e.message : String(e) })))
+    }
     visible.value = false
     emit('created', table.uid)
   } catch (e) {
@@ -76,7 +98,7 @@ async function create() {
         </span>
       </button>
     </div>
-    <a-form :model="{ name, botId }" layout="vertical" @submit-success="create">
+    <a-form :model="{ name, botId, withReminders }" layout="vertical" @submit-success="create">
       <a-form-item field="name" :label="t('tableTemplate.name')" required>
         <a-input v-model="name" :max-length="100" />
       </a-form-item>
@@ -90,6 +112,9 @@ async function create() {
           </a-option>
         </a-select>
         <template v-if="botId && viewers.has(botId)" #extra><span class="viewer">{{ t('tableTemplate.botIsViewer') }}</span></template>
+      </a-form-item>
+      <a-form-item v-if="template.reminders.length && store.canManage" field="withReminders" hide-label :help="t('tableTemplate.remindersHelp')">
+        <a-checkbox v-model="withReminders">{{ t('tableTemplate.reminders') }}</a-checkbox>
       </a-form-item>
     </a-form>
     <template #footer>

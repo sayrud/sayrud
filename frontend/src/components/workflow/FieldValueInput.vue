@@ -35,7 +35,9 @@ onMounted(async () => {
 /** Any member can be compared, and the ones allowed by the field can be written. */
 const members = computed(() => memberChoices(props.op ? {} : (props.field.metadata as MemberMetadata)))
 const value = computed(() => (model.value?.kind === 'const' ? model.value.const : undefined))
-const options = computed(() => ((props.field.metadata as { options?: SelectOption[] }).options ?? []).map((o) => o.name))
+const options = computed(() => (props.field.metadata as { options?: SelectOption[] }).options ?? [])
+/** The options are stored by their UIDs, as they can be renamed; the names stored by earlier versions still work. */
+const optionUID = (v: string) => (options.value.find((o) => o.uid === v) ?? options.value.find((o) => o.name === v))?.uid ?? v
 
 function set(v: unknown) {
   model.value = v === undefined || v === '' ? undefined : { kind: 'const', const: v }
@@ -55,14 +57,14 @@ function setDate(v: unknown) {
 <template>
   <a-select
     v-if="field.type === 'single_select' || field.type === 'multi_select'"
-    :model-value="multiple ? list : (value as string | undefined)"
+    :model-value="multiple ? list.map(optionUID) : list.map(optionUID)[0]"
     :multiple="multiple"
     :disabled="disabled"
     :placeholder="t('workflow.record.selectOption')"
     allow-clear
     @change="(v) => (multiple ? setList(v as string[]) : set(v))"
   >
-    <a-option v-for="name in options" :key="name" :value="name">{{ name }}</a-option>
+    <a-option v-for="o in options" :key="o.uid" :value="o.uid" :label="o.name">{{ o.name }}</a-option>
   </a-select>
   <a-select
     v-else-if="isUserField(field)"

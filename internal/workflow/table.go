@@ -14,6 +14,7 @@ import (
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
+	"github.com/wuhan005/sayrud/internal/collab"
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/routeutil"
 )
@@ -23,7 +24,7 @@ type tableInfo struct {
 	table  *db.SLTable
 	fields []*db.SLField
 	byUID  map[string]*db.SLField
-	// directory resolves the members of the member and writer fields and the linked records, nil if the table has none of them.
+	// directory resolves the members of the tasks, the member and the writer fields and the linked records, nil if the table has none of them.
 	directory *routeutil.Directory
 }
 
@@ -31,9 +32,14 @@ func newTableInfo(table *db.SLTable, fields []*db.SLField) *tableInfo {
 	return &tableInfo{table: table, fields: fields, byUID: lo.KeyBy(fields, func(f *db.SLField) string { return f.UID })}
 }
 
-// loadDirectory loads the members of the project if the table has member, writer or relation fields.
+// isTask reports whether the records are tasks, which have a stage and someone responsible.
+func (info *tableInfo) isTask() bool {
+	return db.SLFieldList(info.fields).ByRole(db.FieldRoleStage) != nil
+}
+
+// loadDirectory loads the members of the project if the table has tasks, or member, writer or relation fields.
 func (info *tableInfo) loadDirectory(ctx context.Context, tx *gorm.DB) error {
-	if info.directory != nil || !lo.ContainsBy(info.fields, func(f *db.SLField) bool {
+	if info.directory != nil || !info.isTask() && !lo.ContainsBy(info.fields, func(f *db.SLField) bool {
 		return f.Type == db.MemberFieldType || f.Type == db.RelationFieldType || f.Type.IsWriter()
 	}) {
 		return nil
@@ -358,7 +364,7 @@ func displayValue(field *db.SLField, v interface{}, directory *routeutil.Directo
 	return v
 }
 
-// recordOutput returns the shape of a record in variables: uid, createdAt, updatedAt, and fields keyed by field UID.
+// recordOutput returns the shape of a record in variables: uid, createdAt, updatedAt, fields keyed by field UID, and the people responsible for a task.
 // Formula fields are calculated in loc like the table view, and are omitted when empty or invalid, so are the unknown writers.
 func recordOutput(info *tableInfo, record *db.SLRecord, loc *time.Location) map[string]interface{} {
 	data := map[string]interface{}{}
@@ -386,12 +392,16 @@ func recordOutput(info *tableInfo, record *db.SLRecord, loc *time.Location) map[
 			fields[field.UID] = displayValue(field, v, info.directory)
 		}
 	}
-	return map[string]interface{}{
+	out := map[string]interface{}{
 		"uid":       record.UID,
 		"createdAt": record.CreatedAt.UTC().Format(time.RFC3339),
 		"updatedAt": record.UpdatedAt.UTC().Format(time.RFC3339),
 		"fields":    fields,
 	}
+	if info.isTask() && info.directory != nil {
+		out["responsible"] = lo.Map(collab.Responsible(info.directory, info.fields, record), func(id int64, _ int) interface{} { return userOutput(info.directory, id) })
+	}
+	return out
 }
 
 // recordFormulas calculates the formula fields of a record, matching TableContext in the frontend utils/engine.ts.

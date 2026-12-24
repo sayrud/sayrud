@@ -27,6 +27,7 @@ import type {
   FieldShortcut,
   FieldRole,
   FieldType,
+  FormulaMetadata,
   Project,
   ProjectRole,
   RecordData,
@@ -42,13 +43,15 @@ import type {
 } from '@/types/bitable'
 import type { CommentChange } from '@/utils/comments'
 import { addResolved, directory, resetDirectory, setMembers, unresolvedIds } from '@/utils/directory'
-import { filterConditions, joinConditions, TableContext } from '@/utils/engine'
+import { filterConditions, joinConditions, queryRecords, TableContext } from '@/utils/engine'
 import { defaultMetadata, isKanbanGroupField, isReadOnlyField } from '@/utils/fieldTypes'
 import { defaultValueOf, isEmptyValue } from '@/utils/format'
+import { compileFormula } from '@/utils/formula'
 import { newFieldUID, newOptionUID, newRecordUID, newViewUID, uuid } from '@/utils/id'
 import { linkedTables, newLinkedTable, recordUIDs, relationOf } from '@/utils/linkedTables'
 import { recordTitle } from '@/utils/recordTitle'
 import { blankTable, type TableContent } from '@/utils/tableTemplates'
+import { taskProblems as problemsOf, type TaskProblemKey } from '@/utils/taskHealth'
 import { isLockedField, lockedHint } from '@/utils/writers'
 import { ROLE_LABELS, roleAtLeast } from '@/utils/role'
 import type { Appearance } from '@/utils/appearance'
@@ -240,10 +243,38 @@ export const useBaseStore = defineStore('base', () => {
   const loadingTable = computed(() => switchingTable.value || !!activeSync.value?.loading.value)
   const activeTable = computed(() => tableList.value.find((t) => t.uid === activeTableUID.value) ?? null)
   const activeView = computed(() => views.value.find((v) => v.uid === activeViewUID.value) ?? null)
-  // The formulas and texts read the names of the directory and the linked records, so the context is recreated when they change.
-  const ctx = computed(() => (void linkedTables.value, new TableContext(fields.value, directory.value.currentUserId)))
+  /** Increases every minute while a formula of the table reads the current time. */
+  const clock = ref(0)
+  watch(
+    () => fields.value.some((f) => f.type === 'formula' && compileFormula((f.metadata as FormulaMetadata).exp).readsClock),
+    (reads, _previous, onCleanup) => {
+      if (!reads) return
+      const timer = setInterval(() => clock.value++, 60_000)
+      onCleanup(() => clearInterval(timer))
+    },
+    { immediate: true },
+  )
+  // The formulas and texts read the names of the directory, the linked records and the time, so the context is recreated when they change.
+  const ctx = computed(() => (void linkedTables.value, void clock.value, new TableContext(fields.value, directory.value.currentUserId)))
   const primaryField = computed(() => fields.value[0] ?? null)
   const recordMap = computed(() => new Map(records.value.map((r) => [r.uid, r])))
+
+  // ---- Task health ----
+
+  /** What is wrong with the agent tasks of the table along with the numbers of the tasks, empty if all is well. */
+  const taskProblems = computed(() =>
+    (isPublic.value ? [] : problemsOf(fields.value))
+      .map((problem) => ({ ...problem, count: queryRecords(ctx.value, records.value, { filter: problem.filter }).length }))
+      .filter((problem) => problem.count),
+  )
+  const focusedKey = ref<TaskProblemKey | null>(null)
+  /** The problem whose tasks are shown instead of the ones which the view filters. The view stays as it is, so the others do not see it. */
+  const focusedProblem = computed(() => taskProblems.value.find((problem) => problem.key === focusedKey.value) ?? null)
+
+  function focusProblem(key: TaskProblemKey | null) {
+    focusedKey.value = key
+  }
+  watch([activeTableUID, activeViewUID], () => focusProblem(null))
 
   // ---- Linked tables ----
 
@@ -692,6 +723,19 @@ export const useBaseStore = defineStore('base', () => {
         stop()
         dispose()
       }
+    })
+  }
+
+  /** Resolves once the local changes of the table are acknowledged, e.g. before the server reads the fields of a new table. */
+  function tableSaved(tableUID: string) {
+    const sync = syncs.get(tableUID)
+    return new Promise<void>((resolve) => {
+      if (!sync || sync.idle) return resolve()
+      const stop = watch(sync.pendingCount, (n) => {
+        if (n) return
+        stop()
+        resolve()
+      })
     })
   }
 
@@ -1323,6 +1367,9 @@ export const useBaseStore = defineStore('base', () => {
     activeTable,
     activeView,
     ctx,
+    taskProblems,
+    focusedProblem,
+    focusProblem,
     primaryField,
     recordMap,
     connection,
@@ -1342,6 +1389,7 @@ export const useBaseStore = defineStore('base', () => {
     setProjectAppearance,
     openTable,
     createTable,
+    tableSaved,
     renameTable,
     deleteTable,
     duplicateTable,

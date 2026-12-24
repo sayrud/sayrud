@@ -206,13 +206,20 @@ func (c *noticeCollector) add(userID int64, typ db.NotificationType, p *pendingE
 	c.notices[key] = n
 }
 
-// addResponsible opens a notification for who the task is for: the requesters, or else the watchers, or else who created the record.
+// addResponsible opens a notification for who the task is for.
 func (c *noticeCollector) addResponsible(typ db.NotificationType, p *pendingEvent, fields db.SLFieldList, record *db.SLRecord, comment *db.SLRecordComment, stage db.TaskStage) {
 	directory, err := c.events.directoryOf(c.ctx, c.tx)
 	if err != nil {
 		// It fails again in open, which returns the error.
 		return
 	}
+	for _, id := range taskOwners(directory, fields, record) {
+		c.add(id, typ, p, record, comment, stage)
+	}
+}
+
+// taskOwners returns the people the task of the record is for: the requesters, or else the watchers, or else who created the record.
+func taskOwners(directory *routeutil.Directory, fields db.SLFieldList, record *db.SLRecord) []int64 {
 	var candidates [][]int64
 	for _, role := range []db.FieldRole{db.FieldRoleRequester, db.FieldRoleWatchers} {
 		if field := fields.ByRole(role); field != nil {
@@ -220,14 +227,21 @@ func (c *noticeCollector) addResponsible(typ db.NotificationType, p *pendingEven
 		}
 	}
 	for _, ids := range append(candidates, []int64{record.CreatedByID}) {
-		people := lo.Filter(ids, func(id int64, _ int) bool { return isPerson(directory, id) })
-		for _, id := range people {
-			c.add(id, typ, p, record, comment, stage)
-		}
-		if len(people) > 0 {
-			return
+		if people := lo.Filter(ids, func(id int64, _ int) bool { return isPerson(directory, id) }); len(people) > 0 {
+			return people
 		}
 	}
+	return nil
+}
+
+// Responsible returns the people who can move the task of the record on: the ones asked by its pending question, or else the ones the task is for.
+func Responsible(directory *routeutil.Directory, fields db.SLFieldList, record *db.SLRecord) []int64 {
+	if record.Attention != nil {
+		if asked := lo.Filter(record.Attention.AskedUserIDs, func(id int64, _ int) bool { return isPerson(directory, id) }); len(asked) > 0 {
+			return asked
+		}
+	}
+	return taskOwners(directory, fields, record)
 }
 
 // reportOf returns the last report about the record in the transaction, nil if there is none.

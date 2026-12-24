@@ -17,6 +17,10 @@ const (
 	FieldRoleReport FieldRole = "report"
 	// FieldRoleEndedAt is the time of the report ending the task.
 	FieldRoleEndedAt FieldRole = "ended_at"
+	// FieldRoleProgressAt is when the task last went on: by a report, a question or its answer. A task waiting for an answer has waited since then.
+	FieldRoleProgressAt FieldRole = "progress_at"
+	// FieldRoleStalled is how long the task has had no progress, empty as long as that is fine.
+	FieldRoleStalled FieldRole = "stalled"
 	// FieldRoleAgent is the bot working on the task.
 	FieldRoleAgent FieldRole = "agent"
 	// FieldRoleRequester is the member asking for the task, and FieldRoleWatchers are the others following it.
@@ -26,13 +30,15 @@ const (
 
 // fieldRoleTypes are the types of the fields with the roles.
 var fieldRoleTypes = map[FieldRole]SLFieldType{
-	FieldRoleStage:     SingleSelectFieldType,
-	FieldRoleOutcome:   SingleSelectFieldType,
-	FieldRoleReport:    LongTextFieldType,
-	FieldRoleEndedAt:   DateTimeFieldType,
-	FieldRoleAgent:     MemberFieldType,
-	FieldRoleRequester: MemberFieldType,
-	FieldRoleWatchers:  MemberFieldType,
+	FieldRoleStage:      SingleSelectFieldType,
+	FieldRoleOutcome:    SingleSelectFieldType,
+	FieldRoleReport:     LongTextFieldType,
+	FieldRoleEndedAt:    DateTimeFieldType,
+	FieldRoleProgressAt: DateTimeFieldType,
+	FieldRoleStalled:    FormulaFieldType,
+	FieldRoleAgent:      MemberFieldType,
+	FieldRoleRequester:  MemberFieldType,
+	FieldRoleWatchers:   MemberFieldType,
 }
 
 // ErrInvalidFieldRole means the role is unknown, or is not for the fields of the type.

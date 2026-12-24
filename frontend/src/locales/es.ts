@@ -458,7 +458,7 @@ const es: typeof zhCN = {
       argCount: 'Número incorrecto de argumentos en la función {name}',
       randomLength: 'La longitud de RANDSTR debe ser un entero entre 0 y 4096',
       divByZero: 'El divisor no puede ser 0',
-      dateUnit: 'La unidad de {name} debe ser D, M o Y',
+      dateUnit: 'La unidad de {name} debe ser H, D, M o Y',
     },
     fn: {
       SUM: {
@@ -602,11 +602,11 @@ const es: typeof zhCN = {
         desc: 'Día de la semana (lunes = 1)',
       },
       DATEDIF: {
-        usage: 'DATEDIF(fecha inicial, fecha final, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEDIF(fecha inicial, fecha final, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: 'Intervalo entre dos fechas',
       },
       DATEADD: {
-        usage: 'DATEADD(fecha, cantidad, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEADD(fecha, cantidad, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: 'Añade un intervalo a una fecha',
       },
     },
@@ -1077,6 +1077,11 @@ const es: typeof zhCN = {
     botHelp: 'Las tareas nuevas se asignan a este bot de forma predeterminada',
     noBots: 'Todavía no hay ningún bot en esta base. Invita a uno desde Compartir y elígelo después en el campo de agente.',
     botIsViewer: 'Este bot solo puede ver. Dale permiso de edición para que pueda escribir informes.',
+    reminders: 'Crear flujos de trabajo con recordatorios',
+    remindersHelp: 'Un comentario avisa a los responsables cuando una tarea lleva 2 horas sin avances o un día esperando a alguien. Los tiempos y el texto se pueden cambiar en los flujos de trabajo.',
+    stalledReminder: '{table}: tareas sin avances',
+    waitingReminder: '{table}: tareas en espera',
+    remindersFailed: 'La tabla se ha creado, pero los recordatorios no: {reason}',
   },
   agentTask: {
     title: 'Título',
@@ -1109,6 +1114,18 @@ const es: typeof zhCN = {
     stopConfirm: '¿Detener la tarea? El agente abandonará el trabajo en curso',
     retry: 'Reintentar',
     reevaluate: 'Volver a evaluar',
+    progressAt: 'Último avance',
+    stalled: 'Sin avances (horas)',
+  },
+  taskHealth: {
+    title: 'Estado de las tareas',
+    stalled: 'Sin avances',
+    stalledHint: 'Un agente debería estar trabajando en ellas, pero no avanzan desde hace demasiado',
+    failed: 'Fallidas',
+    failedHint: 'El agente no puede continuar sin ayuda',
+    waiting: 'Esperan a alguien',
+    waitingHint: 'Esperan una respuesta o una revisión, o están bloqueadas',
+    showView: 'Volver a mostrar los registros de la vista',
   },
   report: {
     progress: 'Avance',
@@ -2736,6 +2753,7 @@ const es: typeof zhCN = {
       answerText: 'Texto adicional',
       answer: 'Respuesta completa',
       answeredBy: 'Respondida por',
+      responsible: 'Responsables',
     },
     write: {
       addMapping: 'Añadir campo',
@@ -2822,7 +2840,7 @@ const es: typeof zhCN = {
     },
     comment: {
       body: 'Comentario',
-      bodyHelp: 'Admite Markdown. Para mencionar a un miembro, encierra la arroba y el ID de usuario entre corchetes angulares.',
+      bodyHelp: 'Admite Markdown. Se menciona a los miembros de las variables, y también un ID de usuario con arroba entre corchetes angulares.',
       author: 'Autor',
       authorHelp: 'Los comentarios escritos por flujos solo disparan sin filtro de autor',
       authorAny: 'Cualquiera',

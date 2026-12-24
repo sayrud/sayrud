@@ -27,7 +27,7 @@ const title = computed(() => recordTitle(store.ctx, props.record))
 const bodyFields = computed(() =>
   props.fields
     .filter((f) => f.uid !== primary.value?.uid)
-    .filter((f) => props.showEmpty || f.type === 'formula' || f.type === 'checkbox' || !isEmptyValue(cellValue(props.record, f)))
+    .filter((f) => props.showEmpty || f.type === 'checkbox' || !isEmptyValue(f.type === 'formula' ? store.ctx.text(props.record, f) : cellValue(props.record, f)))
     .slice(0, props.maxFields),
 )
 </script>

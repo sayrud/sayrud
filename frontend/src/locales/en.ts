@@ -458,7 +458,7 @@ const en: typeof zhCN = {
       argCount: 'Wrong number of arguments of function {name}',
       randomLength: 'RANDSTR length must be an integer between 0 and 4096',
       divByZero: 'The divisor cannot be 0',
-      dateUnit: 'The unit of {name} must be D, M or Y',
+      dateUnit: 'The unit of {name} must be H, D, M or Y',
     },
     fn: {
       SUM: {
@@ -602,11 +602,11 @@ const en: typeof zhCN = {
         desc: 'Day of the week (Monday is 1)',
       },
       DATEDIF: {
-        usage: "DATEDIF(start date, end date, \"D\" {'|'} \"M\" {'|'} \"Y\")",
+        usage: "DATEDIF(start date, end date, \"H\" {'|'} \"D\" {'|'} \"M\" {'|'} \"Y\")",
         desc: 'Interval between two dates',
       },
       DATEADD: {
-        usage: "DATEADD(date, amount, \"D\" {'|'} \"M\" {'|'} \"Y\")",
+        usage: "DATEADD(date, amount, \"H\" {'|'} \"D\" {'|'} \"M\" {'|'} \"Y\")",
         desc: 'Adds to a date',
       },
     },
@@ -1077,6 +1077,11 @@ const en: typeof zhCN = {
     botHelp: 'New tasks are assigned to this bot by default',
     noBots: 'There is no bot in this base yet. Invite one from Share, and choose it later in the agent field.',
     botIsViewer: 'This bot can only view. Let it edit so that it can write reports.',
+    reminders: 'Create workflows with reminders',
+    remindersHelp: 'A comment reminds the people responsible when a task stalls for 2 hours or waits for someone for a day. The times and the text can be changed in the workflows.',
+    stalledReminder: '{table}: stalled tasks',
+    waitingReminder: '{table}: tasks waiting for people',
+    remindersFailed: 'The table is created, but the reminders are not: {reason}',
   },
   agentTask: {
     title: 'Title',
@@ -1109,6 +1114,18 @@ const en: typeof zhCN = {
     stopConfirm: 'Stop the task? The agent gives up the work in progress',
     retry: 'Retry',
     reevaluate: 'Evaluate again',
+    progressAt: 'Last progress',
+    stalled: 'Stalled for (hours)',
+  },
+  taskHealth: {
+    title: 'Task health',
+    stalled: 'Stalled',
+    stalledHint: 'An agent should be working on them, but there has been no progress for too long',
+    failed: 'Failed',
+    failedHint: 'The agent can not go on without help',
+    waiting: 'Waiting for people',
+    waitingHint: 'Waiting for an answer or a review, or blocked',
+    showView: 'Show the records of the view again',
   },
   report: {
     progress: 'Progress',
@@ -2736,6 +2753,7 @@ const en: typeof zhCN = {
       answerText: 'Additional text',
       answer: 'Whole answer',
       answeredBy: 'Answered by',
+      responsible: 'People responsible',
     },
     write: {
       addMapping: 'Add field',
@@ -2822,7 +2840,7 @@ const en: typeof zhCN = {
     },
     comment: {
       body: 'Comment',
-      bodyHelp: 'Supports Markdown. To mention a member, wrap the at sign and the user ID in angle brackets.',
+      bodyHelp: 'Supports Markdown. The members in variables are mentioned, and so is a user ID after an at sign in angle brackets.',
       author: 'Author',
       authorHelp: 'Comments written by workflows only trigger with any author',
       authorAny: 'Anyone',

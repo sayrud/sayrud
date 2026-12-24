@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import MemberTag from '@/components/cell/MemberTag.vue'
 import SelectTag from '@/components/cell/SelectTag.vue'
 import { openMenu } from '@/composables/useContextMenu'
-import { keepRecordInView, useViewData } from '@/composables/useViewData'
+import { conditionsOf, keepRecordInView, useViewData } from '@/composables/useViewData'
 import { useBaseStore } from '@/stores/base'
 import type { MemberMetadata, SelectOption, SLField, SLRecord, SLView } from '@/types/bitable'
 import { memberChoices, memberIds } from '@/utils/directory'
@@ -73,9 +73,9 @@ const columns = computed<Column[]>(() => {
   return locked.value ? list.filter((col) => col.records.length || (col.key ? isShown(g, col.key) : canAdd(col))) : list
 })
 
-/** Whether the conditions of the view on the group field alone let the option through. */
+/** Whether the conditions on the group field alone let the option through. */
 function isShown(g: SLField, option: string) {
-  const { filter, conjunction } = props.view.config
+  const { filter, conjunction } = conditionsOf(props.view)
   const own = conjunction === 'and' ? filter.filter((f) => f.fieldUID === g.uid && !f.or?.length) : []
   return queryRecords(store.ctx, [{ data: { [g.uid]: option } } as unknown as SLRecord], { filter: own }).length > 0
 }

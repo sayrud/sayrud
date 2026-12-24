@@ -4,6 +4,8 @@
     "outcome": "single_select",
     "report": "long_text",
     "ended_at": "datetime",
+    "progress_at": "datetime",
+    "stalled": "formula",
     "agent": "member",
     "requester": "member",
     "watchers": "member"

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { ref } from 'vue'
 
 import type { CommentReport } from '../src/api/api.ts'
 import type { RecordComment } from '../src/api/comments.ts'
@@ -11,8 +12,9 @@ import { defaultValueOf, textToValue } from '../src/utils/format.ts'
 import { cleanActions, recordActions } from '../src/utils/recordActions.ts'
 import { foldProgress } from '../src/utils/reports.ts'
 import { agentTaskTable, blankTable, TASK_OUTCOMES, TASK_STAGES } from '../src/utils/tableTemplates.ts'
+import { taskProblems } from '../src/utils/taskHealth.ts'
 import { defaultViewConfig } from '../src/utils/view.ts'
-import { newBaseStore, record, settle } from './baseStore.ts'
+import { loadModule, newBaseStore, record, settle } from './baseStore.ts'
 import { toField, user } from './fixtures.ts'
 
 const ME = 1
@@ -32,7 +34,7 @@ test('the template has the fields and the options which the reports write', () =
   const optionsOf = (role: string) => (fields.find((f) => f.role === role)!.metadata as SingleSelectMetadata).options!.map((o) => o.uid)
   assert.deepEqual(optionsOf('stage'), fixture.stages)
   assert.deepEqual(optionsOf('outcome'), Object.values(fixture.outcomes))
-  for (const role of ['stage', 'outcome', 'report', 'ended_at']) assert.deepEqual(fields.find((f) => f.role === role)!.writers, ['bot', 'workflow'], role)
+  for (const role of ['stage', 'outcome', 'report', 'ended_at', 'progress_at']) assert.deepEqual(fields.find((f) => f.role === role)!.writers, ['bot', 'workflow'], role)
   assert.equal(new Set(fields.map((f) => f.label)).size, fields.length)
   assert.equal(fields[0]!.type, 'text', 'the first field titles the tasks')
 })
@@ -85,7 +87,9 @@ test('the views of the template list the tasks waiting for the user, the open an
 
   // A new task is given to the bot by the user creating it.
   const defaults = Object.fromEntries(fields.map((f) => [f.role ?? f.label, defaultValueOf(f)]).filter(([, v]) => v !== null))
-  assert.deepEqual(defaults, { stage: TASK_STAGES.queued, agent: [BOT], requester: [ME] })
+  const { progress_at: startedAt, ...others } = defaults
+  assert.deepEqual(others, { stage: TASK_STAGES.queued, agent: [BOT], requester: [ME] })
+  assert.ok(Math.abs(Date.now() - Date.parse(startedAt as string)) < 60_000, 'nobody picking it up counts from the start')
   assert.equal(defaultValueOf(fieldsOf(agentTaskTable()).find((f) => f.role === 'agent')!), null)
 })
 
@@ -139,7 +143,7 @@ test('a table is created from the template, and its views follow the fields', as
   const added = actions()
   const stage = added.find((a) => a.field?.role === 'stage')!
   assert.deepEqual(stage.field!.writers, ['bot', 'workflow'])
-  assert.deepEqual(added.map((a) => a.action), [...Array.from({ length: 11 }, () => 'field.add'), ...Array.from({ length: 3 }, () => 'view.add')])
+  assert.deepEqual(added.map((a) => a.action), [...Array.from({ length: 13 }, () => 'field.add'), ...Array.from({ length: 3 }, () => 'view.add')])
   await store.createTable('Blank')
   const blank = actions()
   assert.equal(blank.filter((a) => a.action === 'record.add').length, blankTable().records)
@@ -156,4 +160,104 @@ test('a table is created from the template, and its views follow the fields', as
   await store.deleteField(first!.uid)
   const view = actions().find((a) => a.action === 'view.set')!.view!
   assert.deepEqual((view.config as { filter: QueryFilter[] }).filter, [{ ...is(second), or: [is(third)] }, is(second)])
+})
+
+const HOUR = 3_600_000
+/** The fields of a task table, and the function creating its tasks, which went on the hours ago. */
+function taskTable() {
+  const fields = fieldsOf(agentTaskTable(BOT))
+  const uid = (role: string) => fields.find((f) => f.role === role)!.uid
+  const task = (name: string, stage: string, hours: number, data: Record<string, unknown> = {}) =>
+    record(name, { [uid('stage')]: stage, [uid('agent')]: [BOT], [uid('progress_at')]: new Date(Date.now() - hours * HOUR).toISOString(), ...data } as Parameters<typeof record>[1])
+  return { fields, uid, task }
+}
+
+test('a task without progress for two hours shows for how long, until it ends', () => {
+  const { fields, uid, task } = taskTable()
+  const stalled = fields.find((f) => f.role === 'stalled')!
+  const shown = (...args: Parameters<typeof task>) => new TableContext(fields, ME).text(task(...args), stalled)
+  assert.deepEqual([1.9, 2.1, 50].map((hours) => shown('t', TASK_STAGES.working, hours)), ['', '2', '50'])
+  assert.equal(shown('t', TASK_STAGES.ended, 50, { [uid('ended_at')]: new Date().toISOString() }), '')
+  assert.equal(shown('t', TASK_STAGES.queued, 50, { [uid('progress_at')]: null }), '', 'the time is not known')
+})
+
+test('the health of the tasks lists the ones stalled, failed and waiting for people', () => {
+  const { fields, uid, task } = taskTable()
+  const tasks = [
+    task('working', TASK_STAGES.working, 1), task('silent', TASK_STAGES.working, 3), task('offline', TASK_STAGES.queued, 3), task('unassigned', TASK_STAGES.queued, 3, { [uid('agent')]: null }),
+    task('ci', TASK_STAGES.waiting, 3), task('broken', TASK_STAGES.failed, 3), task('asked', TASK_STAGES.answer, 0), task('ready', TASK_STAGES.review, 3), task('stuck', TASK_STAGES.blocked, 0),
+  ]
+  const problems = (list: SLField[]) => taskProblems(list).map((p) => [p.key, queryRecords(new TableContext(list, ME), tasks, { filter: p.filter }).map((r) => r.uid)])
+  assert.deepEqual(problems(fields), [['stalled', ['silent', 'offline']], ['failed', ['broken']], ['waiting', ['asked', 'ready', 'stuck']]])
+  assert.deepEqual(problems(fields.filter((f) => f.role !== 'stalled')).map(([key]) => key), ['failed', 'waiting'], 'a table without the formula')
+  assert.deepEqual(problems(fields.filter((f) => f.role !== 'agent'))[0], ['stalled', ['silent', 'offline', 'unassigned']])
+  assert.deepEqual(taskProblems(fields.filter((f) => f.role !== 'stage')), [])
+})
+
+test('focusing a problem shows its tasks instead of the ones of the view', async (t) => {
+  const { fields, uid, task } = taskTable()
+  const view = { uid: 'view', type: 'grid', config: defaultViewConfig({ filter: [{ fieldUID: uid('stage'), operation: 'eq', value: TASK_STAGES.ended }] }) } as SLView
+  const { store, syncs } = newBaseStore(t, { tasks: { fields, records: [task('silent', TASK_STAGES.working, 3), task('done', TASK_STAGES.ended, 3)] }, notes: { fields: [], records: [] } })
+  const { useViewData, keepRecordInView } = loadModule<typeof import('../src/composables/useViewData.ts')>('../src/composables/useViewData.ts', {
+    '@/stores/base': { useBaseStore: () => store }, '@/utils/engine': { queryRecords, buildGroups: () => [] },
+  })
+  await store.openProject('project')
+  await store.openTable('tasks')
+  const { rows } = useViewData(ref(view))
+  const shown = () => rows.value.map((r) => r.uid)
+  assert.deepEqual(store.taskProblems.map((p) => [p.key, p.count]), [['stalled', 1]], 'nothing else is wrong')
+  assert.deepEqual(shown(), ['done'])
+  store.focusProblem('stalled')
+  assert.deepEqual(shown(), ['silent'])
+  assert.equal(view.config.filter.length, 1, 'the view stays as it is')
+
+  // The view is back when a record is added to it, the last task has gone on, or another view is opened.
+  keepRecordInView('view', 'new')
+  assert.deepEqual(shown(), ['done'])
+  store.focusProblem('stalled')
+  const sync = syncs.findLast((s) => s.tableUID === 'tasks')!
+  sync.records.value = [task('silent', TASK_STAGES.working, 0), task('done', TASK_STAGES.ended, 3)]
+  assert.deepEqual([store.taskProblems, store.focusedProblem, shown()], [[], null, ['done']])
+  sync.records.value = [task('silent', TASK_STAGES.working, 3)]
+  assert.equal(store.focusedProblem?.key, 'stalled')
+  await store.openTable('notes')
+  await store.openTable('tasks')
+  assert.equal(store.focusedProblem, null)
+})
+
+test('the formulas reading the current time are calculated again every minute', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-01-01T12:00:00Z') })
+  const { fields, task } = taskTable()
+  const { store } = newBaseStore(t, { tasks: { fields, records: [task('silent', TASK_STAGES.working, 1.99)] }, notes: { fields: [], records: [] } })
+  await store.openProject('project')
+  await store.openTable('tasks')
+  assert.deepEqual(store.taskProblems, [])
+  t.mock.timers.tick(60_000)
+  assert.deepEqual(store.taskProblems.map((p) => p.key), ['stalled'])
+  const before = store.ctx
+  await store.openTable('notes')
+  await settle()
+  const notes = store.ctx
+  assert.notEqual(notes, before)
+  t.mock.timers.tick(60_000)
+  assert.equal(store.ctx, notes, 'a table without such formulas has nothing to calculate')
+})
+
+test('a new table is ready for the server once its changes are saved', async (t) => {
+  const { store, syncs } = newBaseStore(t, {})
+  await store.openProject('project')
+  const table = await store.createTable('Tasks', agentTaskTable(BOT))
+  await store.tableSaved('unknown')
+  await store.openTable(table.uid)
+  const sync = syncs.findLast((s) => s.tableUID === table.uid)!
+  sync.idle = false
+  sync.pendingCount.value = 2
+  let saved = false
+  const waiting = store.tableSaved(table.uid).then(() => { saved = true })
+  sync.pendingCount.value = 1
+  await settle()
+  assert.equal(saved, false)
+  sync.pendingCount.value = 0
+  await waiting
+  assert.equal(saved, true)
 })

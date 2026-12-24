@@ -11,6 +11,7 @@ import { sharesApi } from '@/api/share'
 
 import ShareDialog from '@/components/base/ShareDialog.vue'
 import TableSidebar from '@/components/base/TableSidebar.vue'
+import TaskHealth from '@/components/base/TaskHealth.vue'
 import AppearanceIcon from '@/components/common/AppearanceIcon.vue'
 import AppearancePicker from '@/components/common/AppearancePicker.vue'
 import InboxButton from '@/components/common/InboxButton.vue'
@@ -482,6 +483,7 @@ onBeforeUnmount(() => {
           <ViewTabs v-if="store.activeTableUID" class="tabs" @select="selectView" />
         </div>
         <ViewToolbar v-if="view && !store.loadingTable" :view="view" @add-record="addRecord" />
+        <TaskHealth v-if="view && view.type !== 'form' && !store.loadingTable" />
         <div class="view-area">
           <div v-if="store.loadingTable || store.loadingProject" class="loading"><a-spin :size="28" /></div>
           <template v-else-if="view">

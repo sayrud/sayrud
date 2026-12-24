@@ -25,7 +25,7 @@ type Field struct {
 	// Writers are the kinds of the writers who can change the values, absent for everyone who can edit the records.
 	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
 	// Role is the part the field plays in a table of agent tasks, absent for the ordinary fields.
-	Role db.FieldRole `json:"role,omitempty" swaggertype:"string" enums:"stage,outcome,report,ended_at,agent,requester,watchers"`
+	Role db.FieldRole `json:"role,omitempty" swaggertype:"string" enums:"stage,outcome,report,ended_at,progress_at,stalled,agent,requester,watchers"`
 	// CreatedAt is the time the field was created.
 	CreatedAt time.Time `json:"createdAt"`
 	// UpdatedAt is the time the field was last updated.

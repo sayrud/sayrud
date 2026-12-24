@@ -251,7 +251,7 @@ func (x *execution) recordOf(tableUID string, record *Value) (*tableInfo, string
 // question returns the text and the options of the ask step.
 func (x *execution) question(cfg *AskConfig, info *tableInfo) (string, db.AttentionInput, error) {
 	input := db.AttentionInput{Multiple: cfg.Multiple, AllowText: cfg.AllowText}
-	body, err := x.scope.Resolve(cfg.Question)
+	body, err := x.markdown(cfg.Question, info)
 	if err != nil {
 		return "", input, err
 	}
@@ -266,18 +266,16 @@ func (x *execution) question(cfg *AskConfig, info *tableInfo) (string, db.Attent
 	if err != nil {
 		return "", input, err
 	}
-	directory := info.directory
-	if directory == nil {
-		if directory, err = routeutil.LoadDirectory(x.ctx, x.reader(), x.project.ID); err != nil {
-			return "", input, err
-		}
+	directory, err := x.members(info)
+	if err != nil {
+		return "", input, err
 	}
 	members, err := toCellValue(askedField, asked, directory)
 	if err != nil {
 		return "", input, err
 	}
 	input.AskedUserIDs = routeutil.MemberIDs(members)
-	return Text(body), input, nil
+	return body, input, nil
 }
 
 // askedField accepts the members of a variable the same way as writing a member field.
@@ -335,11 +333,11 @@ func (x *execution) previewAsk(step *Step) (interface{}, error) {
 
 // request returns the bot of the agent step and the comment asking it.
 func (x *execution) request(cfg *AgentConfig, info *tableInfo, recordUID string) (int64, string, error) {
-	task, err := x.scope.Resolve(cfg.Task)
+	task, err := x.markdown(cfg.Task, info)
 	if err != nil {
 		return 0, "", err
 	}
-	text := strings.TrimSpace(Text(task))
+	text := strings.TrimSpace(task)
 	if text == "" {
 		return 0, "", collab.ErrCommentEmpty
 	}

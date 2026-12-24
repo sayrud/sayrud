@@ -13,10 +13,12 @@ import * as directory from '../src/utils/directory.ts'
 import * as engine from '../src/utils/engine.ts'
 import * as fieldTypes from '../src/utils/fieldTypes.ts'
 import * as format from '../src/utils/format.ts'
+import * as formula from '../src/utils/formula.ts'
 import * as id from '../src/utils/id.ts'
 import * as linked from '../src/utils/linkedTables.ts'
 import * as titles from '../src/utils/recordTitle.ts'
 import * as templates from '../src/utils/tableTemplates.ts'
+import * as taskHealth from '../src/utils/taskHealth.ts'
 import * as view from '../src/utils/view.ts'
 import * as writers from '../src/utils/writers.ts'
 
@@ -87,10 +89,12 @@ export function newBaseStore(t: TestContext, data: Record<string, { fields: SLFi
     '@/utils/engine': engine,
     '@/utils/fieldTypes': fieldTypes,
     '@/utils/format': format,
+    '@/utils/formula': formula,
     '@/utils/id': id,
     '@/utils/linkedTables': linked,
     '@/utils/recordTitle': titles,
     '@/utils/tableTemplates': templates,
+    '@/utils/taskHealth': taskHealth,
     '@/utils/view': view,
     '@/utils/writers': writers,
   })

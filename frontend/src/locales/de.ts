@@ -458,7 +458,7 @@ const de: typeof zhCN = {
       argCount: 'Falsche Anzahl an Argumenten für die Funktion {name}',
       randomLength: 'Die RANDSTR-Länge muss eine Ganzzahl zwischen 0 und 4096 sein',
       divByZero: 'Der Divisor darf nicht 0 sein',
-      dateUnit: 'Die Einheit von {name} muss D, M oder Y sein',
+      dateUnit: 'Die Einheit von {name} muss H, D, M oder Y sein',
     },
     fn: {
       SUM: {
@@ -602,11 +602,11 @@ const de: typeof zhCN = {
         desc: 'Wochentag (Montag = 1)',
       },
       DATEDIF: {
-        usage: 'DATEDIF(Startdatum, Enddatum, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEDIF(Startdatum, Enddatum, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: 'Abstand zwischen zwei Daten',
       },
       DATEADD: {
-        usage: 'DATEADD(Datum, Anzahl, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEADD(Datum, Anzahl, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: 'Zeitraum zu einem Datum addieren',
       },
     },
@@ -1077,6 +1077,11 @@ const de: typeof zhCN = {
     botHelp: 'Neue Aufgaben werden standardmäßig diesem Bot zugewiesen',
     noBots: 'In dieser Base gibt es noch keinen Bot. Laden Sie ihn über „Teilen“ ein und wählen Sie ihn später im Agentenfeld aus.',
     botIsViewer: 'Dieser Bot darf nur lesen. Geben Sie ihm Bearbeitungsrechte, damit er Reports schreiben kann.',
+    reminders: 'Erinnerungen als Workflows anlegen',
+    remindersHelp: 'Ein Kommentar erinnert die Zuständigen, wenn eine Aufgabe 2 Stunden lang stillsteht oder einen Tag lang auf jemanden wartet. Zeiten und Text lassen sich im Workflow ändern.',
+    stalledReminder: '{table}: Stillstand',
+    waitingReminder: '{table}: wartende Aufgaben',
+    remindersFailed: 'Die Tabelle wurde angelegt, die Erinnerungen aber nicht: {reason}',
   },
   agentTask: {
     title: 'Titel',
@@ -1109,6 +1114,18 @@ const de: typeof zhCN = {
     stopConfirm: 'Die Aufgabe stoppen? Der Agent bricht die Arbeit ab',
     retry: 'Erneut versuchen',
     reevaluate: 'Neu bewerten',
+    progressAt: 'Letzter Fortschritt',
+    stalled: 'Stillstand (Stunden)',
+  },
+  taskHealth: {
+    title: 'Zustand der Aufgaben',
+    stalled: 'Stillstand',
+    stalledHint: 'Ein Agent sollte daran arbeiten, es gibt aber seit Längerem keinen Fortschritt',
+    failed: 'Fehlgeschlagen',
+    failedHint: 'Der Agent kommt ohne Hilfe nicht weiter',
+    waiting: 'Warten auf jemanden',
+    waitingHint: 'Warten auf eine Antwort oder eine Prüfung oder sind blockiert',
+    showView: 'Wieder die Datensätze der Ansicht zeigen',
   },
   report: {
     progress: 'Fortschritt',
@@ -2736,6 +2753,7 @@ const de: typeof zhCN = {
       answerText: 'Ergänzender Text',
       answer: 'Ganze Antwort',
       answeredBy: 'Beantwortet von',
+      responsible: 'Zuständige',
     },
     write: {
       addMapping: 'Feld hinzufügen',
@@ -2822,7 +2840,7 @@ const de: typeof zhCN = {
     },
     comment: {
       body: 'Kommentar',
-      bodyHelp: 'Unterstützt Markdown. Um ein Mitglied zu erwähnen, setze das At-Zeichen und die Benutzer-ID in spitze Klammern.',
+      bodyHelp: 'Unterstützt Markdown. Mitglieder aus Variablen werden erwähnt, ebenso eine Benutzer-ID mit At-Zeichen in spitzen Klammern.',
       author: 'Autor',
       authorHelp: 'Von Workflows verfasste Kommentare lösen nur ohne Autorfilter aus',
       authorAny: 'Alle',

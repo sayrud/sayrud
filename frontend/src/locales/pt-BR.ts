@@ -458,7 +458,7 @@ const ptBR: typeof zhCN = {
       argCount: 'Quantidade incorreta de argumentos na função {name}',
       randomLength: 'O comprimento de RANDSTR deve ser um inteiro entre 0 e 4096',
       divByZero: 'O divisor não pode ser 0',
-      dateUnit: 'A unidade de {name} deve ser D, M ou Y',
+      dateUnit: 'A unidade de {name} deve ser H, D, M ou Y',
     },
     fn: {
       SUM: {
@@ -602,11 +602,11 @@ const ptBR: typeof zhCN = {
         desc: 'Dia da semana (segunda-feira = 1)',
       },
       DATEDIF: {
-        usage: 'DATEDIF(data inicial, data final, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEDIF(data inicial, data final, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: 'Intervalo entre duas datas',
       },
       DATEADD: {
-        usage: 'DATEADD(data, quantidade, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEADD(data, quantidade, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: 'Adiciona um intervalo a uma data',
       },
     },
@@ -1077,6 +1077,11 @@ const ptBR: typeof zhCN = {
     botHelp: 'As novas tarefas são atribuídas a este bot por padrão',
     noBots: 'Ainda não há nenhum bot nesta base. Convide um em Compartilhar e escolha-o depois no campo do agente.',
     botIsViewer: 'Este bot só pode visualizar. Dê permissão de edição para que ele possa escrever relatórios.',
+    reminders: 'Criar fluxos de trabalho com lembretes',
+    remindersHelp: 'Um comentário avisa os responsáveis quando uma tarefa fica 2 horas sem progresso ou espera alguém por um dia. Os prazos e o texto podem ser alterados nos fluxos de trabalho.',
+    stalledReminder: '{table}: tarefas paradas',
+    waitingReminder: '{table}: tarefas aguardando',
+    remindersFailed: 'A tabela foi criada, mas os lembretes não: {reason}',
   },
   agentTask: {
     title: 'Título',
@@ -1109,6 +1114,18 @@ const ptBR: typeof zhCN = {
     stopConfirm: 'Parar a tarefa? O agente abandona o trabalho em andamento',
     retry: 'Tentar de novo',
     reevaluate: 'Reavaliar',
+    progressAt: 'Último progresso',
+    stalled: 'Sem progresso (horas)',
+  },
+  taskHealth: {
+    title: 'Situação das tarefas',
+    stalled: 'Paradas',
+    stalledHint: 'Um agente deveria estar trabalhando nelas, mas não há progresso há muito tempo',
+    failed: 'Com falha',
+    failedHint: 'O agente não consegue continuar sem ajuda',
+    waiting: 'Aguardando alguém',
+    waitingHint: 'Aguardando uma resposta ou revisão, ou bloqueadas',
+    showView: 'Mostrar novamente os registros da visualização',
   },
   report: {
     progress: 'Andamento',
@@ -2736,6 +2753,7 @@ const ptBR: typeof zhCN = {
       answerText: 'Texto adicional',
       answer: 'Resposta completa',
       answeredBy: 'Respondida por',
+      responsible: 'Responsáveis',
     },
     write: {
       addMapping: 'Adicionar campo',
@@ -2822,7 +2840,7 @@ const ptBR: typeof zhCN = {
     },
     comment: {
       body: 'Comentário',
-      bodyHelp: 'Suporta Markdown. Para mencionar um membro, coloque a arroba e o ID do usuário entre sinais de menor e maior.',
+      bodyHelp: 'Suporta Markdown. Os membros nas variáveis são mencionados, assim como um ID do usuário com arroba entre sinais de menor e maior.',
       author: 'Autor',
       authorHelp: 'Comentários escritos por fluxos só disparam sem filtro de autor',
       authorAny: 'Qualquer pessoa',

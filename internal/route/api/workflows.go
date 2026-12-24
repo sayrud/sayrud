@@ -104,6 +104,7 @@ func uniquePath(list []*db.Workflow, method, path string) string {
 // @Tags Workflows
 // @Description Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later.
 // @Description The API trigger starts from a blank template, or the draft which creates or queries the records of a table.
+// @Description The date trigger can start from the draft reminding of the agent tasks of a table, which has the fields with the roles stage and progress_at.
 // @Accept json
 // @Produce json
 // @Param projectUID path string true "Project UID"
@@ -146,6 +147,15 @@ func (workflowRoute) Create(ctx context.Context, engine *workflow.Engine, user *
 	switch {
 	case triggerType == "":
 		spec, _ = workflow.ParseSpec(nil)
+	case triggerType == workflow.TriggerDateReached && (f.Template == workflow.TemplateTaskStalled || f.Template == workflow.TemplateTaskWaiting):
+		var err error
+		if spec, err = workflow.TaskSpec(f.Template, table, fields, ctx.Tr); err != nil {
+			if errors.Is(err, workflow.ErrTemplateFields) {
+				return ctx.ApiError(http.StatusBadRequest, "workflow::template_fields_missing")
+			}
+			logrus.WithContext(rctx).WithError(err).Error("Failed to generate workflow")
+			return ctx.ApiServerError()
+		}
 	case triggerType != workflow.TriggerAPI:
 		spec = workflow.TriggerSpec(triggerType, table, fields, f.Timezone, dbutil.Now())
 	case f.Template == "" || f.Template == workflow.TemplateBlank:

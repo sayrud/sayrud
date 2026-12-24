@@ -543,6 +543,8 @@ export interface CreateField {
     | "outcome"
     | "report"
     | "ended_at"
+    | "progress_at"
+    | "stalled"
     | "agent"
     | "requester"
     | "watchers";
@@ -607,10 +609,13 @@ export interface CreateWorkflow {
   description: string;
   /** Name is the display name of the workflow. */
   name: string;
-  /** TableUID is the table used by the API template, or the table watched by the record and date triggers. */
+  /** TableUID is the table used by the template, or the table watched by the record and date triggers. */
   tableUID?: string;
-  /** Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID. */
-  template: "blank" | "create" | "query";
+  /**
+   * Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID.
+   * The date_reached trigger has the templates task_stalled and task_waiting, which remind of the agent tasks without progress and of the ones waiting for a person.
+   */
+  template: "blank" | "create" | "query" | "task_stalled" | "task_waiting";
   /** Timezone is the creator's time zone, e.g. Asia/Shanghai, used by the formulas and the schedule trigger. */
   timezone?: string;
   /** TriggerType is the trigger type, an empty value creates a blank workflow without a trigger type chosen yet. */
@@ -709,6 +714,8 @@ export interface FieldAttrs {
     | "outcome"
     | "report"
     | "ended_at"
+    | "progress_at"
+    | "stalled"
     | "agent"
     | "requester"
     | "watchers";
@@ -1688,6 +1695,8 @@ export interface SLField {
     | "outcome"
     | "report"
     | "ended_at"
+    | "progress_at"
+    | "stalled"
     | "agent"
     | "requester"
     | "watchers";
@@ -7470,7 +7479,7 @@ export class Api<
       }),
 
     /**
-     * @description Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later. The API trigger starts from a blank template, or the draft which creates or queries the records of a table.
+     * @description Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later. The API trigger starts from a blank template, or the draft which creates or queries the records of a table. The date trigger can start from the draft reminding of the agent tasks of a table, which has the fields with the roles stage and progress_at.
      *
      * @tags Workflows
      * @name CreateWorkflow

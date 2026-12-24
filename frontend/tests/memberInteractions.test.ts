@@ -6,7 +6,7 @@ import ts from 'typescript'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 
-import type { SLField, SLRecord, UserBrief } from '../src/types/bitable.ts'
+import type { SLField, SLRecord, SLView, UserBrief } from '../src/types/bitable.ts'
 import * as directory from '../src/utils/directory.ts'
 import * as engine from '../src/utils/engine.ts'
 import * as format from '../src/utils/format.ts'
@@ -108,7 +108,7 @@ test('moving a card of a field written by others only asks for it, and the new o
     onColumnDrop: (col: Column) => void
   }>(t, '../src/components/kanban/KanbanView.vue', { view: { config: { kanbanFieldUID: stage.uid, conjunction: 'and', filter: [{ fieldUID: stage.uid, operation: 'neq', value: 'gone' }] } } }, {
     '@/stores/base': { useBaseStore: () => store },
-    '@/composables/useViewData': { useViewData: () => ({ visibleFields: vue.ref([stage]), searchedRows: vue.ref([record]) }) },
+    '@/composables/useViewData': { conditionsOf: (view: SLView) => view.config, useViewData: () => ({ visibleFields: vue.ref([stage]), searchedRows: vue.ref([record]) }) },
     '@/utils/fieldTypes': { isKanbanGroupField: () => true, isUserField: () => false },
     '@/utils/format': format,
     '@/utils/engine': engine,

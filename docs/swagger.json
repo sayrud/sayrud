@@ -9847,7 +9847,7 @@
                 }
             },
             "post": {
-                "description": "Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later.\nThe API trigger starts from a blank template, or the draft which creates or queries the records of a table.",
+                "description": "Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later.\nThe API trigger starts from a blank template, or the draft which creates or queries the records of a table.\nThe date trigger can start from the draft reminding of the agent tasks of a table, which has the fields with the roles stage and progress_at.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13116,6 +13116,8 @@
                         "outcome",
                         "report",
                         "ended_at",
+                        "progress_at",
+                        "stalled",
                         "agent",
                         "requester",
                         "watchers"
@@ -13269,16 +13271,18 @@
                     "type": "string"
                 },
                 "tableUID": {
-                    "description": "TableUID is the table used by the API template, or the table watched by the record and date triggers.",
+                    "description": "TableUID is the table used by the template, or the table watched by the record and date triggers.",
                     "type": "string"
                 },
                 "template": {
-                    "description": "Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID.",
+                    "description": "Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID.\nThe date_reached trigger has the templates task_stalled and task_waiting, which remind of the agent tasks without progress and of the ones waiting for a person.",
                     "type": "string",
                     "enum": [
                         "blank",
                         "create",
-                        "query"
+                        "query",
+                        "task_stalled",
+                        "task_waiting"
                     ]
                 },
                 "timezone": {
@@ -13561,6 +13565,8 @@
                         "outcome",
                         "report",
                         "ended_at",
+                        "progress_at",
+                        "stalled",
                         "agent",
                         "requester",
                         "watchers"
@@ -16471,6 +16477,8 @@
                         "outcome",
                         "report",
                         "ended_at",
+                        "progress_at",
+                        "stalled",
                         "agent",
                         "requester",
                         "watchers"

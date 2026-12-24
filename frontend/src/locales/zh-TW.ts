@@ -458,7 +458,7 @@ const zhTW: typeof zhCN = {
       argCount: '函式 {name} 的參數數量不正確',
       randomLength: 'RANDSTR 長度必須是 0 到 4096 之間的整數',
       divByZero: '除數不能為 0',
-      dateUnit: '{name} 的單位必須為 D、M 或 Y',
+      dateUnit: '{name} 的單位必須為 H、D、M 或 Y',
     },
     fn: {
       SUM: {
@@ -602,11 +602,11 @@ const zhTW: typeof zhCN = {
         desc: '星期幾（星期一為 1）',
       },
       DATEDIF: {
-        usage: 'DATEDIF(起始日期, 結束日期, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEDIF(起始日期, 結束日期, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: '兩個日期的間隔',
       },
       DATEADD: {
-        usage: 'DATEADD(日期, 數量, "D" {\'|\'} "M" {\'|\'} "Y")',
+        usage: 'DATEADD(日期, 數量, "H" {\'|\'} "D" {\'|\'} "M" {\'|\'} "Y")',
         desc: '在日期上增加指定時間',
       },
     },
@@ -1077,6 +1077,11 @@ const zhTW: typeof zhCN = {
     botHelp: '新增的任務預設指派給它',
     noBots: '多維表格裡還沒有 Bot，可以先在「分享」中邀請，之後在「執行 Agent」欄位裡選擇',
     botIsViewer: '該 Bot 只有檢視權限，給它編輯權限後才能寫 Report',
+    reminders: '同時建立提醒工作流程',
+    remindersHelp: '任務停滯 2 小時，或等人處理超過 1 天時，在評論裡提醒相關的人。時間和文字可以在工作流程裡修改',
+    stalledReminder: '{table}：停滯提醒',
+    waitingReminder: '{table}：等待處理提醒',
+    remindersFailed: '資料表已建立，但提醒工作流程沒有建立成功：{reason}',
   },
   agentTask: {
     title: '標題',
@@ -1109,6 +1114,18 @@ const zhTW: typeof zhCN = {
     stopConfirm: '停止這個任務？Agent 會放棄沒做完的工作',
     retry: '重試',
     reevaluate: '重新評估',
+    progressAt: '最近進展時間',
+    stalled: '停滯時長（小時）',
+  },
+  taskHealth: {
+    title: '任務狀況',
+    stalled: '停滯',
+    stalledHint: '應該由 Agent 處理，但很久沒有進展',
+    failed: '失敗',
+    failedHint: 'Agent 無法自己繼續',
+    waiting: '等待處理',
+    waitingHint: '等待回答、等待評審或受阻',
+    showView: '恢復顯示檢視中的記錄',
   },
   report: {
     progress: '進展',
@@ -2736,6 +2753,7 @@ const zhTW: typeof zhCN = {
       answerText: '補充文字',
       answer: '完整回答',
       answeredBy: '回答人',
+      responsible: '處理人',
     },
     write: {
       addMapping: '新增欄位',
@@ -2822,7 +2840,7 @@ const zhTW: typeof zhCN = {
     },
     comment: {
       body: '評論內容',
-      bodyHelp: '支援 Markdown。提及成員時，用角括號包住 at 符號和使用者 ID。',
+      bodyHelp: '支援 Markdown。變數裡的成員會被提及，也可以用角括號包住 at 符號和使用者 ID。',
       author: '作者',
       authorHelp: '工作流程寫的評論只在不限作者時觸發',
       authorAny: '不限',

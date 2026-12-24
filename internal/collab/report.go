@@ -58,10 +58,7 @@ func (b *Batch) CreateReport(table *db.SLTable, recordUID, body string, report d
 	if err != nil {
 		return nil, err
 	}
-	values := reportValues(fields, comment)
-	if stage := db.SLFieldList(fields).ByRole(db.FieldRoleStage); paused && stage != nil {
-		delete(values, stage.UID)
-	}
+	values := reportValues(fields, comment, paused)
 	if len(values) == 0 {
 		return comment, nil
 	}
@@ -91,8 +88,9 @@ func (b *Batch) reportToQuestion(table *db.SLTable, recordUID string, report db.
 	return true, db.NewSLRecordCommentsStore(b.tx).SetPayload(b.ctx, question.ID, content)
 }
 
-// reportValues returns the values of the task after the report. The parts without a field, whose option is deleted or which the bots can not write are left out.
-func reportValues(fields db.SLFieldList, comment *db.SLRecordComment) map[string]interface{} {
+// reportValues returns the values of the task after the report, a paused task goes on waiting in its stage. The parts without a field, whose option is
+// deleted or which the bots can not write are left out.
+func reportValues(fields db.SLFieldList, comment *db.SLRecordComment, paused bool) map[string]interface{} {
 	report := comment.Content().Report
 	values := map[string]interface{}{}
 	set := func(role db.FieldRole, value interface{}) {
@@ -102,11 +100,15 @@ func reportValues(fields db.SLFieldList, comment *db.SLRecordComment) map[string
 		}
 		values[field.UID] = value
 	}
-	set(db.FieldRoleStage, string(report.Status.Stage()))
+	reportedAt := comment.CreatedAt.UTC().Format(time.RFC3339)
+	if !paused {
+		set(db.FieldRoleStage, string(report.Status.Stage()))
+		set(db.FieldRoleProgressAt, reportedAt)
+	}
 	set(db.FieldRoleReport, comment.Body)
 	if report.Status == db.ReportEnded {
 		set(db.FieldRoleOutcome, report.Outcome.Option())
-		set(db.FieldRoleEndedAt, comment.CreatedAt.UTC().Format(time.RFC3339))
+		set(db.FieldRoleEndedAt, reportedAt)
 	} else {
 		// The task may have been resumed.
 		set(db.FieldRoleOutcome, nil)

@@ -1123,6 +1123,8 @@ definitions:
         - outcome
         - report
         - ended_at
+        - progress_at
+        - stalled
         - agent
         - requester
         - watchers
@@ -1234,16 +1236,19 @@ definitions:
         description: Name is the display name of the workflow.
         type: string
       tableUID:
-        description: TableUID is the table used by the API template, or the table
-          watched by the record and date triggers.
+        description: TableUID is the table used by the template, or the table watched
+          by the record and date triggers.
         type: string
       template:
-        description: 'Template is the template of the API trigger: blank, create or
-          query, the latter two generate the default spec from the table of TableUID.'
+        description: |-
+          Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID.
+          The date_reached trigger has the templates task_stalled and task_waiting, which remind of the agent tasks without progress and of the ones waiting for a person.
         enum:
         - blank
         - create
         - query
+        - task_stalled
+        - task_waiting
         type: string
       timezone:
         description: Timezone is the creator's time zone, e.g. Asia/Shanghai, used
@@ -1456,6 +1461,8 @@ definitions:
         - outcome
         - report
         - ended_at
+        - progress_at
+        - stalled
         - agent
         - requester
         - watchers
@@ -3624,6 +3631,8 @@ definitions:
         - outcome
         - report
         - ended_at
+        - progress_at
+        - stalled
         - agent
         - requester
         - watchers
@@ -13398,6 +13407,7 @@ paths:
       description: |-
         Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later.
         The API trigger starts from a blank template, or the draft which creates or queries the records of a table.
+        The date trigger can start from the draft reminding of the agent tasks of a table, which has the fields with the roles stage and progress_at.
       operationId: createWorkflow
       parameters:
       - description: Project UID

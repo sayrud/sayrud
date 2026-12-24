@@ -54,7 +54,7 @@ export interface CreateWorkflowRequest {
   description?: string
   /** When empty, creates a blank workflow with no trigger type selected yet. */
   triggerType: TriggerType | ''
-  template?: 'blank' | 'create' | 'query'
+  template?: 'blank' | 'create' | 'query' | 'task_stalled' | 'task_waiting'
   tableUID?: string
   timezone?: string
 }

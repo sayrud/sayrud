@@ -2,6 +2,8 @@ package workflow
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -169,6 +171,46 @@ func (c *checker) isMemberBot(id int64) (bool, error) {
 	return user != nil && user.IsBot() && directory.IsMember(id), nil
 }
 
+// members returns the directory of the project to a step writing about the records of the table.
+func (x *execution) members(info *tableInfo) (*routeutil.Directory, error) {
+	if info.directory != nil {
+		return info.directory, nil
+	}
+	return routeutil.LoadDirectory(x.ctx, x.reader(), x.project.ID)
+}
+
+// markdown returns the text of a comment on a record of the table, which mentions the members in its variables. The others are only named, as mentioning
+// them fails.
+func (x *execution) markdown(v *Value, info *tableInfo) (string, error) {
+	directory, err := x.members(info)
+	if err != nil {
+		return "", err
+	}
+	text := func(value interface{}) string {
+		list, ok := value.([]interface{})
+		if !ok {
+			list = []interface{}{value}
+		}
+		names := make([]string, len(list))
+		for i, item := range list {
+			user, _ := item.(map[string]interface{})
+			id, _ := user["id"].(float64)
+			if _, ok := user["isBot"].(bool); !ok {
+				return Text(value)
+			}
+			if names[i] = Text(user["name"]); directory.IsMember(int64(id)) {
+				names[i] = fmt.Sprintf("<@%d>", int64(id))
+			}
+		}
+		return strings.Join(names, " ")
+	}
+	if v != nil && v.Kind == ValueTemplate {
+		return x.scope.render(v.Template, text), nil
+	}
+	out, err := x.scope.Resolve(v)
+	return text(out), err
+}
+
 // comment writes a comment on the record by the workflow.
 func (x *execution) comment(step *Step) (interface{}, error) {
 	cfg := configOf[CommentConfig](step)
@@ -184,13 +226,13 @@ func (x *execution) comment(step *Step) (interface{}, error) {
 	if recordUID == "" {
 		return nil, db.ErrSLRecordNotFound
 	}
-	body, err := x.scope.Resolve(cfg.Body)
+	body, err := x.markdown(cfg.Body, info)
 	if err != nil {
 		return nil, err
 	}
 
 	apply := func(b *collab.Batch) (interface{}, error) {
-		comment, err := b.CreateComment(info.table, recordUID, Text(body))
+		comment, err := b.CreateComment(info.table, recordUID, body)
 		if err != nil {
 			return nil, err
 		}

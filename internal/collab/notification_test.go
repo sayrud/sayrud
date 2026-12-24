@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wuhan005/sayrud/internal/db"
+	"github.com/wuhan005/sayrud/internal/routeutil"
 )
 
 const ownerField = "fldPerson0"
@@ -199,6 +200,40 @@ func TestTaskNotifications(t *testing.T) {
 	_, err = f.reportAs(Origin{UserID: f.bot.ID}, f.tasks, "t8", "done", db.CommentReport{Status: db.ReportReady})
 	require.NoError(t, err)
 	assert.Contains(t, f.inbox(f.ann), "t8 waiting")
+}
+
+func TestResponsible(t *testing.T) {
+	f := newInboxFixture(t)
+	gone := f.human("Gone")
+	require.NoError(t, f.db.Model(&db.SLRecord{}).Where("uid = ?", recordUID("t1")).Update("created_by_id", f.ann.ID).Error)
+	requester, watchers := roleField(db.FieldRoleRequester), roleField(db.FieldRoleWatchers)
+	responsible := func(asked ...*db.User) []int64 {
+		t.Helper()
+		record := f.record("t1")
+		if asked != nil {
+			record.Attention = &db.RecordAttention{CommentID: 1, AskedUserIDs: lo.Map(asked, func(u *db.User, _ int) int64 { return u.ID })}
+		}
+		fields, err := db.NewSLFieldsStore(f.db).ListByTableID(f.ctx, f.tasks.ID)
+		require.NoError(t, err)
+		directory, err := routeutil.LoadDirectory(f.ctx, f.db, f.project.ID)
+		require.NoError(t, err)
+		return Responsible(directory, fields, record)
+	}
+
+	assert.Equal(t, []int64{f.ann.ID}, responsible(), "who created it")
+	f.setPeople("t1", map[string][]*db.User{watchers: {f.bot, f.ben, f.ann}})
+	assert.Equal(t, []int64{f.ben.ID, f.ann.ID}, responsible())
+	members := db.NewProjectMembersStore(f.db)
+	require.NoError(t, members.Set(f.ctx, f.project.ID, gone.ID, db.ProjectRoleEditor))
+	f.setPeople("t1", map[string][]*db.User{requester: {gone}})
+	assert.Equal(t, []int64{gone.ID}, responsible())
+	require.NoError(t, members.Delete(f.ctx, f.project.ID, gone.ID))
+	assert.Equal(t, []int64{f.ben.ID, f.ann.ID}, responsible(), "the requester has left the project")
+	f.setPeople("t1", map[string][]*db.User{requester: {f.ann}})
+	assert.Equal(t, []int64{f.ann.ID}, responsible())
+	assert.Equal(t, []int64{f.ben.ID}, responsible(f.ben, gone))
+	assert.Equal(t, []int64{f.ann.ID}, responsible(gone), "nobody asked is left")
+	assert.Equal(t, []int64{f.ann.ID}, responsible([]*db.User{}...), "anyone can answer")
 }
 
 func TestNotificationSettings(t *testing.T) {

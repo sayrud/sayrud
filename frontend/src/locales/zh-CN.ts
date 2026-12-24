@@ -456,7 +456,7 @@ export default {
       argCount: '函数 {name} 参数数量错误',
       randomLength: 'RANDSTR 长度必须是 0 到 4096 之间的整数',
       divByZero: '除数不能为 0',
-      dateUnit: '{name} 单位应为 D、M 或 Y',
+      dateUnit: '{name} 单位应为 H、D、M 或 Y',
     },
     fn: {
       SUM: {
@@ -600,11 +600,11 @@ export default {
         desc: '星期几（周一为 1）',
       },
       DATEDIF: {
-        usage: "DATEDIF(开始日期, 结束日期, \"D\" {'|'} \"M\" {'|'} \"Y\")",
+        usage: "DATEDIF(开始日期, 结束日期, \"H\" {'|'} \"D\" {'|'} \"M\" {'|'} \"Y\")",
         desc: '两个日期的间隔',
       },
       DATEADD: {
-        usage: "DATEADD(日期, 数量, \"D\" {'|'} \"M\" {'|'} \"Y\")",
+        usage: "DATEADD(日期, 数量, \"H\" {'|'} \"D\" {'|'} \"M\" {'|'} \"Y\")",
         desc: '日期加减',
       },
     },
@@ -1075,6 +1075,11 @@ export default {
     botHelp: '新建的任务默认指派给它',
     noBots: '多维表格里还没有 Bot，可以先在「分享」中邀请，之后在「执行 Agent」字段里选择',
     botIsViewer: '该 Bot 只有查看权限，给它编辑权限后才能写 Report',
+    reminders: '同时创建提醒工作流',
+    remindersHelp: '任务停滞 2 小时，或等人处理超过 1 天时，在评论里提醒相关的人。时间和文字可以在工作流里修改',
+    stalledReminder: '{table}：停滞提醒',
+    waitingReminder: '{table}：等待处理提醒',
+    remindersFailed: '数据表已创建，但提醒工作流没有创建成功：{reason}',
   },
   agentTask: {
     title: '标题',
@@ -1107,6 +1112,18 @@ export default {
     stopConfirm: '停止这个任务？Agent 会放弃没做完的工作',
     retry: '重试',
     reevaluate: '重新评估',
+    progressAt: '最近进展时间',
+    stalled: '停滞时长（小时）',
+  },
+  taskHealth: {
+    title: '任务状况',
+    stalled: '停滞',
+    stalledHint: '应该由 Agent 处理，但很久没有进展',
+    failed: '失败',
+    failedHint: 'Agent 无法自己继续',
+    waiting: '等待处理',
+    waitingHint: '等待回答、等待评审或受阻',
+    showView: '恢复显示视图中的记录',
   },
   report: {
     progress: '进展',
@@ -2734,6 +2751,7 @@ export default {
       answerText: '补充文字',
       answer: '完整回答',
       answeredBy: '回答人',
+      responsible: '处理人',
     },
     write: {
       addMapping: '添加字段',
@@ -2820,7 +2838,7 @@ export default {
     },
     comment: {
       body: '评论内容',
-      bodyHelp: '支持 Markdown。提及成员时，用尖括号包住 at 符号和用户 ID。',
+      bodyHelp: '支持 Markdown。变量里的成员会被提及，也可以用尖括号包住 at 符号和用户 ID。',
       author: '作者',
       authorHelp: '工作流写的评论只在不限作者时触发',
       authorAny: '不限',
