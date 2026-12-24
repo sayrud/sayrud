@@ -31,5 +31,12 @@ func (siteRoute) Get(ctx context.Context) error {
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to list enabled auth providers")
 		return ctx.ApiServerError()
 	}
-	return ctx.ApiSuccess(dto.ToSiteInfo(settings, providers))
+	mail, err := db.Settings.GetMail(ctx.Request().Context())
+	if err != nil {
+		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to get mail settings")
+		return ctx.ApiServerError()
+	}
+	info := dto.ToSiteInfo(settings, providers)
+	info.EmailNotifications = mail.Ready(settings)
+	return ctx.ApiSuccess(info)
 }

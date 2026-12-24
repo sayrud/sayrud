@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
+	"github.com/samber/lo"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -34,6 +35,12 @@ type SettingsStore interface {
 	GetAI(ctx context.Context) (*AISettings, error)
 	// SaveAI saves the AI settings, the caller must Validate them first.
 	SaveAI(ctx context.Context, s AISettings) error
+	// GetMail returns the mail settings, the unsaved ones take the defaults.
+	GetMail(ctx context.Context) (*MailSettings, error)
+	// SaveMail saves the mail settings.
+	SaveMail(ctx context.Context, s MailSettings) error
+	// GetUsers returns the settings of the users keyed by ID, the unsaved ones take the defaults.
+	GetUsers(ctx context.Context, userIDs []int64) (map[int64]UserSettings, error)
 	// GetUser returns the settings of the user, the unsaved ones take the defaults.
 	GetUser(ctx context.Context, userID int64) (*UserSettings, error)
 	// SaveUser saves the settings of the user, the caller must Validate them first.
@@ -405,11 +412,51 @@ type UserSettings struct {
 	Theme string `json:"theme" enums:"light,dark,system"`
 	// Language is the language of the user interface.
 	Language string `json:"language" enums:"en,zh-CN,zh-TW,ja,ko,es,pt-BR,fr,de,ru"`
+	// Notifications is what the user is told of, and how.
+	Notifications NotificationSettings `json:"notifications"`
 } // @name UserSettings
+
+// How soon the notifications are emailed if they are still open.
+const (
+	// EmailSoon leaves a moment to see them in the app.
+	EmailSoon   = "soon"
+	EmailHourly = "hourly"
+	EmailDaily  = "daily"
+	EmailNever  = "never"
+)
+
+var emailDelays = map[string]time.Duration{EmailSoon: 2 * time.Minute, EmailHourly: time.Hour, EmailDaily: 24 * time.Hour}
+
+// NotificationSettings are the notifications of a user, everything is on unless turned off.
+type NotificationSettings struct {
+	// Muted are the types which are not put in the inbox, and NoEmail are the ones which are not emailed.
+	Muted   []NotificationType `json:"muted" swaggertype:"array,string" enums:"asked,waiting,mentioned,assigned,ended"`
+	NoEmail []NotificationType `json:"noEmail" swaggertype:"array,string" enums:"asked,waiting,mentioned,assigned,ended"`
+	// EmailFrequency is soon, or a digest every hour or every day, or never.
+	EmailFrequency string `json:"emailFrequency" enums:"soon,hourly,daily,never"`
+} // @name NotificationSettings
+
+// EmailAt returns when a notification of the type created now is emailed at the latest, nil if it is not.
+func (s NotificationSettings) EmailAt(typ NotificationType, now time.Time) *time.Time {
+	delay, ok := emailDelays[s.EmailFrequency]
+	if !ok || lo.Contains(s.NoEmail, typ) {
+		return nil
+	}
+	return lo.ToPtr(now.Add(delay))
+}
+
+func (s NotificationSettings) valid() bool {
+	_, ok := emailDelays[s.EmailFrequency]
+	return (ok || s.EmailFrequency == EmailNever) && lo.Every(NotificationTypes, s.Muted) && lo.Every(NotificationTypes, s.NoEmail)
+}
 
 // DefaultUserSettings returns the defaults before the user saves any settings.
 func DefaultUserSettings() UserSettings {
-	return UserSettings{Theme: ThemeLight, Language: i18n.LangZhCN}
+	return UserSettings{
+		Theme:         ThemeLight,
+		Language:      i18n.LangZhCN,
+		Notifications: NotificationSettings{Muted: []NotificationType{}, NoEmail: []NotificationType{}, EmailFrequency: EmailHourly},
+	}
 }
 
 func isTheme(theme string) bool {
@@ -428,6 +475,9 @@ func ParseUserSettings(raw []byte, defaults UserSettings) UserSettings {
 	if !i18n.IsSupported(s.Language) {
 		s.Language = defaults.Language
 	}
+	if !s.Notifications.valid() {
+		s.Notifications = defaults.Notifications
+	}
 	return s
 }
 
@@ -439,16 +489,23 @@ func (s UserSettings) Validate() error {
 	if !i18n.IsSupported(s.Language) {
 		return i18n.Errorf("settings::invalid_language")
 	}
+	if !s.Notifications.valid() {
+		return i18n.Errorf("settings::invalid_notifications")
+	}
 	return nil
 }
 
 // Apply returns the settings overridden by the non-nil fields.
-func (s UserSettings) Apply(theme, language *string) UserSettings {
+func (s UserSettings) Apply(theme, language *string, notifications *NotificationSettings) UserSettings {
 	if theme != nil {
 		s.Theme = *theme
 	}
 	if language != nil {
 		s.Language = *language
+	}
+	if notifications != nil {
+		s.Notifications = *notifications
+		s.Notifications.Muted, s.Notifications.NoEmail = append([]NotificationType{}, notifications.Muted...), append([]NotificationType{}, notifications.NoEmail...)
 	}
 	return s
 }
@@ -460,6 +517,23 @@ func (db *settings) GetUser(ctx context.Context, userID int64) (*UserSettings, e
 	}
 	s := ParseUserSettings(raw, DefaultUserSettings())
 	return &s, nil
+}
+
+func (db *settings) GetUsers(ctx context.Context, userIDs []int64) (map[int64]UserSettings, error) {
+	var rows []*Setting
+	if err := db.WithContext(ctx).Where("user_id IN ?", userIDs).Find(&rows).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	values := map[int64]map[string]json.RawMessage{}
+	for _, row := range rows {
+		if values[row.UserID] == nil {
+			values[row.UserID] = map[string]json.RawMessage{}
+		}
+		values[row.UserID][row.Key] = json.RawMessage(row.Value)
+	}
+	return lo.SliceToMap(userIDs, func(id int64) (int64, UserSettings) {
+		return id, ParseUserSettings(settingsObject(values[id]), DefaultUserSettings())
+	}), nil
 }
 
 func (db *settings) SaveUser(ctx context.Context, userID int64, s UserSettings) error {

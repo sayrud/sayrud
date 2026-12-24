@@ -71,6 +71,9 @@ func (h *Hub) register(c *Client) bool {
 	h.mu.Unlock()
 
 	c.send(newMessage(MessageHello, 0, helloData{ClientID: c.member.ClientID}))
+	if c.personal() {
+		return true
+	}
 	h.broadcastMembers(c.projectUID)
 	h.publish(clusterEvent{Kind: clusterEventPresenceRequest, ProjectUID: c.projectUID})
 	return true
@@ -86,7 +89,9 @@ func (h *Hub) unregister(c *Client) {
 	}
 	h.mu.Unlock()
 
-	h.broadcastMembers(c.projectUID)
+	if !c.personal() {
+		h.broadcastMembers(c.projectUID)
+	}
 }
 
 func (h *Hub) clients(projectUID string) []*Client {

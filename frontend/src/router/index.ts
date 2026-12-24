@@ -25,6 +25,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: () => import('@/pages/HomePage.vue') },
+    { path: '/inbox', name: 'inbox', component: () => import('@/pages/InboxPage.vue') },
     {
       path: '/share/:shareToken/:tableUID?/:viewUID?',
       name: 'shared-base',
@@ -102,6 +103,7 @@ const router = createRouter({
         },
         { path: 'site', name: 'admin-site', component: () => import('@/pages/admin/SitePage.vue') },
         { path: 'ai', name: 'admin-ai', component: () => import('@/pages/admin/AIModelPage.vue') },
+        { path: 'mail', name: 'admin-mail', component: () => import('@/pages/admin/MailPage.vue') },
         {
           path: 'field-shortcuts',
           name: 'admin-field-shortcuts',

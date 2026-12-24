@@ -222,6 +222,24 @@ export interface AdminFieldShortcut {
   version: string;
 }
 
+export interface AdminMailSettings {
+  /** Enabled reports whether the emails are sent. */
+  enabled: boolean;
+  /** ExternalURLSet is false if the external URL of the site is not set, no notification is emailed as it would link to nothing. */
+  externalURLSet: boolean;
+  fromAddress: string;
+  fromName: string;
+  host: string;
+  /** PasswordSet reports whether a password is saved and readable. */
+  passwordSet: boolean;
+  port: number;
+  /** SecretsReady is false if auth.secret_key is not configured, the password can not be saved. */
+  secretsReady: boolean;
+  /** Security is tls (usually port 465), starttls (usually port 587) or none. */
+  security: "tls" | "starttls" | "none";
+  username: string;
+}
+
 export interface AdminOverview {
   activeSessions: number;
   projects: number;
@@ -667,6 +685,14 @@ export interface DirtyScope {
   views?: boolean;
 }
 
+export interface DoneInbox {
+  /** Read keeps the record in the inbox if it needs an action, for opening the record. */
+  read?: boolean;
+  recordUID?: string;
+  /** TableUID and RecordUID identify the record. Without them it is all the records, of which only what needs no action is taken out. */
+  tableUID?: string;
+}
+
 export interface FetchRecords {
   uids: string[];
 }
@@ -964,6 +990,51 @@ export interface ImportUpload {
   uid: string;
 }
 
+export interface InboxCountResp {
+  /** Count is the number of the records in the inbox. */
+  count: number;
+  /** Unread are the records with anything that is done once they are opened, at most 1000 of the latest ones. */
+  unread: InboxRecord[];
+}
+
+export interface InboxItem {
+  projectName: string;
+  projectUID: string;
+  /** Reasons are why the user is told of it, the ones needing an action first. */
+  reasons: InboxReason[];
+  recordUID: string;
+  tableName: string;
+  tableUID: string;
+  /** Title is the text of the primary field. */
+  title: string;
+}
+
+export interface InboxReason {
+  /** Actor is the user or the workflow causing it, absent if it is the server. */
+  actor?: RecordWriter;
+  /** Comment is the question, the mention or the report, absent if there is none. */
+  comment?: RecordComment;
+  createdAt: string;
+  /** StageName is the name of the stage of the task, only for waiting and ended. */
+  stageName?: string;
+  type: "asked" | "waiting" | "mentioned" | "assigned" | "ended";
+}
+
+export interface InboxRecord {
+  recordUID: string;
+  tableUID: string;
+}
+
+export interface InboxResp {
+  /** Items are the records, the ones needing an action first and then the latest. */
+  items: InboxItem[];
+  /** Total is the number of the records, regardless of limit and offset. */
+  total: number;
+  /** Users and Workflows are the ones referenced by the items. */
+  users: UserBrief[];
+  workflows: WorkflowName[];
+}
+
 export interface InspectFieldShortcut {
   /** HubID downloads a release of the shortcut from Sayrud Hub instead, it takes precedence over Source and URL. */
   hubID?: string;
@@ -1131,6 +1202,14 @@ export interface MoveProjectNavigation {
 export interface NavigationPosition {
   position: number;
   uid: string;
+}
+
+export interface NotificationSettings {
+  /** EmailFrequency is soon, or a digest every hour or every day, or never. */
+  emailFrequency: "soon" | "hourly" | "daily" | "never";
+  /** Muted are the types which are not put in the inbox, and NoEmail are the ones which are not emailed. */
+  muted: ("asked" | "waiting" | "mentioned" | "assigned" | "ended")[];
+  noEmail: ("asked" | "waiting" | "mentioned" | "assigned" | "ended")[];
 }
 
 export interface Operation {
@@ -1897,6 +1976,8 @@ export interface SiteInfo {
   /** AllowPasswordSignIn being false shows only the third-party sign-in on the sign-in page, admins can still use a password. */
   allowPasswordSignIn: boolean;
   allowSignUp: boolean;
+  /** EmailNotifications reports whether the notifications are emailed. */
+  emailNotifications: boolean;
   /** LoginNotice is the plain text shown above the sign-in form, empty if hidden. */
   loginNotice: string;
   passwordMinLength: number;
@@ -2132,6 +2213,22 @@ export interface UpdateLinkShare {
   password?: string;
 }
 
+export interface UpdateMailSettings {
+  /** ClearPassword removes the saved password, it is ignored if Password is given. */
+  clearPassword?: boolean;
+  /** Enabled reports whether the emails are sent, the server and the sender are required then. */
+  enabled: boolean;
+  fromAddress: string;
+  fromName: string;
+  host: string;
+  /** Password replaces the saved one, empty keeps the saved one. */
+  password?: string;
+  port: number;
+  /** Security is tls (usually port 465), starttls (usually port 587) or none. */
+  security: "tls" | "starttls" | "none";
+  username: string;
+}
+
 export interface UpdatePassword {
   newPassword: string;
   oldPassword: string;
@@ -2200,6 +2297,8 @@ export interface UpdateUserSettings {
     | "fr"
     | "de"
     | "ru";
+  /** Notifications replaces all the settings of the notifications. */
+  notifications?: NotificationSettings;
   theme?: "light" | "dark" | "system";
 }
 
@@ -2252,6 +2351,8 @@ export interface UserSettings {
     | "fr"
     | "de"
     | "ru";
+  /** Notifications is what the user is told of, and how. */
+  notifications: NotificationSettings;
   /** Theme is the appearance of the user interface. */
   theme: "light" | "dark" | "system";
 }
@@ -2928,6 +3029,12 @@ export type GetAdminHubPackageData = HubPackageDetail;
 
 export type CheckAdminHubUpdatesData = HubUpdatesResp;
 
+export type GetAdminMailSettingsData = AdminMailSettings;
+
+export type UpdateAdminMailSettingsData = AdminMailSettings;
+
+export type TestAdminMailSettingsData = any;
+
 export type GetAdminOverviewData = AdminOverview;
 
 export type ListAdminProjectsData = ListAdminProjectsResp;
@@ -3047,6 +3154,12 @@ export type RevokeAccessTokenData = any;
 
 /** @format binary */
 export type GetAvatarData = File;
+
+export type ListInboxData = InboxResp;
+
+export type CountInboxData = InboxCountResp;
+
+export type DoneInboxData = any;
 
 export type ListProjectsData = ListProjectsResp;
 
@@ -4091,6 +4204,69 @@ export class Api<
         query: query,
         secure: true,
         format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Requires the admin. The password is not returned.
+     *
+     * @tags Admin - Mail
+     * @name GetAdminMailSettings
+     * @summary Get the mail settings
+     * @request GET:/admin/mail
+     * @secure
+     */
+    getAdminMailSettings: (params: RequestParams = {}) =>
+      this.request<GetAdminMailSettingsData, string>({
+        path: `/admin/mail`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Requires the admin. The SMTP server sends the notifications of the users. The password is encrypted by auth.secret_key, empty keeps the saved one.
+     *
+     * @tags Admin - Mail
+     * @name UpdateAdminMailSettings
+     * @summary Update the mail settings
+     * @request PUT:/admin/mail
+     * @secure
+     */
+    updateAdminMailSettings: (
+      data: UpdateMailSettings,
+      params: RequestParams = {},
+    ) =>
+      this.request<UpdateAdminMailSettingsData, string>({
+        path: `/admin/mail`,
+        method: "PUT",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Requires the admin. Send a test email to the address of the admin with the unsaved settings, the saved password is used if it is not given.
+     *
+     * @tags Admin - Mail
+     * @name TestAdminMailSettings
+     * @summary Test the mail settings
+     * @request POST:/admin/mail/test
+     * @secure
+     */
+    testAdminMailSettings: (
+      data: UpdateMailSettings,
+      params: RequestParams = {},
+    ) =>
+      this.request<TestAdminMailSettingsData, string>({
+        path: `/admin/mail/test`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
         ...params,
       }),
 
@@ -5241,6 +5417,90 @@ export class Api<
         method: "GET",
         secure: true,
         format: "blob",
+        ...params,
+      }),
+  };
+  inbox = {
+    /**
+     * @description Return the records of all the projects the user is told of: the pending questions, the tasks waiting for the user, the mentions, the assignments and the ended tasks. The first two stay until the reason is gone, the others until the record is opened.
+     *
+     * @tags Inbox
+     * @name ListInbox
+     * @summary List the inbox of the signed-in user
+     * @request GET:/inbox
+     * @secure
+     */
+    listInbox: (
+      query?: {
+        /** List what has been taken out in the last 30 days instead, the latest first */
+        done?: boolean;
+        /** Maximum number of records, defaults to 20 and at most 100 */
+        limit?: number;
+        /** Number of records to skip */
+        offset?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ListInboxData, string>({
+        path: `/inbox`,
+        method: "GET",
+        query: query,
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Return the number of the records in the inbox, and the ones to report as read once they are opened.
+     *
+     * @tags Inbox
+     * @name CountInbox
+     * @summary Count the inbox of the signed-in user
+     * @request GET:/inbox/count
+     * @secure
+     */
+    countInbox: (params: RequestParams = {}) =>
+      this.request<CountInboxData, string>({
+        path: `/inbox/count`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Take a record out of the inbox of the signed-in user, or everything which needs no action. A record comes back with the next reason.
+     *
+     * @tags Inbox
+     * @name DoneInbox
+     * @summary Take records out of the inbox
+     * @request POST:/inbox/done
+     * @secure
+     */
+    doneInbox: (data: DoneInbox, params: RequestParams = {}) =>
+      this.request<DoneInboxData, string>({
+        path: `/inbox/done`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        ...params,
+      }),
+
+    /**
+     * @description Upgrade to WebSocket to be told when the inbox of the signed-in user changes, in any project. Messages are JSON `{type, reqId, data}`. Client: PING. Server: HELLO, INBOX, PONG, ERROR. INBOX has the new notifications in `notices`, and in `more` the number of the ones left out. Without them something is taken out, count again.
+     *
+     * @tags Inbox
+     * @name FollowInbox
+     * @summary Follow the inbox over WebSocket
+     * @request GET:/inbox/ws
+     * @secure
+     */
+    followInbox: (params: RequestParams = {}) =>
+      this.request<any, void | string>({
+        path: `/inbox/ws`,
+        method: "GET",
+        secure: true,
         ...params,
       }),
   };
@@ -6543,7 +6803,7 @@ export class Api<
       }),
 
     /**
-     * @description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots. Mention a member with <@userID>, the online members mentioned are told over WebSocket. The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage, the latest report and the outcome of the record in the same transaction. They ask questions with attention as well: a record has one pending question at most, a newer one replaces it, and its task waits for the answer. A question is answered by a reply with answers, only by the members asked if there are any, and only the first answer counts. The reports, the questions and the answers can not be edited afterwards.
+     * @description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots. Mention a member with <@userID>, the people mentioned are told in their inboxes. The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage, the latest report and the outcome of the record in the same transaction. They ask questions with attention as well: a record has one pending question at most, a newer one replaces it, and its task waits for the answer. A question is answered by a reply with answers, only by the members asked if there are any, and only the first answer counts. The reports, the questions and the answers can not be edited afterwards.
      *
      * @tags Record comments
      * @name CreateRecordComment

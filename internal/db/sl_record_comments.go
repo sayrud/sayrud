@@ -26,6 +26,8 @@ type SLRecordCommentsStore interface {
 	// GetByID returns the comment with the given ID, including the deleted ones.
 	// It returns ErrSLRecordCommentNotFound if it does not exist.
 	GetByID(ctx context.Context, id int64) (*SLRecordComment, error)
+	// ListByIDs returns the comments with the given IDs, including the deleted ones; the missing ones are omitted.
+	ListByIDs(ctx context.Context, ids []int64) ([]*SLRecordComment, error)
 	// ListRoots returns at most limit root comments of the record whose ID is less than beforeID, the newest first;
 	// a non-positive beforeID starts from the newest, and the deleted roots are only returned while they have live replies.
 	ListRoots(ctx context.Context, slRecordID, beforeID int64, limit int) ([]*SLRecordComment, error)
@@ -218,6 +220,17 @@ func (db *slRecordComments) ListRoots(ctx context.Context, slRecordID, beforeID 
 	}
 	var comments []*SLRecordComment
 	if err := q.Order("id DESC").Limit(limit).Find(&comments).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	return comments, nil
+}
+
+func (db *slRecordComments) ListByIDs(ctx context.Context, ids []int64) ([]*SLRecordComment, error) {
+	var comments []*SLRecordComment
+	if len(ids) == 0 {
+		return comments, nil
+	}
+	if err := db.WithContext(ctx).Where("id IN ?", ids).Find(&comments).Error; err != nil {
 		return nil, errors.Wrap(err, "find")
 	}
 	return comments, nil

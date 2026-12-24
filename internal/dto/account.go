@@ -17,6 +17,8 @@ type SiteInfo struct {
 	LoginNotice string `json:"loginNotice"`
 	// Providers are the enabled and usable sign-in methods in the order of the admin console.
 	Providers []*SiteAuthProvider `json:"providers"`
+	// EmailNotifications reports whether the notifications are emailed.
+	EmailNotifications bool `json:"emailNotifications"`
 } // @name SiteInfo
 
 // ToSiteInfo converts the site information, the redirect sign-in methods are omitted if the external URL is not set.

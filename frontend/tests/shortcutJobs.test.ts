@@ -70,6 +70,7 @@ test('shortcut job refreshes never overwrite newer requests, pushes or table ses
     '@/collab/socket': { ProjectSocket: Socket },
     '@/collab/tableSync': { TableSync: Sync },
     '@/stores/auth': { useAuthStore: () => ({}) },
+    '@/stores/inbox': { useInboxStore: () => ({ viewing: null }) },
     '@/stores/projectWorkflows': { useProjectWorkflowsStore: () => ({ load: async (uid: string) => { navigationLoads.push(uid) } }) },
     '@/i18n': { i18n: { global: { locale } }, t: (key: string) => key },
     '@/utils/role': { roleAtLeast: () => true },

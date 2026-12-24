@@ -11,7 +11,7 @@ import (
 
 func TestBots(t *testing.T) {
 	ctx := context.Background()
-	gormDB := newTestDB(t, &User{}, &UserSession{}, &AccessToken{}, &Setting{}, &UserIdentity{}, &Project{}, &ProjectMember{})
+	gormDB := newTestDB(t, &User{}, &UserSession{}, &AccessToken{}, &Setting{}, &Notification{}, &UserIdentity{}, &Project{}, &ProjectMember{})
 	users := NewUsersStore(gormDB)
 	tokens := NewAccessTokensStore(gormDB)
 
@@ -72,7 +72,7 @@ func TestBots(t *testing.T) {
 
 func TestBotOwners(t *testing.T) {
 	ctx := context.Background()
-	gormDB := newTestDB(t, &User{}, &UserSession{}, &AccessToken{}, &Setting{}, &UserIdentity{}, &Project{}, &ProjectMember{})
+	gormDB := newTestDB(t, &User{}, &UserSession{}, &AccessToken{}, &Setting{}, &Notification{}, &UserIdentity{}, &Project{}, &ProjectMember{})
 	users := NewUsersStore(gormDB)
 	tokens := NewAccessTokensStore(gormDB)
 

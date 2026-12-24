@@ -43,6 +43,7 @@ Sayrud is a self-hosted collaborative spreadsheet database for organizing shared
   with their own permissions.
 - Agent task boards from a template: assign tasks to bots, follow their reports, answer their questions with a click, and see
   first the tasks waiting for you.
+- One inbox for all your bases, live and by email: questions, tasks waiting for you, mentions, and assignments.
 
 ## 🚀 Deployment
 

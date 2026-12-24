@@ -6,6 +6,7 @@ import ContextMenuHost from '@/components/common/ContextMenuHost.vue'
 import { arcoLocale, t } from '@/i18n'
 import { navigationPending } from '@/router'
 import { useAuthStore } from '@/stores/auth'
+import { useInboxStore } from '@/stores/inbox'
 import { useLocaleStore } from '@/stores/locale'
 import { useThemeStore } from '@/stores/theme'
 
@@ -13,6 +14,8 @@ import { useThemeStore } from '@/stores/theme'
 const themeStore = useThemeStore()
 const localeStore = useLocaleStore()
 const auth = useAuthStore()
+// Follows the inbox of the signed-in user on every page.
+useInboxStore()
 
 // The appearance and the language saved in the account take over once signed in, the cached ones are kept if loading fails.
 watch(

@@ -68,10 +68,15 @@ func (r *recordTitles) table(tableUID string) (*titledTable, error) {
 // title returns the text of the primary field on a single line. It is the UID of the record if empty, and for the formulas, which are only calculated by
 // the clients and the workflows.
 func (d *Directory) title(t *titledTable, record *db.SLRecord) string {
+	return d.RecordTitle(t.fields, record)
+}
+
+// RecordTitle returns the title of the record of the table with the fields, see title.
+func (d *Directory) RecordTitle(fields []*db.SLField, record *db.SLRecord) string {
 	text := ""
 	// The primary field is never a relation, whose title would be read from yet another table.
-	if len(t.fields) > 0 && t.fields[0].Type != db.RelationFieldType {
-		primary := t.fields[0]
+	if len(fields) > 0 && fields[0].Type != db.RelationFieldType {
+		primary := fields[0]
 		data := map[string]interface{}{}
 		_ = json.Unmarshal(record.Data, &data)
 		value := data[primary.UID]

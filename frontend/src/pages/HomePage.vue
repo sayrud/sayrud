@@ -11,6 +11,7 @@ import { membersApi, projectsApi, type ProjectListItem } from '@/api/bitable'
 import logoDark from '@/assets/logo-dark.svg'
 import logo from '@/assets/logo.svg'
 import AppearanceIcon from '@/components/common/AppearanceIcon.vue'
+import InboxButton from '@/components/common/InboxButton.vue'
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import UserMenu from '@/components/common/UserMenu.vue'
 import { openMenu, type MenuItem } from '@/composables/useContextMenu'
@@ -165,6 +166,7 @@ onMounted(() => {
     <header class="home-header">
       <img class="brand" :src="themeStore.theme === 'dark' ? logoDark : logo" alt="Sayrud" />
       <div class="header-right">
+        <InboxButton />
         <UserMenu />
       </div>
     </header>

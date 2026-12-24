@@ -69,9 +69,6 @@ func TestComments(t *testing.T) {
 	assert.Equal(t, CommentCreated, changed.Action)
 	assert.Equal(t, int64(1), changed.CommentCount)
 	assert.Equal(t, root.ID, changed.Comment.ID)
-	var mentioned mentionedData
-	require.NoError(t, json.Unmarshal(readClusterMessage(t, conn, MessageMentioned).Data, &mentioned))
-	assert.Equal(t, root.ID, mentioned.CommentID)
 	assert.Len(t, visitor.out, 0)
 
 	_, err = comment(member, mention(outsider), 0)
@@ -119,9 +116,7 @@ func TestSharedMessagesDropComments(t *testing.T) {
 		project: project,
 		share:   session,
 	}
-	for _, kind := range []string{MessageCommentChanged, MessageMentioned} {
-		message, allowed := c.sharedMessage(context.Background(), newMessage(kind, 0, map[string]string{"tableUID": "tbl"}))
-		assert.True(t, allowed)
-		assert.Nil(t, message, kind)
-	}
+	message, allowed := c.sharedMessage(context.Background(), newMessage(MessageCommentChanged, 0, map[string]string{"tableUID": "tbl"}))
+	assert.True(t, allowed)
+	assert.Nil(t, message)
 }

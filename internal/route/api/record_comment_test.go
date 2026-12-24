@@ -59,7 +59,7 @@ func commentTestDB(t *testing.T) *gorm.DB {
 		}
 	})
 	require.NoError(t, gormDB.AutoMigrate(&db.User{}, &db.Project{}, &db.ProjectMember{}, &db.SLTable{}, &db.SLField{}, &db.SLRecord{},
-		&db.SLRecordChange{}, &db.SLRecordComment{}, &db.SLView{}, &db.SLChangeset{}, &db.SLShortcutJob{}, &db.Workflow{}, &db.IdempotencyKey{}, &db.ProjectEventStream{}, &db.ProjectEvent{}))
+		&db.SLRecordChange{}, &db.SLRecordComment{}, &db.SLView{}, &db.SLChangeset{}, &db.SLShortcutJob{}, &db.Workflow{}, &db.IdempotencyKey{}, &db.ProjectEventStream{}, &db.ProjectEvent{}, &db.Notification{}, &db.Setting{}))
 	users, projects, members, tables, fields := db.Users, db.Projects, db.ProjectMembers, db.SLTables, db.SLFields
 	records, changes, comments, changesets, workflows := db.SLRecords, db.SLRecordChanges, db.SLRecordComments, db.SLChangesets, db.Workflows
 	idempotencyKeys := db.IdempotencyKeys

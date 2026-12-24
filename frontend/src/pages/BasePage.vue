@@ -13,6 +13,7 @@ import ShareDialog from '@/components/base/ShareDialog.vue'
 import TableSidebar from '@/components/base/TableSidebar.vue'
 import AppearanceIcon from '@/components/common/AppearanceIcon.vue'
 import AppearancePicker from '@/components/common/AppearancePicker.vue'
+import InboxButton from '@/components/common/InboxButton.vue'
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import UserMenu from '@/components/common/UserMenu.vue'
@@ -151,7 +152,10 @@ async function sync(reload = false) {
       return
     }
     await store.openTable(tableUID, String(route.params.viewUID || '') || undefined)
-    if (legacyToken || route.params.tableUID !== tableUID || route.params.viewUID !== store.activeViewUID) {
+    // The links of the inbox and the emails open a record, which leaves the address once it is opened.
+    const linkedRecord = String(route.query.record ?? '')
+    if (linkedRecord) openLinkedRecord(tableUID, linkedRecord)
+    if (linkedRecord || legacyToken || route.params.tableUID !== tableUID || route.params.viewUID !== store.activeViewUID) {
       router.replace(pageLocation(tableUID, store.activeViewUID))
     }
   } catch (e) {
@@ -172,7 +176,12 @@ async function sync(reload = false) {
   }
 }
 
-watch(() => [route.name, route.params.projectUID, route.params.shareToken, route.params.tableUID, route.params.viewUID, route.params.workflowUID], () => sync(), { immediate: true })
+function openLinkedRecord(tableUID: string, recordUID: string) {
+  if (store.recordMap.has(recordUID)) store.openRecord(tableUID, recordUID, true)
+  else Message.warning(t('inbox.recordGone'))
+}
+
+watch(() => [route.name, route.params.projectUID, route.params.shareToken, route.params.tableUID, route.params.viewUID, route.params.workflowUID, route.query.record], () => sync(), { immediate: true })
 
 watch(
   () => [store.project?.uid, store.canEdit, store.isPublic] as const,
@@ -183,7 +192,7 @@ watch(
   },
   { immediate: true },
 )
-// Opening a record of another table, e.g. from a mention, switches the page to its table first.
+// Opening a record of another table, e.g. a linked one, switches the page to its table first.
 watch(() => store.recordRequest, (request) => {
   if (request && request.tableUID !== store.activeTableUID) router.push(pageLocation(request.tableUID))
 })
@@ -411,6 +420,7 @@ onBeforeUnmount(() => {
           <template #icon><Share2 :size="14" /></template>{{ t('share.share') }}
         </a-button>
       </template>
+      <InboxButton v-if="!publicPage" />
       <UserMenu v-if="!publicPage" />
     </header>
 

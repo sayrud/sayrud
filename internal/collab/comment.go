@@ -19,9 +19,6 @@ import (
 // MaxCommentLength is the maximum number of characters of a comment body.
 const MaxCommentLength = 10000
 
-// mentionExcerptLength is the number of characters of the body sent to the mentioned users.
-const mentionExcerptLength = 140
-
 var (
 	ErrCommentEmpty   = errors.New("the comment is empty")
 	ErrCommentTooLong = errors.New("the comment is too long")
@@ -35,13 +32,8 @@ var (
 // MentionPattern matches a mention `<@userID>` in a comment body, the ID does not change when the user is renamed.
 var MentionPattern = regexp.MustCompile(`<@(\d{1,16})>`)
 
-// The message types of the comments sent by the server.
-const (
-	// MessageCommentChanged tells the subscribers of a table a comment is created, updated or deleted.
-	MessageCommentChanged = "COMMENT_CHANGED"
-	// MessageMentioned tells a user online it is mentioned by a new comment.
-	MessageMentioned = "MENTIONED"
-)
+// MessageCommentChanged tells the subscribers of a table a comment is created, updated or deleted.
+const MessageCommentChanged = "COMMENT_CHANGED"
 
 // The actions of MessageCommentChanged.
 const (
@@ -119,15 +111,6 @@ type commentChangedData struct {
 	Attention *db.RecordAttention `json:"attention,omitempty"`
 }
 
-type mentionedData struct {
-	ProjectUID string            `json:"projectUID"`
-	TableUID   string            `json:"tableUID"`
-	RecordUID  string            `json:"recordUID"`
-	CommentID  int64             `json:"commentId"`
-	Author     db.SLRecordWriter `json:"author"`
-	Excerpt    string            `json:"excerpt"`
-}
-
 // CommentEvent is a comment created in a write transaction, which may trigger workflows.
 type CommentEvent struct {
 	Record  *db.SLRecord
@@ -146,19 +129,16 @@ type commentNotice struct {
 	action string
 	// comment is the comment after the change.
 	comment *db.SLRecordComment
-	// mentioned are the users newly mentioned, who are told if online.
-	mentioned []int64
 }
 
-// newCommentNotice returns the notification of the comment change, mentioned are the users to tell.
-func newCommentNotice(project *db.Project, table *db.SLTable, record *db.SLRecord, action string, comment *db.SLRecordComment, mentioned []int64) *commentNotice {
+// newCommentNotice returns the notification of the comment change.
+func newCommentNotice(project *db.Project, table *db.SLTable, record *db.SLRecord, action string, comment *db.SLRecordComment) *commentNotice {
 	return &commentNotice{
-		project:   project,
-		table:     table,
-		record:    record,
-		action:    action,
-		comment:   comment,
-		mentioned: mentioned,
+		project: project,
+		table:   table,
+		record:  record,
+		action:  action,
+		comment: comment,
 	}
 }
 
@@ -171,19 +151,6 @@ func (n *commentNotice) changedMessage() []byte {
 		Comment:      NewComment(n.record.UID, n.comment),
 		CommentCount: n.record.CommentCount,
 		Attention:    n.record.Attention,
-	})
-}
-
-// mentionedMessage returns the MessageMentioned message told to the mentioned users.
-func (n *commentNotice) mentionedMessage() []byte {
-	excerpt := []rune(n.comment.Body)
-	return newMessage(MessageMentioned, 0, mentionedData{
-		ProjectUID: n.project.UID,
-		TableUID:   n.table.UID,
-		RecordUID:  n.record.UID,
-		CommentID:  n.comment.ID,
-		Author:     n.comment.Author(),
-		Excerpt:    string(excerpt[:min(len(excerpt), mentionExcerptLength)]),
 	})
 }
 
@@ -324,20 +291,16 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, events *txEvents, 
 		queued = n > 0
 	}
 	events.comment(db.EventCommentCreated, table, record.UID, origin, comment, nil)
-	told := newlyMentioned(mentions, nil, author)
-	if opts.Attention != nil {
-		told = lo.Union(told, opts.Attention.AskedUserIDs)
-	}
-	return newCommentNotice(project, table, latest, CommentCreated, comment, told), queued, nil
+	return newCommentNotice(project, table, latest, CommentCreated, comment), queued, nil
 }
 
 // CreateComment creates a comment on the record by the writer of origin, enqueues the workflows it triggers in the same transaction,
-// and notifies the subscribers of the table and the mentioned users after committing.
+// and notifies the subscribers of the table and the people it concerns after committing.
 // It returns ErrCommentEmpty, ErrCommentTooLong, ErrInvalidMention, ErrCommentDeleted, db.ErrSLRecordCommentNotFound or db.ErrSLRecordNotFound if rejected.
 func (h *Hub) CreateComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, opts CommentOptions) (*Comment, error) {
 	var notice *commentNotice
 	queued := false
-	events := newTxEvents(table.ProjectID)
+	events := newWriteEvents(project, table, origin)
 	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		var err error
 		notice, queued, err = h.createComment(ctx, tx, events, project, table, record, origin, opts)
@@ -354,7 +317,7 @@ func (h *Hub) CreateComment(ctx context.Context, project *db.Project, table *db.
 // It returns ErrCommentDeleted if the comment has been deleted, ErrCommentNotEditable if it is a report, a question or an answer, and the same errors as CreateComment for the body.
 func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, commentID int64, body string) (*Comment, error) {
 	var notice *commentNotice
-	events := newTxEvents(table.ProjectID)
+	events := newWriteEvents(project, table, origin)
 	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		if err := checkCommentBody(body); err != nil {
 			return err
@@ -388,7 +351,7 @@ func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.
 		if err != nil {
 			return err
 		}
-		notice = newCommentNotice(project, table, latest, CommentUpdated, comment, newlyMentioned(mentions, previous.Mentions, comment.Author()))
+		notice = newCommentNotice(project, table, latest, CommentUpdated, comment)
 		events.comment(db.EventCommentUpdated, table, record.UID, origin, comment, previous.Mentions)
 		return nil
 	}); err != nil {
@@ -404,7 +367,7 @@ func (h *Hub) DeleteComment(ctx context.Context, project *db.Project, table *db.
 		return errors.Wrap(err, "withdraw attention")
 	}
 	var notice *commentNotice
-	events := newTxEvents(table.ProjectID)
+	events := newWriteEvents(project, table, origin)
 	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		comments := db.NewSLRecordCommentsStore(tx)
 		comment, err := comments.GetByID(ctx, commentID)
@@ -425,7 +388,7 @@ func (h *Hub) DeleteComment(ctx context.Context, project *db.Project, table *db.
 		if err != nil {
 			return err
 		}
-		notice = newCommentNotice(project, table, latest, CommentDeleted, comment, nil)
+		notice = newCommentNotice(project, table, latest, CommentDeleted, comment)
 		events.comment(db.EventCommentDeleted, table, record.UID, origin, comment, nil)
 		return nil
 	}); err != nil {
@@ -460,7 +423,7 @@ func (b *Batch) createComment(table *db.SLTable, recordUID string, opts CommentO
 	return notice.comment, nil
 }
 
-// notifyComment sends the committed comment change to the subscribers of the table and the newly mentioned users of the project, except the public visitors.
+// notifyComment sends the committed comment change to the subscribers of the table, except the public visitors.
 func (h *Hub) notifyComment(n *commentNotice) {
 	if n == nil || n.project == nil {
 		return
@@ -471,33 +434,12 @@ func (h *Hub) notifyComment(n *commentNotice) {
 		TableUID:   n.table.UID,
 		Message:    n.changedMessage(),
 	})
-	if len(n.mentioned) == 0 {
-		return
-	}
-	message := n.mentionedMessage()
-	for _, userID := range n.mentioned {
-		h.broadcastEvent(clusterEvent{
-			Kind:       clusterEventMention,
-			ProjectUID: n.project.UID,
-			UserID:     userID,
-			Message:    message,
-		})
-	}
 }
 
 // deliverComment sends the comment message to the members subscribing the table on this instance.
 func (h *Hub) deliverComment(projectUID, tableUID string, message []byte) {
 	for _, c := range h.clients(projectUID) {
 		if c.share == nil && c.subscribed(tableUID) {
-			c.send(message)
-		}
-	}
-}
-
-// deliverMention sends the mention message to the connections of the user on this instance.
-func (h *Hub) deliverMention(projectUID string, userID int64, message []byte) {
-	for _, c := range h.clients(projectUID) {
-		if c.share == nil && c.userID == userID {
 			c.send(message)
 		}
 	}

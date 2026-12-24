@@ -1,16 +1,18 @@
 import type {
   AdminAISettings,
+  AdminMailSettings,
   AdminCreateUser,
   AdminOverview as ApiOverview,
   AdminProject,
   AdminUser as ApiAdminUser,
   SystemSettings,
   UpdateAISettings,
+  UpdateMailSettings,
 } from './api'
 import type { Bot } from './bots'
 import { client } from './client'
 
-export type { AdminAISettings, AdminProject, SystemSettings, UpdateAISettings }
+export type { AdminAISettings, AdminMailSettings, AdminProject, SystemSettings, UpdateAISettings, UpdateMailSettings }
 
 /** lastSignInAt is null if the user has never signed in. */
 export type AdminUser = Omit<ApiAdminUser, 'lastSignInAt'> & { lastSignInAt: string | null }
@@ -73,4 +75,11 @@ export const adminApi = {
   aiSettings: async () => (await client.admin.getAdminAiSettings()).data,
   saveAISettings: async (body: UpdateAISettings) => (await client.admin.updateAdminAiSettings(body)).data,
   testAISettings: async (body: UpdateAISettings) => (await client.admin.testAdminAiSettings(body)).data,
+
+  mailSettings: async () => (await client.admin.getAdminMailSettings()).data,
+  saveMailSettings: async (body: UpdateMailSettings) => (await client.admin.updateAdminMailSettings(body)).data,
+  /** Sends an email to the admin with the unsaved settings. */
+  testMailSettings: async (body: UpdateMailSettings) => {
+    await client.admin.testAdminMailSettings(body)
+  },
 }

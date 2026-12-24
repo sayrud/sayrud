@@ -10,6 +10,7 @@ const DEFAULT_INFO: SiteInfo = {
   allowPasswordSignIn: true,
   loginNotice: '',
   providers: [],
+  emailNotifications: false,
 }
 
 export const useSiteStore = defineStore('site', () => {

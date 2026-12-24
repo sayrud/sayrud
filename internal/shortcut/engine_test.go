@@ -45,7 +45,7 @@ func newTestDB(t *testing.T) *gorm.DB {
 		}
 	})
 	require.NoError(t, gormDB.AutoMigrate(&db.Project{}, &db.SLTable{}, &db.SLField{}, &db.SLRecord{}, &db.SLRecordChange{}, &db.SLRecordComment{}, &db.SLView{}, &db.SLChangeset{},
-		&db.CustomFieldShortcut{}, &db.SLShortcutJob{}, &db.Workflow{}, &db.WorkflowRevision{}, &db.ProjectEventStream{}, &db.ProjectEvent{}))
+		&db.CustomFieldShortcut{}, &db.SLShortcutJob{}, &db.Workflow{}, &db.WorkflowRevision{}, &db.ProjectEventStream{}, &db.ProjectEvent{}, &db.Notification{}, &db.Setting{}))
 	db.SetDatabaseStore(gormDB)
 	return gormDB
 }

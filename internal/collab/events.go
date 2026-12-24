@@ -52,13 +52,55 @@ type txEvents struct {
 	// changesets are the ones appended to the related tables, and queued reports whether their changes enqueued workflow runs.
 	changesets []*Changeset
 	queued     bool
+
+	// fields are the fields of the tables keyed by ID, and directory the members of the project, read once the writes are done.
+	fields    map[int64]db.SLFieldList
+	directory *routeutil.Directory
+	// told are the new notifications of the users whose notifications have changed, in the order of toldOrder.
+	told      map[int64][]*inboxNotice
+	toldOrder []int64
 }
 
-func newTxEvents(projectID int64) *txEvents {
-	return &txEvents{projectID: projectID}
+// fieldsOf returns the fields of the table after the writes.
+func (e *txEvents) fieldsOf(ctx context.Context, tx *gorm.DB, table *db.SLTable) (db.SLFieldList, error) {
+	if fields, ok := e.fields[table.ID]; ok {
+		return fields, nil
+	}
+	fields, err := db.NewSLFieldsStore(tx).ListByTableID(ctx, table.ID)
+	if err != nil {
+		return nil, errors.Wrap(err, "list fields")
+	}
+	if e.fields == nil {
+		e.fields = map[int64]db.SLFieldList{}
+	}
+	e.fields[table.ID] = fields
+	return fields, nil
 }
 
-// newWriteEvents is newTxEvents for the writes of the records and the fields.
+// directoryOf returns the members of the project.
+func (e *txEvents) directoryOf(ctx context.Context, tx *gorm.DB) (*routeutil.Directory, error) {
+	if e.directory == nil {
+		directory, err := routeutil.LoadDirectory(ctx, tx, e.projectID)
+		if err != nil {
+			return nil, errors.Wrap(err, "load directory")
+		}
+		e.directory = directory
+	}
+	return e.directory, nil
+}
+
+// tell records that the notifications of the user have changed, with the new ones if any.
+func (e *txEvents) tell(userID int64, notices ...*inboxNotice) {
+	if e.told == nil {
+		e.told = map[int64][]*inboxNotice{}
+	}
+	if _, ok := e.told[userID]; !ok {
+		e.toldOrder = append(e.toldOrder, userID)
+	}
+	e.told[userID] = append(e.told[userID], notices...)
+}
+
+// newWriteEvents returns the events of a transaction writing the table by origin.
 func newWriteEvents(project *db.Project, table *db.SLTable, origin Origin) *txEvents {
 	return &txEvents{projectID: table.ProjectID, project: project, origin: origin}
 }
@@ -130,7 +172,6 @@ func (e *txEvents) flush(ctx context.Context, tx *gorm.DB) error {
 	if e == nil || len(e.pending) == 0 {
 		return nil
 	}
-	fields := map[int64]db.SLFieldList{}
 	userIDs := []int64{}
 	for _, p := range e.pending {
 		if p.origin.WorkflowID == 0 && p.origin.UserID != 0 {
@@ -139,13 +180,9 @@ func (e *txEvents) flush(ctx context.Context, tx *gorm.DB) error {
 		if p.record == nil {
 			continue
 		}
-		list, ok := fields[p.table.ID]
-		if !ok {
-			var err error
-			if list, err = db.NewSLFieldsStore(tx).ListByTableID(ctx, p.table.ID); err != nil {
-				return errors.Wrap(err, "list fields")
-			}
-			fields[p.table.ID] = list
+		list, err := e.fieldsOf(ctx, tx, p.table)
+		if err != nil {
+			return err
 		}
 		for _, f := range list {
 			if f.Type == db.MemberFieldType {
@@ -187,7 +224,7 @@ func (e *txEvents) flush(ctx context.Context, tx *gorm.DB) error {
 		switch {
 		case p.record != nil:
 			event.RecordUID = p.record.Record.UID
-			data.Changes, addressed = recordEventChanges(p.record, fields[p.table.ID], bots)
+			data.Changes, addressed = recordEventChanges(p.record, e.fields[p.table.ID], bots)
 		case p.comment != nil:
 			event.RecordUID, event.CommentID = p.recordUID, p.comment.ID
 			data.RootID, data.ReplyToID, data.Kind = p.comment.RootID, p.comment.ReplyToID, string(p.comment.Kind)
@@ -366,8 +403,8 @@ func (h *Hub) Draining() <-chan struct{} {
 // maxTransactionAttempts limits the restarts of a transaction whose tables are being related to other tables.
 const maxTransactionAttempts = 5
 
-// transaction runs fn in a write transaction, checks the writers of the record changes it collects, lets the relations follow them, and saves the events as the
-// last statement before committing. It is restarted if lockTables, the first statement of fn, finds the relations of the tables changed.
+// transaction runs fn in a write transaction, checks the writers of the record changes it collects, lets the relations follow them, opens and closes the
+// notifications of the people, and saves the events as the last statement before committing. It is restarted if lockTables, the first statement of fn, finds the relations of the tables changed.
 func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gorm.DB) error) error {
 	var err error
 	for range maxTransactionAttempts {
@@ -381,6 +418,9 @@ func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gor
 			if err := h.saveRelated(ctx, tx, events); err != nil {
 				return err
 			}
+			if err := h.notify(ctx, tx, events); err != nil {
+				return err
+			}
 			return events.flush(ctx, tx)
 		})
 		if !errors.Is(err, errRelationsChanged) {
@@ -392,6 +432,7 @@ func (h *Hub) transaction(ctx context.Context, events *txEvents, fn func(tx *gor
 	}
 	h.eventsCommitted(events)
 	h.notifyRelated(ctx, events)
+	h.notifyPeople(events)
 	return nil
 }
 

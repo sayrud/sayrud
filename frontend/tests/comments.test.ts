@@ -8,7 +8,7 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 import type { RecordComment } from '../src/api/comments.ts'
 import * as comments from '../src/utils/comments.ts'
 
-const { applyCommentChange, mentionedIds, nextCommentSubmission, plainText, toBody, toEditorText, trackMentions } = comments
+const { applyCommentChange, mentionedIds, nextCommentSubmission, toBody, toEditorText, trackMentions } = comments
 
 const names: Record<number, string> = { 1: 'Ann', 2: 'Ann Lee', 3: 'Bot', 10: 'Sam', 20: 'Sam' }
 const nameOf = (id: number) => names[id] ?? ''
@@ -212,9 +212,8 @@ test('the text after the cursor tells which of the same mentions is edited', () 
   assert.equal(toBody(stale.text, stale.mentions), '<@10>', 'a cursor not matching the texts is ignored')
 })
 
-test('mentioned users and plain texts', () => {
+test('mentioned users', () => {
   assert.deepEqual(mentionedIds('<@3> <@1> <@3> <@x>'), [3, 1])
-  assert.equal(plainText('ping <@3> <@9>', nameOf), 'ping @Bot <@9>')
 })
 
 test('comment changes apply by ID to the roots and their replies', () => {

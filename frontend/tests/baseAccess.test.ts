@@ -83,13 +83,15 @@ test('normal table URLs preserve member permissions and open public shares with 
     const route = vue.reactive({
       name: 'base',
       params: { projectUID: options.legacy ? undefined : 'project', tableUID: 'table', viewUID: 'view', shareToken: options.legacy ? 'token' : undefined, workflowUID: undefined as string | undefined },
+      query: {} as Record<string, string>,
       fullPath: '/base/project/table/view',
     })
     const auth = { user: user === 'guest' ? null : { id: 1 }, ensureLoaded: async () => auth.user }
     const store = vue.reactive({
       project: null as { uid: string; role: string } | null,
       isPublic: false, canEdit: false, accessDenied: null as string | null, sharedRootTableUID: '',
-      tables: [] as { uid: string }[], activeViewUID: '', loadingProject: false,
+      tables: [] as { uid: string }[], activeViewUID: '', loadingProject: false, recordMap: new Map([['rec', {}]]),
+      openRecord: (table: string, record: string, comments: boolean) => calls.push(`record:${table}:${record}:${comments}`),
       closeProject: () => {
         store.project = null
         store.tables = []
@@ -124,7 +126,7 @@ test('normal table URLs preserve member permissions and open public shares with 
     })
     const dependencies: Record<string, unknown> = {
       vue: { ...vue, watch: () => () => {}, onMounted: () => {}, onBeforeUnmount: () => {} },
-      '@arco-design/web-vue': { Message: { error: (message: string) => errors.push(message) } },
+      '@arco-design/web-vue': { Message: { error: (message: string) => errors.push(message), warning: (message: string) => errors.push(message) } },
       '@arco-design/web-vue/es/icon': {},
       '@lucide/vue': {},
       'vue-i18n': { useI18n: () => ({ t: (key: string) => key }) },
@@ -167,6 +169,18 @@ test('normal table URLs preserve member permissions and open public shares with 
   assert.equal(member.bindings.publicPage.value, false)
   assert.equal(member.bindings.passwordRequired.value, false)
   assert.deepEqual(member.redirects, [])
+
+  // A link to a record opens it with its comments, and leaves the address.
+  const linked = fixture('member')
+  linked.route.query.record = 'rec'
+  await linked.bindings.sync()
+  assert.deepEqual(linked.calls, ['member:project', 'table:table:view', 'record:table:rec:true'])
+  const page = { name: 'base', params: { projectUID: 'project', tableUID: 'table', viewUID: 'view' } }
+  assert.deepEqual(linked.redirects, [page])
+  linked.route.query.record = 'gone'
+  await linked.bindings.sync()
+  assert.deepEqual(linked.errors, ['inbox.recordGone'])
+  assert.deepEqual(linked.redirects, [page, page])
 
   // Opening a workflow only loads the project and does not switch tables.
   const workflowPage = fixture('member')

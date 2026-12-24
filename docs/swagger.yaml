@@ -397,6 +397,52 @@ definitions:
     - usedBy
     - version
     type: object
+  AdminMailSettings:
+    properties:
+      enabled:
+        description: Enabled reports whether the emails are sent.
+        type: boolean
+      externalURLSet:
+        description: ExternalURLSet is false if the external URL of the site is not
+          set, no notification is emailed as it would link to nothing.
+        type: boolean
+      fromAddress:
+        type: string
+      fromName:
+        type: string
+      host:
+        type: string
+      passwordSet:
+        description: PasswordSet reports whether a password is saved and readable.
+        type: boolean
+      port:
+        type: integer
+      secretsReady:
+        description: SecretsReady is false if auth.secret_key is not configured, the
+          password can not be saved.
+        type: boolean
+      security:
+        description: Security is tls (usually port 465), starttls (usually port 587)
+          or none.
+        enum:
+        - tls
+        - starttls
+        - none
+        type: string
+      username:
+        type: string
+    required:
+    - enabled
+    - externalURLSet
+    - fromAddress
+    - fromName
+    - host
+    - passwordSet
+    - port
+    - secretsReady
+    - security
+    - username
+    type: object
   AdminOverview:
     properties:
       activeSessions:
@@ -1370,6 +1416,19 @@ definitions:
       views:
         type: boolean
     type: object
+  DoneInbox:
+    properties:
+      read:
+        description: Read keeps the record in the inbox if it needs an action, for
+          opening the record.
+        type: boolean
+      recordUID:
+        type: string
+      tableUID:
+        description: TableUID and RecordUID identify the record. Without them it is
+          all the records, of which only what needs no action is taken out.
+        type: string
+    type: object
   FetchRecords:
     properties:
       uids:
@@ -2003,6 +2062,117 @@ definitions:
     - sheets
     - uid
     type: object
+  InboxCountResp:
+    properties:
+      count:
+        description: Count is the number of the records in the inbox.
+        type: integer
+      unread:
+        description: Unread are the records with anything that is done once they are
+          opened, at most 1000 of the latest ones.
+        items:
+          $ref: '#/definitions/InboxRecord'
+        type: array
+    required:
+    - count
+    - unread
+    type: object
+  InboxItem:
+    properties:
+      projectName:
+        type: string
+      projectUID:
+        type: string
+      reasons:
+        description: Reasons are why the user is told of it, the ones needing an action
+          first.
+        items:
+          $ref: '#/definitions/InboxReason'
+        type: array
+      recordUID:
+        type: string
+      tableName:
+        type: string
+      tableUID:
+        type: string
+      title:
+        description: Title is the text of the primary field.
+        type: string
+    required:
+    - projectName
+    - projectUID
+    - reasons
+    - recordUID
+    - tableName
+    - tableUID
+    - title
+    type: object
+  InboxReason:
+    properties:
+      actor:
+        allOf:
+        - $ref: '#/definitions/RecordWriter'
+        description: Actor is the user or the workflow causing it, absent if it is
+          the server.
+      comment:
+        allOf:
+        - $ref: '#/definitions/RecordComment'
+        description: Comment is the question, the mention or the report, absent if
+          there is none.
+      createdAt:
+        type: string
+      stageName:
+        description: StageName is the name of the stage of the task, only for waiting
+          and ended.
+        type: string
+      type:
+        enum:
+        - asked
+        - waiting
+        - mentioned
+        - assigned
+        - ended
+        type: string
+    required:
+    - createdAt
+    - type
+    type: object
+  InboxRecord:
+    properties:
+      recordUID:
+        type: string
+      tableUID:
+        type: string
+    required:
+    - recordUID
+    - tableUID
+    type: object
+  InboxResp:
+    properties:
+      items:
+        description: Items are the records, the ones needing an action first and then
+          the latest.
+        items:
+          $ref: '#/definitions/InboxItem'
+        type: array
+      total:
+        description: Total is the number of the records, regardless of limit and offset.
+        type: integer
+      users:
+        description: Users and Workflows are the ones referenced by the items.
+        items:
+          $ref: '#/definitions/UserBrief'
+        type: array
+      workflows:
+        items:
+          $ref: '#/definitions/WorkflowName'
+        type: array
+    required:
+    - items
+    - total
+    - users
+    - workflows
+    type: object
   InspectFieldShortcut:
     properties:
       hubID:
@@ -2373,6 +2543,44 @@ definitions:
     required:
     - position
     - uid
+    type: object
+  NotificationSettings:
+    properties:
+      emailFrequency:
+        description: EmailFrequency is soon, or a digest every hour or every day,
+          or never.
+        enum:
+        - soon
+        - hourly
+        - daily
+        - never
+        type: string
+      muted:
+        description: Muted are the types which are not put in the inbox, and NoEmail
+          are the ones which are not emailed.
+        items:
+          enum:
+          - asked
+          - waiting
+          - mentioned
+          - assigned
+          - ended
+          type: string
+        type: array
+      noEmail:
+        items:
+          enum:
+          - asked
+          - waiting
+          - mentioned
+          - assigned
+          - ended
+          type: string
+        type: array
+    required:
+    - emailFrequency
+    - muted
+    - noEmail
     type: object
   Operation:
     properties:
@@ -4108,6 +4316,9 @@ definitions:
         type: boolean
       allowSignUp:
         type: boolean
+      emailNotifications:
+        description: EmailNotifications reports whether the notifications are emailed.
+        type: boolean
       loginNotice:
         description: LoginNotice is the plain text shown above the sign-in form, empty
           if hidden.
@@ -4125,6 +4336,7 @@ definitions:
     required:
     - allowPasswordSignIn
     - allowSignUp
+    - emailNotifications
     - loginNotice
     - passwordMinLength
     - providers
@@ -4598,6 +4810,46 @@ definitions:
     - enabled
     - includeChildren
     type: object
+  UpdateMailSettings:
+    properties:
+      clearPassword:
+        description: ClearPassword removes the saved password, it is ignored if Password
+          is given.
+        type: boolean
+      enabled:
+        description: Enabled reports whether the emails are sent, the server and the
+          sender are required then.
+        type: boolean
+      fromAddress:
+        type: string
+      fromName:
+        type: string
+      host:
+        type: string
+      password:
+        description: Password replaces the saved one, empty keeps the saved one.
+        type: string
+      port:
+        type: integer
+      security:
+        description: Security is tls (usually port 465), starttls (usually port 587)
+          or none.
+        enum:
+        - tls
+        - starttls
+        - none
+        type: string
+      username:
+        type: string
+    required:
+    - enabled
+    - fromAddress
+    - fromName
+    - host
+    - port
+    - security
+    - username
+    type: object
   UpdatePassword:
     properties:
       newPassword:
@@ -4723,6 +4975,10 @@ definitions:
         - de
         - ru
         type: string
+      notifications:
+        allOf:
+        - $ref: '#/definitions/NotificationSettings'
+        description: Notifications replaces all the settings of the notifications.
       theme:
         enum:
         - light
@@ -4837,6 +5093,10 @@ definitions:
         - de
         - ru
         type: string
+      notifications:
+        allOf:
+        - $ref: '#/definitions/NotificationSettings'
+        description: Notifications is what the user is told of, and how.
       theme:
         description: Theme is the appearance of the user interface.
         enum:
@@ -4846,6 +5106,7 @@ definitions:
         type: string
     required:
     - language
+    - notifications
     - theme
     type: object
   ViewAttrs:
@@ -7317,6 +7578,98 @@ paths:
       summary: Check the packages installed from Sayrud Hub
       tags:
       - Admin - Hub
+  /admin/mail:
+    get:
+      description: Requires the admin. The password is not returned.
+      operationId: getAdminMailSettings
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AdminMailSettings'
+        "403":
+          description: Not an admin
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Get the mail settings
+      tags:
+      - Admin - Mail
+    put:
+      consumes:
+      - application/json
+      description: Requires the admin. The SMTP server sends the notifications of
+        the users. The password is encrypted by auth.secret_key, empty keeps the saved
+        one.
+      operationId: updateAdminMailSettings
+      parameters:
+      - description: Mail settings
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/UpdateMailSettings'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/AdminMailSettings'
+        "400":
+          description: Invalid settings
+          schema:
+            type: string
+        "403":
+          description: Not an admin
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Update the mail settings
+      tags:
+      - Admin - Mail
+  /admin/mail/test:
+    post:
+      consumes:
+      - application/json
+      description: Requires the admin. Send a test email to the address of the admin
+        with the unsaved settings, the saved password is used if it is not given.
+      operationId: testAdminMailSettings
+      parameters:
+      - description: Mail settings to test
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/UpdateMailSettings'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Invalid settings or the email can not be sent
+          schema:
+            type: string
+        "403":
+          description: Not an admin
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Test the mail settings
+      tags:
+      - Admin - Mail
   /admin/overview:
     get:
       description: Requires the admin.
@@ -9199,6 +9552,114 @@ paths:
       summary: Get a current uploaded avatar
       tags:
       - Account
+  /inbox:
+    get:
+      description: |-
+        Return the records of all the projects the user is told of: the pending questions, the tasks waiting for the user, the mentions, the assignments and the ended tasks.
+        The first two stay until the reason is gone, the others until the record is opened.
+      operationId: listInbox
+      parameters:
+      - description: List what has been taken out in the last 30 days instead, the
+          latest first
+        in: query
+        name: done
+        type: boolean
+      - description: Maximum number of records, defaults to 20 and at most 100
+        in: query
+        name: limit
+        type: integer
+      - description: Number of records to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/InboxResp'
+        "401":
+          description: Not signed in
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: List the inbox of the signed-in user
+      tags:
+      - Inbox
+  /inbox/count:
+    get:
+      description: Return the number of the records in the inbox, and the ones to
+        report as read once they are opened.
+      operationId: countInbox
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/InboxCountResp'
+        "401":
+          description: Not signed in
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Count the inbox of the signed-in user
+      tags:
+      - Inbox
+  /inbox/done:
+    post:
+      consumes:
+      - application/json
+      description: Take a record out of the inbox of the signed-in user, or everything
+        which needs no action. A record comes back with the next reason.
+      operationId: doneInbox
+      parameters:
+      - description: Record
+        in: body
+        name: data
+        required: true
+        schema:
+          $ref: '#/definitions/DoneInbox'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Not signed in
+          schema:
+            type: string
+        "500":
+          description: Internal server error
+          schema:
+            type: string
+      summary: Take records out of the inbox
+      tags:
+      - Inbox
+  /inbox/ws:
+    get:
+      description: |-
+        Upgrade to WebSocket to be told when the inbox of the signed-in user changes, in any project.
+        Messages are JSON `{type, reqId, data}`. Client: PING. Server: HELLO, INBOX, PONG, ERROR.
+        INBOX has the new notifications in `notices`, and in `more` the number of the ones left out. Without them something is taken out, count again.
+      operationId: followInbox
+      responses:
+        "101":
+          description: Switching Protocols
+        "401":
+          description: Not signed in
+          schema:
+            type: string
+      summary: Follow the inbox over WebSocket
+      tags:
+      - Inbox
   /projects:
     get:
       description: List the projects owned by or shared with the signed-in user, with
@@ -11458,7 +11919,7 @@ paths:
       - application/json
       description: |-
         Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.
-        Mention a member with <@userID>, the online members mentioned are told over WebSocket.
+        Mention a member with <@userID>, the people mentioned are told in their inboxes.
         The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage,
         the latest report and the outcome of the record in the same transaction.
         They ask questions with attention as well: a record has one pending question at most, a newer one replaces it, and its task waits for the answer.
@@ -13995,7 +14456,7 @@ securityDefinitions:
       A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.
       Tokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options. The event stream needs `events` only.
       The MCP server at `/_/mcp` accepts tokens only, and offers the tools of their scopes: `read` and `write` like the REST API, and `events` for the event stream. See docs/mcp.md.
-      Tokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.
+      Tokens can not call the admin console, the account, session, sign-in method, token and inbox routes, or the WebSockets.
       They can not delete a project or transfer its ownership, create or delete the API keys of a workflow, create, test, update or delete a credential, or manage the webhooks either.
       The record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.
     in: header

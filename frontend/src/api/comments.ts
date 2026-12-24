@@ -1,4 +1,4 @@
-import type { CommentAnswers, CommentMention, RecordChange, RecordComment, RecordFieldChange, RecordWriter } from './api'
+import type { CommentAnswers, CommentMention, RecordChange, RecordComment, RecordFieldChange } from './api'
 import { client } from './client'
 
 export type { CommentAnswers, CommentMention, RecordChange, RecordComment, RecordFieldChange }
@@ -35,14 +35,4 @@ export const historyApi = {
   /** Lists the merged history older than the cursor, the newest first. */
   list: async (projectUID: string, tableUID: string, recordUID: string, cursor = 0) =>
     (await client.projects.listRecordChanges(projectUID, tableUID, recordUID, { cursor, limit: HISTORY_PAGE })).data,
-}
-
-/** Data of the MENTIONED WebSocket message, the same as collab.mentionedData of the backend. */
-export interface MentionedMessage {
-  projectUID: string
-  tableUID: string
-  recordUID: string
-  commentId: number
-  author: RecordWriter
-  excerpt: string
 }

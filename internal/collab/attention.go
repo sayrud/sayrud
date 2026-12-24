@@ -277,7 +277,7 @@ func (b *Batch) closeAttention(table *db.SLTable, record *db.SLRecord, question 
 	if err != nil {
 		return "", errors.Wrap(err, "get record")
 	}
-	b.comments = append(b.comments, newCommentNotice(b.project, table, latest, CommentUpdated, question, nil))
+	b.comments = append(b.comments, newCommentNotice(b.project, table, latest, CommentUpdated, question))
 	b.events.attentionResolved(table, record.UID, b.origin, question)
 	return resume, nil
 }

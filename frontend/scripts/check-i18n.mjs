@@ -69,6 +69,7 @@ const LITERAL_ALLOWLIST = {
   'pages/HomePage.vue': ['Sayrud'], // Brand.
   'pages/admin/SitePage.vue': ['Sayrud'], // Default site name.
   'pages/admin/OverviewPage.vue': ['Go'], // Runtime name.
+  'pages/admin/MailPage.vue': ['STARTTLS', 'SSL / TLS'], // Protocol names.
   'pages/admin/FieldShortcutEditPage.vue': ['Bearer', 'Authorization'], // HTTP syntax.
   'pages/AuthPage.vue': ['name@example.com'], // Example email address.
   'components/setup/SetupAdminStep.vue': ['name@example.com'], // Example email address.

@@ -17,8 +17,8 @@ interface PendingRequest {
 const HEARTBEAT_INTERVAL = 20_000
 const REQUEST_TIMEOUT = 20_000
 
-/** WebSocket connection of a project, which reconnects automatically, matches the replies by reqId and dispatches the pushes by message type. */
-export class ProjectSocket {
+/** WebSocket connection, which reconnects automatically, matches the replies by reqId and dispatches the pushes by message type. */
+export class ServerSocket {
   readonly status = ref<SocketStatus>('connecting')
   readonly clientId = ref('')
 
@@ -31,10 +31,8 @@ export class ProjectSocket {
   private readonly pending = new Map<number, PendingRequest>()
   private readonly handlers = new Map<string, Set<Handler>>()
 
-  constructor(
-    private readonly projectUID: string,
-    private readonly shareToken?: string,
-  ) {}
+  /** path is the API path of the connection. */
+  constructor(private readonly path: string) {}
 
   connect() {
     this.closedByUser = false
@@ -91,8 +89,7 @@ export class ProjectSocket {
 
   private open() {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const path = this.shareToken ? `/shares/${encodeURIComponent(this.shareToken)}/ws` : `/projects/${this.projectUID}/ws`
-    const ws = new WebSocket(`${protocol}//${location.host}${API_BASE}${path}`)
+    const ws = new WebSocket(`${protocol}//${location.host}${API_BASE}${this.path}`)
     this.ws = ws
     this.status.value = 'connecting'
 
@@ -144,5 +141,12 @@ export class ProjectSocket {
 
   private emit(type: string, data: unknown) {
     for (const handler of this.handlers.get(type) ?? []) handler(data)
+  }
+}
+
+/** Connection of a project, or of the visitors of a public share. */
+export class ProjectSocket extends ServerSocket {
+  constructor(projectUID: string, shareToken?: string) {
+    super(shareToken ? `/shares/${encodeURIComponent(shareToken)}/ws` : `/projects/${projectUID}/ws`)
   }
 }

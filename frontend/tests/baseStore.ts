@@ -79,6 +79,7 @@ export function newBaseStore(t: TestContext, data: Record<string, { fields: SLFi
     '@/collab/socket': { ProjectSocket: class { on() { return () => {} } connect() {} close() {} send() {} } },
     '@/collab/tableSync': { TableSync: Sync },
     '@/stores/auth': { useAuthStore: () => ({}) },
+    '@/stores/inbox': { useInboxStore: () => ({ viewing: null }) },
     '@/stores/projectWorkflows': { useProjectWorkflowsStore: () => ({ load: async () => {} }) },
     '@/i18n': { i18n: { global: { locale: ref('en') } }, t: (key: string) => key },
     '@/utils/role': { roleAtLeast: () => true },

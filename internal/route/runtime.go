@@ -14,6 +14,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/conf"
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/middleware"
+	"github.com/wuhan005/sayrud/internal/notify"
 	"github.com/wuhan005/sayrud/internal/shortcut"
 	"github.com/wuhan005/sayrud/internal/webhook"
 	"github.com/wuhan005/sayrud/internal/workflow"
@@ -30,7 +31,7 @@ type Runtime struct {
 	db       *gorm.DB
 	redis    *redis.Client
 	draining atomic.Bool
-	// stopSweep stops deleting the expired idempotency keys, events and webhook deliveries, sweepDone is closed once they stop.
+	// stopSweep stops deleting the expired idempotency keys, events and webhook deliveries and sending the notifications, sweepDone is closed once they stop.
 	stopSweep context.CancelFunc
 	sweepDone chan struct{}
 }
@@ -58,6 +59,7 @@ func NewRuntime(ctx context.Context, gormDB *gorm.DB, client *redis.Client) (*Ru
 		var wg sync.WaitGroup
 		wg.Go(func() { middleware.SweepIdempotencyKeys(sweepCtx, db.NewIdempotencyKeysStore(gormDB)) })
 		wg.Go(func() { webhook.NewSweeper(gormDB, conf.Events.Retention).Run(sweepCtx) })
+		wg.Go(func() { notify.NewWorker(gormDB, notify.NewEmail(db.NewSettingsStore(gormDB))).Run(sweepCtx) })
 		wg.Wait()
 	}()
 

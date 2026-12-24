@@ -125,7 +125,7 @@ func (accountRoute) UpdateSettings(ctx context.Context, user *db.User, f form.Up
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to get user settings")
 		return ctx.ApiServerError()
 	}
-	settings := current.Apply(f.Theme, f.Language)
+	settings := current.Apply(f.Theme, f.Language, f.Notifications)
 	if err := settings.Validate(); err != nil {
 		return ctx.ApiErrorFrom(http.StatusBadRequest, err)
 	}

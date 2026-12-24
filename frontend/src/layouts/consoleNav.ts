@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   LockKeyhole,
   LogIn,
+  Mail,
   MonitorSmartphone,
   Palette,
   Puzzle,
@@ -109,6 +110,7 @@ export const ADMIN_NAV: NavGroup[] = [
       navItem('admin-security', LockKeyhole, () => t('consoleNav.adminSecurity')),
       navItem('admin-sign-in-methods', LogIn, () => t('sso.admin.title')),
       navItem('admin-ai', Sparkles, () => t('consoleNav.aiModel')),
+      navItem('admin-mail', Mail, () => t('mailPage.title')),
     ],
   },
   {

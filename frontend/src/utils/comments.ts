@@ -132,14 +132,6 @@ export function mentionedIds(body: string): number[] {
   return ids
 }
 
-/** Plain text of a body for the notifications, the mentions shown as `@name`. */
-export function plainText(body: string, nameOf: (id: number) => string): string {
-  return body.replace(MENTION_PATTERN, (token, raw: string) => {
-    const name = nameOf(Number(raw))
-    return name ? `@${name}` : token
-  })
-}
-
 /** Data of the COMMENT_CHANGED WebSocket message, the same as collab.commentChangedData of the backend. */
 export interface CommentChange {
   tableUID: string

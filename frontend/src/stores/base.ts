@@ -1,10 +1,10 @@
-import { Button, Message, Modal, Notification } from '@arco-design/web-vue'
+import { Message, Modal } from '@arco-design/web-vue'
 import { defineStore } from 'pinia'
-import { computed, h, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 
 import { createSyncApi, importsApi, membersApi, projectsApi, syncApi, tablesApi, type ImportState } from '@/api/bitable'
 import { ApiError } from '@/api/client'
-import { commentsApi, type MentionedMessage } from '@/api/comments'
+import { commentsApi } from '@/api/comments'
 import { sharesApi } from '@/api/share'
 import {
   shortcutsApi,
@@ -18,6 +18,7 @@ import { ProjectSocket } from '@/collab/socket'
 import { TableSync } from '@/collab/tableSync'
 import type { Action, Member, Operation } from '@/collab/types'
 import { useAuthStore } from '@/stores/auth'
+import { useInboxStore } from '@/stores/inbox'
 import { useProjectWorkflowsStore } from '@/stores/projectWorkflows'
 import type {
   CellValue,
@@ -37,8 +38,8 @@ import type {
   ViewType,
   WriterKind,
 } from '@/types/bitable'
-import { mentionedIds, plainText, type CommentChange } from '@/utils/comments'
-import { addResolved, directory, resetDirectory, setMembers, unresolvedIds, userName, workflowName } from '@/utils/directory'
+import type { CommentChange } from '@/utils/comments'
+import { addResolved, directory, resetDirectory, setMembers, unresolvedIds } from '@/utils/directory'
 import { filterConditions, joinConditions, TableContext } from '@/utils/engine'
 import { defaultMetadata, isKanbanGroupField, isReadOnlyField } from '@/utils/fieldTypes'
 import { defaultValueOf, isEmptyValue } from '@/utils/format'
@@ -141,6 +142,7 @@ function cleanViewConfig(config: ViewConfig, fieldUID: string, mode: 'delete' | 
 
 export const useBaseStore = defineStore('base', () => {
   const auth = useAuthStore()
+  const inbox = useInboxStore()
   const identity = computed(() => auth.identity)
   const project = ref<Project | null>(null)
   const shareToken = ref('')
@@ -426,31 +428,6 @@ export const useBaseStore = defineStore('base', () => {
     } else recordRequest.value = { tableUID, recordUID, comments }
   }
 
-  /** Tells the user it is mentioned, before the inbox of the notifications exists. */
-  async function onMentioned(data: MentionedMessage) {
-    if (data.projectUID !== project.value?.uid) return
-    const author = data.author
-    await resolveWriters([author.userId ?? 0, ...mentionedIds(data.excerpt)], [author.workflowId ?? 0])
-    if (data.projectUID !== project.value?.uid) return
-    const name = author.workflowId ? workflowName(author.workflowId) || t('member.deletedWorkflow') : userName(author.userId ?? 0) || t('member.unknown')
-    const id = `mention-${data.commentId}`
-    Notification.info({
-      id,
-      title: t('comments.mentionedYou', { name }),
-      content: plainText(data.excerpt, userName),
-      closable: true,
-      duration: 8000,
-      footer: () => h(Button, {
-        type: 'primary',
-        size: 'mini',
-        onClick: () => {
-          Notification.remove(id)
-          if (data.projectUID === project.value?.uid) openRecord(data.tableUID, data.recordUID, true)
-        },
-      }, () => t('comments.view')),
-    })
-  }
-
   // ---- Projects / tables ----
 
   async function refreshTables() {
@@ -495,6 +472,7 @@ export const useBaseStore = defineStore('base', () => {
     shortcutCatalog.value = []
     shortcutJobsVersion++
     shortcutJobs.value = new Map()
+    expandedRecord.value = null
     recordRequest.value = null
     imports.value = {}
     localViewConfigs.value = {}
@@ -558,7 +536,6 @@ export const useBaseStore = defineStore('base', () => {
       s.on('PONG', () => void loadShortcutJobs()),
       s.on<ShortcutJobsMessage>('SHORTCUT_JOBS', onShortcutJobs),
       s.on<CommentChange>('COMMENT_CHANGED', onCommentChanged),
-      s.on<MentionedMessage>('MENTIONED', (data) => void onMentioned(data)),
       s.on('open', () => commentsVersion.value++),
       s.on('TABLES_CHANGED', () => void refreshTables()),
       s.on('NAVIGATION_CHANGED', () => void refreshNavigation()),
@@ -1283,6 +1260,14 @@ export const useBaseStore = defineStore('base', () => {
   function expandRecord(uid: string, list: string[] = [], comments = false) {
     expandedRecord.value = { uid, list, comments }
   }
+
+  // Whoever has the record open sees what is new there.
+  watch(
+    () => expandedRecord.value?.uid,
+    (recordUID) => {
+      inbox.viewing = recordUID && !isPublic.value ? { tableUID: activeTableUID.value, recordUID } : null
+    },
+  )
 
   function openFieldEditor(state: FieldEditorState) {
     if (!ensureEditable()) return

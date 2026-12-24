@@ -180,7 +180,7 @@ func (schemalessRoute) ListCommentCounts(ctx context.Context, table *db.SLTable)
 // @Summary Comment on a record
 // @Tags Record comments
 // @Description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.
-// @Description Mention a member with <@userID>, the online members mentioned are told over WebSocket.
+// @Description Mention a member with <@userID>, the people mentioned are told in their inboxes.
 // @Description The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage,
 // @Description the latest report and the outcome of the record in the same transaction.
 // @Description They ask questions with attention as well: a record has one pending question at most, a newer one replaces it, and its task waits for the answer.
