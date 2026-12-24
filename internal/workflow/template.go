@@ -96,7 +96,7 @@ func TriggerSpec(triggerType string, table *db.SLTable, fields []*db.SLField, ti
 func paramForField(field *db.SLField, key, source string) (Param, bool) {
 	p := Param{ID: NewID("p"), Key: key, Source: source, Description: field.Label}
 	switch field.Type {
-	case db.TextFieldType:
+	case db.TextFieldType, db.LongTextFieldType, db.URLFieldType:
 		p.Type = TypeString
 	case db.NumberFieldType:
 		p.Type = TypeNumber

@@ -492,13 +492,19 @@ export function asyncContext(spec: WorkflowSpec, flow: WorkflowAsyncFlow): VarCo
   return { steps, requestOnly: flow.event === 'request_received', response: flow.event === 'succeeded' }
 }
 
-/** Kind of the variable of a field: members are lists of user objects, and writers are user objects. */
+/** Kind of the variable of a field: members are lists of user objects, writers are user objects, and links are objects. */
 function fieldVarKind(f: SLField): VarNode['kind'] {
   if (f.type === 'number') return 'number'
   if (f.type === 'checkbox') return 'boolean'
   if (f.type === 'multi_select' || f.type === 'attachment' || f.type === 'member') return 'array'
-  if (f.type === 'created_by' || f.type === 'updated_by') return 'object'
+  if (f.type === 'created_by' || f.type === 'updated_by' || f.type === 'url') return 'object'
   return 'string'
+}
+
+/** Labels of the properties of a link variable, matching the backend displayValue. */
+const LINK_VARS: Record<string, () => string> = {
+  url: () => t('workflow.vars.linkURL'),
+  title: () => t('workflow.vars.linkTitle'),
 }
 
 function recordNodes(prefix: string, table: TableMeta | undefined): VarNode[] {
@@ -506,7 +512,11 @@ function recordNodes(prefix: string, table: TableMeta | undefined): VarNode[] {
     { path: `${prefix}.uid`, label: t('workflow.vars.uid'), kind: 'string' },
     { path: `${prefix}.createdAt`, label: t('workflow.vars.createdAt'), kind: 'string' },
     { path: `${prefix}.updatedAt`, label: t('workflow.vars.updatedAt'), kind: 'string' },
-    ...(table?.fields ?? []).map((f): VarNode => ({ path: `${prefix}.fields.${f.uid}`, label: f.label, kind: fieldVarKind(f) })),
+    ...(table?.fields ?? []).map((f): VarNode => {
+      const path = `${prefix}.fields.${f.uid}`
+      const children = f.type === 'url' ? Object.entries(LINK_VARS).map(([key, label]): VarNode => ({ path: `${path}.${key}`, label: label(), kind: 'string' })) : undefined
+      return { path, label: f.label, kind: fieldVarKind(f), ...(children ? { children } : {}) }
+    }),
   ]
 }
 
@@ -682,9 +692,12 @@ export function referenceEntries(spec: WorkflowSpec, ctx: VarContext, tables: Ma
 export function describeVar(spec: WorkflowSpec, path: string, tables: Map<string, TableMeta>, itemTable?: string): string {
   if (!path) return ''
   const parts = path.split('.')
-  const fieldLabel = (tableUID: string | undefined, uid: string) => (tableUID ? tables.get(tableUID)?.fields.find((f) => f.uid === uid)?.label : undefined) ?? uid
+  const fieldOf = (tableUID: string | undefined, uid: string) => (tableUID ? tables.get(tableUID)?.fields.find((f) => f.uid === uid) : undefined)
   const recordPart = (rest: string[], tableUID?: string): string[] => {
-    if (rest[0] === 'fields' && rest[1]) return [fieldLabel(tableUID, rest[1]), ...rest.slice(2)]
+    if (rest[0] === 'fields' && rest[1]) {
+      const field = fieldOf(tableUID, rest[1])
+      return [field?.label ?? rest[1], ...rest.slice(2).map((r) => (field?.type === 'url' ? LINK_VARS[r]?.() : undefined) ?? r)]
+    }
     const names: Record<string, string> = { uid: t('workflow.vars.uid'), createdAt: t('workflow.vars.createdAt'), updatedAt: t('workflow.vars.updatedAt') }
     return rest.map((r) => names[r] ?? r)
   }
@@ -759,12 +772,14 @@ export function valueText(spec: WorkflowSpec, v: WorkflowValue | undefined, tabl
 /** Filter operators supported by each field type, matching the backend filterOps. */
 export const FILTER_OPS: Partial<Record<SLField['type'], string[]>> = {
   text: ['eq', 'neq', 'like', 'in', 'nin', 'empty', 'not_empty'],
+  long_text: ['eq', 'neq', 'like', 'in', 'nin', 'empty', 'not_empty'],
   number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'nin', 'empty', 'not_empty'],
   single_select: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   multi_select: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   datetime: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty'],
   checkbox: ['eq', 'neq'],
   attachment: ['empty', 'not_empty'],
+  url: ['eq', 'neq', 'like', 'in', 'nin', 'empty', 'not_empty'],
   member: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   created_by: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   updated_by: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],

@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { Calendar, CalendarClock, CalendarPlus, CircleChevronDown, Hash, ListChecks, Paperclip, Sigma, SquareCheck, Type, UserRound, UserRoundPen, UserRoundPlus } from '@lucide/vue'
+import { Calendar, CalendarClock, CalendarPlus, CircleChevronDown, Hash, Link, ListChecks, Paperclip, Sigma, SquareCheck, TextAlignStart, Type, UserRound, UserRoundPen, UserRoundPlus } from '@lucide/vue'
 
 import { t } from '@/i18n'
 import type { FieldMetadataMap, FieldType, SLField, SystemFieldType } from '@/types/bitable'
@@ -21,6 +21,16 @@ export const FIELD_TYPES: FieldTypeInfo[] = [
     },
     get description() {
       return t('fieldType.textDescription')
+    },
+  },
+  {
+    type: 'long_text',
+    icon: TextAlignStart,
+    get label() {
+      return t('fieldType.longText')
+    },
+    get description() {
+      return t('fieldType.longTextDescription')
     },
   },
   {
@@ -81,6 +91,16 @@ export const FIELD_TYPES: FieldTypeInfo[] = [
     },
     get description() {
       return t('fieldType.memberDescription')
+    },
+  },
+  {
+    type: 'url',
+    icon: Link,
+    get label() {
+      return t('fieldType.url')
+    },
+    get description() {
+      return t('fieldType.urlDescription')
     },
   },
   {
@@ -154,12 +174,14 @@ export function fieldTypeInfo(type: FieldType): FieldTypeInfo {
 export function defaultMetadata<T extends FieldType>(type: T): FieldMetadataMap[T] {
   const map: FieldMetadataMap = {
     text: { default: '' },
+    long_text: { default: '' },
     single_select: { options: [], default: '' },
     multi_select: { options: [], default: [] },
     datetime: { format: 'YYYY/MM/DD', with_time: false, default: '' },
     number: { format: '0', default: null },
     checkbox: {},
     member: { multiple: false },
+    url: {},
     attachment: {},
     formula: { exp: '' },
     created_by: {},

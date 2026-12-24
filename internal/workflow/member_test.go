@@ -17,8 +17,8 @@ import (
 	"github.com/wuhan005/sayrud/internal/routeutil"
 )
 
-// memberFormulaFixture is shared with the frontend engine tests, so both implementations of the formulas read the members alike.
-type memberFormulaFixture struct {
+// formulaFixture is shared with the frontend engine tests, so both implementations of the formulas read the values alike.
+type formulaFixture struct {
 	Users []struct {
 		ID       int64  `json:"id"`
 		UserName string `json:"userName"`
@@ -44,10 +44,10 @@ type memberFormulaFixture struct {
 	} `json:"cases"`
 }
 
-func loadMemberFormulaFixture(t *testing.T) (*memberFormulaFixture, *routeutil.Directory) {
-	raw, err := os.ReadFile("../db/testdata/member_formulas.json")
+func loadFormulaFixture(t *testing.T, name string) (*formulaFixture, *routeutil.Directory) {
+	raw, err := os.ReadFile("../db/testdata/" + name)
 	require.NoError(t, err)
-	var fixture memberFormulaFixture
+	var fixture formulaFixture
 	require.NoError(t, json.Unmarshal(raw, &fixture))
 	users := lo.Map(fixture.Users, func(u struct {
 		ID       int64  `json:"id"`
@@ -65,8 +65,9 @@ func loadMemberFormulaFixture(t *testing.T) (*memberFormulaFixture, *routeutil.D
 	return &fixture, routeutil.NewDirectory(users, fixture.MemberIDs, workflows)
 }
 
-func TestMemberFormulas(t *testing.T) {
-	fixture, directory := loadMemberFormulaFixture(t)
+// testFormulaFixture checks the formulas of the fixture, and returns the output values of its record by field UID.
+func testFormulaFixture(t *testing.T, name string) map[string]interface{} {
+	fixture, directory := loadFormulaFixture(t, name)
 	fields := make([]*db.SLField, 0, len(fixture.Fields)+len(fixture.Cases))
 	for _, f := range fixture.Fields {
 		fields = append(fields, &db.SLField{UID: f.UID, Type: f.Type, Metadata: datatypes.NewJSONType[db.SLFieldMetadata](f.Metadata)})
@@ -85,6 +86,11 @@ func TestMemberFormulas(t *testing.T) {
 	for i, c := range fixture.Cases {
 		assert.Equal(t, c.Expect, out["fldFormula"+strconv.Itoa(i)], c.Exp)
 	}
+	return out
+}
+
+func TestMemberFormulas(t *testing.T) {
+	out := testFormulaFixture(t, "member_formulas.json")
 
 	assert.Equal(t, []interface{}{
 		map[string]interface{}{"id": 1.0, "name": "Ann", "email": "ann@example.com", "isBot": false},
@@ -98,7 +104,7 @@ func TestMemberFormulas(t *testing.T) {
 }
 
 func TestMemberCellValues(t *testing.T) {
-	_, directory := loadMemberFormulaFixture(t)
+	_, directory := loadFormulaFixture(t, "member_formulas.json")
 	single := &db.SLField{UID: "fldOwner001", Label: "Owner", Type: db.MemberFieldType, Metadata: datatypes.NewJSONType[db.SLFieldMetadata](map[string]interface{}{"multiple": false})}
 	multiple := &db.SLField{UID: "fldTeam0001", Label: "Team", Type: db.MemberFieldType, Metadata: datatypes.NewJSONType[db.SLFieldMetadata](map[string]interface{}{"multiple": true})}
 

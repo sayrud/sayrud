@@ -3,7 +3,7 @@ import type { FieldShortcut, FieldType, SLField } from '@/types/bitable'
 import { localText, type LocalText } from './localText.ts'
 
 /** Field types which can have a shortcut, the formula values are computed by the browser so they can not. */
-export const SHORTCUT_HOST_TYPES: FieldType[] = ['text', 'number', 'single_select', 'multi_select', 'checkbox', 'datetime']
+export const SHORTCUT_HOST_TYPES: FieldType[] = ['text', 'long_text', 'number', 'single_select', 'multi_select', 'checkbox', 'datetime', 'url']
 
 /** Returns the form fields of all the sections. */
 export function shortcutFields(manifest: { sections: ShortcutSection[] }): ShortcutField[] {

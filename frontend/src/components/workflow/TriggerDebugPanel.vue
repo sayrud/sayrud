@@ -9,9 +9,10 @@ import CodeEditor from '@/components/common/CodeEditor.vue'
 import TraceList from '@/components/workflow/TraceList.vue'
 import { useDebugSplit } from '@/composables/useDebugSplit'
 import { useWorkflowEditorStore } from '@/stores/workflowEditor'
-import type { SelectOption, SLRecord } from '@/types/bitable'
+import type { SLRecord } from '@/types/bitable'
 import type { DebugResult, RunStatus, WorkflowSpec, WorkflowTraceStep } from '@/types/workflow'
-import { memberNames } from '@/utils/directory'
+import { TableContext } from '@/utils/engine'
+import { recordTitle } from '@/utils/recordTitle'
 import { needsTable, triggerMetaOf } from '@/utils/workflow'
 
 const emit = defineEmits<{ close: []; openRuns: [] }>()
@@ -51,18 +52,8 @@ async function loadRecords() {
 }
 watch(tableUID, () => void loadRecords(), { immediate: true })
 
-/** Display name of a record: the value of its first field; select fields show option names. */
-function recordLabel(r: SLRecord) {
-  const field = table.value?.fields[0]
-  const v = field ? r.data[field.uid] : undefined
-  if (field && field.type === 'member') return memberNames(v) || r.uid
-  if (field && (field.type === 'single_select' || field.type === 'multi_select')) {
-    const options = (field.metadata as { options?: SelectOption[] }).options ?? []
-    const names = (Array.isArray(v) ? v : [v]).map((uid) => options.find((o) => o.uid === uid)?.name).filter(Boolean)
-    return names.join(', ') || r.uid
-  }
-  return v === undefined || v === null || v === '' ? r.uid : String(v)
-}
+const tableContext = computed(() => new TableContext(table.value?.fields ?? []))
+const recordLabel = (r: SLRecord) => recordTitle(tableContext.value, r) || r.uid
 
 /** Polls started before the latest stopPolling are dropped, including requests that are already in flight. */
 let pollSeq = 0

@@ -403,6 +403,8 @@ func slRecordFieldExpr(field *SLField) string {
 		return "(data -> " + key + ")"
 	case MemberFieldType:
 		return "(CASE WHEN jsonb_typeof(data -> " + key + ") = 'array' THEN data -> " + key + " END)"
+	case URLFieldType:
+		return "(data -> " + key + " ->> 'url')"
 	case CreatedAtFieldType:
 		return "created_at"
 	case UpdatedAtFieldType:
@@ -416,12 +418,15 @@ func slRecordFieldExpr(field *SLField) string {
 	}
 }
 
-// slRecordSortExpr returns the SQL expression sorting by the field: members by the first user ID and writers by the user ID, empty values are NULL.
+// slRecordSortExpr returns the SQL expression sorting by the field: members by the first user ID, writers by the user ID and links by the title or the address,
+// empty values are NULL.
 func slRecordSortExpr(field *SLField) string {
 	switch field.Type {
 	case MemberFieldType:
 		key := escape.Literal(field.UID)
 		return "(CASE WHEN jsonb_typeof(data -> " + key + " -> 0) = 'number' THEN (data -> " + key + " ->> 0)::NUMERIC END)"
+	case URLFieldType:
+		return "COALESCE(data -> " + escape.Literal(field.UID) + " ->> 'title', " + slRecordFieldExpr(field) + ")"
 	case CreatedByFieldType, UpdatedByFieldType:
 		return "NULLIF(" + slRecordFieldExpr(field) + ", 0)"
 	default:
@@ -532,7 +537,7 @@ func buildSLRecordFilter(field *SLField, filter QuerySLRecordsFilter, currentUse
 		return expr + " IS DISTINCT FROM ?", []interface{}{value}, nil
 
 	case FilterOperationGreaterThan, FilterOperationLessThan, FilterOperationGreaterThanOrEqual, FilterOperationLessThanOrEqual:
-		if field.Type != NumberFieldType && field.Type != DateTimeFieldType && field.Type != TextFieldType {
+		if field.Type != NumberFieldType && field.Type != DateTimeFieldType && !field.Type.IsText() {
 			return "", nil, unsupported
 		}
 		value, err := parseSLRecordFilterValue(field.Type, filter.Value)
@@ -558,10 +563,15 @@ func buildSLRecordFilter(field *SLField, filter QuerySLRecordsFilter, currentUse
 		return "(" + expr + " IS NULL OR " + expr + " NOT IN ?)", []interface{}{values}, nil
 
 	case FilterOperationLike:
-		if field.Type != TextFieldType {
-			return "", nil, unsupported
+		pattern := "%" + slRecordLikeEscaper.Replace(filter.Value) + "%"
+		switch {
+		case field.Type.IsText():
+			return expr + " ILIKE ?", []interface{}{pattern}, nil
+		case field.Type == URLFieldType:
+			// The other operations compare the address only.
+			return "(" + expr + " ILIKE ? OR data -> ? ->> 'title' ILIKE ?)", []interface{}{pattern, field.UID, pattern}, nil
 		}
-		return expr + " ILIKE ?", []interface{}{"%" + slRecordLikeEscaper.Replace(filter.Value) + "%"}, nil
+		return "", nil, unsupported
 
 	default:
 		return "", nil, unsupported

@@ -63,8 +63,8 @@ func TestReferencedMemberIDs(t *testing.T) {
 	assert.Empty(t, workflows)
 }
 
-// memberFilterFixture is shared with the frontend engine tests, so both implementations of the filters are checked against the same cases.
-type memberFilterFixture struct {
+// filterFixture is shared with the frontend engine tests, so both implementations of the filters are checked against the same cases.
+type filterFixture struct {
 	CurrentUserID int64 `json:"currentUserId"`
 	Fields        []struct {
 		UID      string                 `json:"uid"`
@@ -91,12 +91,13 @@ type memberFilterFixture struct {
 	} `json:"cases"`
 }
 
-func TestQueryMemberAndWriterFields(t *testing.T) {
+// testFilterFixture runs the cases of the fixture on a new database, and returns its records store and the ID of the table.
+func testFilterFixture(t *testing.T, name string) (SLRecordsStore, int64) {
 	ctx := context.Background()
 	gormDB := newTestDB(t, &SLField{}, &SLRecord{}, &SLRecordChange{}, &SLRecordComment{})
-	raw, err := os.ReadFile("testdata/member_filters.json")
+	raw, err := os.ReadFile("testdata/" + name)
 	require.NoError(t, err)
-	var fixture memberFilterFixture
+	var fixture filterFixture
 	require.NoError(t, json.Unmarshal(raw, &fixture))
 
 	const tableID = 1
@@ -133,6 +134,34 @@ func TestQueryMemberAndWriterFields(t *testing.T) {
 			assert.Equal(t, int64(len(c.Expect)), total)
 		})
 	}
+	return records, tableID
+}
+
+func TestQueryTextFields(t *testing.T) {
+	ctx := context.Background()
+	records, tableID := testFilterFixture(t, "text_filters.json")
+
+	t.Run("links have no order of magnitude", func(t *testing.T) {
+		_, _, err := records.Query(ctx, tableID, QuerySLRecordsOptions{Filter: []QuerySLRecordsFilter{{FieldUID: "fldLink0001", Operation: FilterOperationGreaterThan, Value: "a"}}})
+		assert.ErrorIs(t, err, ErrUnsupportedFilterOperation)
+	})
+	t.Run("the trigger conditions match the texts and the links", func(t *testing.T) {
+		keys, err := records.MatchData(ctx, tableID, []QuerySLRecordsFilter{
+			{FieldUID: "fldNotes001", Operation: FilterOperationLike, Value: "plan"},
+			{FieldUID: "fldLink0001", Operation: FilterOperationLike, Value: "docs"},
+		}, false, map[string]json.RawMessage{
+			"a": json.RawMessage(`{"fldNotes001":"# Plan","fldLink0001":{"url":"https://example.com","title":"Docs"}}`),
+			"b": json.RawMessage(`{"fldNotes001":"# Plan","fldLink0001":{"url":"https://example.com"}}`),
+			"c": json.RawMessage(`{"fldLink0001":{"url":"https://example.com/docs"}}`),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a"}, keys)
+	})
+}
+
+func TestQueryMemberAndWriterFields(t *testing.T) {
+	ctx := context.Background()
+	records, tableID := testFilterFixture(t, "member_filters.json")
 
 	t.Run("invalid user IDs are rejected", func(t *testing.T) {
 		_, _, err := records.Query(ctx, tableID, QuerySLRecordsOptions{Filter: []QuerySLRecordsFilter{{FieldUID: "fldTeam0001", Operation: FilterOperationIn, Value: `["ann"]`}}})

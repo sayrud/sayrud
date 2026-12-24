@@ -12420,12 +12420,14 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
                         "attachment",
                         "formula",
                         "created_by",
@@ -12804,12 +12806,14 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
                         "attachment",
                         "formula",
                         "created_by",
@@ -13461,11 +13465,13 @@ const docTemplate = `{
                     "description": "Type is inferred from the rows after the first row.",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ],
                     "allOf": [
                         {
@@ -13477,11 +13483,13 @@ const docTemplate = `{
                     "description": "TypeWithoutHeader is inferred from all the rows.",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ],
                     "allOf": [
                         {
@@ -14119,11 +14127,13 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ]
                 }
             }
@@ -15246,12 +15256,14 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
                         "attachment",
                         "formula",
                         "created_by",
@@ -15274,12 +15286,14 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "text",
+                "long_text",
                 "single_select",
                 "multi_select",
                 "datetime",
                 "number",
                 "checkbox",
                 "member",
+                "url",
                 "attachment",
                 "formula",
                 "created_by",
@@ -15290,12 +15304,14 @@ const docTemplate = `{
             ],
             "x-enum-varnames": [
                 "TextFieldType",
+                "LongTextFieldType",
                 "SingleSelectFieldType",
                 "MultiSelectFieldType",
                 "DateTimeFieldType",
                 "NumberFieldType",
                 "CheckboxFieldType",
                 "MemberFieldType",
+                "URLFieldType",
                 "AttachmentFieldType",
                 "FormulaFieldType",
                 "CreatedByFieldType",
@@ -15559,11 +15575,13 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ]
                 },
                 "secrets": {
@@ -16298,12 +16316,14 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
-                        "member"
+                        "member",
+                        "url"
                     ]
                 }
             }
@@ -16778,12 +16798,14 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
                         "attachment",
                         "formula",
                         "created_by",

@@ -13,6 +13,7 @@ import { openMenu } from '@/composables/useContextMenu'
 import { visibleFieldsOf } from '@/composables/useViewData'
 import { useBaseStore } from '@/stores/base'
 import { isWriter } from '@/utils/directory'
+import { recordTitle } from '@/utils/recordTitle'
 
 /** Below this viewport width the comments move from the side into a tab. */
 const NARROW_WIDTH = 1120
@@ -33,10 +34,7 @@ const showHidden = ref(false)
 const createdBy = computed(() => (isWriter(record.value?.createdBy) ? record.value!.createdBy! : null))
 const updatedBy = computed(() => (isWriter(record.value?.updatedBy) ? record.value!.updatedBy! : null))
 
-const title = computed(() => {
-  const p = store.fields[0]
-  return record.value && p ? store.ctx.text(record.value, p) : ''
-})
+const title = computed(() => (record.value ? recordTitle(store.ctx, record.value) : ''))
 
 // The public visitors see neither the comments nor the history.
 const collaborative = computed(() => !store.isPublic)

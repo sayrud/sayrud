@@ -90,7 +90,7 @@ func (info *tableInfo) applyDefaults(values map[string]interface{}) {
 				currentDate = time.Now().UTC().Format(time.RFC3339)
 			}
 			value = currentDate
-		case db.TextFieldType, db.NumberFieldType, db.SingleSelectFieldType, db.MultiSelectFieldType:
+		case db.TextFieldType, db.LongTextFieldType, db.NumberFieldType, db.SingleSelectFieldType, db.MultiSelectFieldType:
 		default:
 			continue
 		}
@@ -102,7 +102,8 @@ func (info *tableInfo) applyDefaults(values map[string]interface{}) {
 }
 
 // toCellValue converts a value to the field's stored value; single and multiple selects accept option names or UIDs,
-// and member fields accept the IDs or emails of the members, or the member objects of the variables.
+// member fields accept the IDs or emails of the members, or the member objects of the variables, and url fields accept an address, a Markdown link,
+// or the object of the variables.
 func toCellValue(field *db.SLField, v interface{}, directory *routeutil.Directory) (interface{}, error) {
 	if v == nil {
 		return nil, nil
@@ -111,8 +112,14 @@ func toCellValue(field *db.SLField, v interface{}, directory *routeutil.Director
 		return &FieldValueError{Field: field.Label, Message: "expects " + expect}
 	}
 	switch field.Type {
-	case db.TextFieldType:
+	case db.TextFieldType, db.LongTextFieldType:
 		return Text(v), nil
+	case db.URLFieldType:
+		value := routeutil.NormalizeURL(v)
+		if value != nil && !routeutil.CheckValue(field, value) {
+			return nil, mismatch("a web address")
+		}
+		return value, nil
 	case db.NumberFieldType:
 		switch t := v.(type) {
 		case float64:
@@ -283,7 +290,7 @@ func optionUID(field *db.SLField, nameOrUID string) (string, bool) {
 	return "", false
 }
 
-// displayValue converts a stored value to the output value: option UIDs become names, and user IDs become the user variables.
+// displayValue converts a stored value to the output value: option UIDs become names, user IDs become the user variables, and links always have a title.
 func displayValue(field *db.SLField, v interface{}, directory *routeutil.Directory) interface{} {
 	switch field.Type {
 	case db.MemberFieldType:
@@ -294,6 +301,8 @@ func displayValue(field *db.SLField, v interface{}, directory *routeutil.Directo
 			out = append(out, userOutput(directory, id))
 		}
 		return out
+	case db.URLFieldType:
+		return map[string]interface{}{"url": routeutil.URLAddress(v), "title": routeutil.URLTitle(v)}
 	case db.SingleSelectFieldType:
 		s, _ := v.(string)
 		for _, o := range fieldOptions(field) {
@@ -386,7 +395,7 @@ func (r *recordFormulas) eval(field *db.SLField) (interface{}, error) {
 }
 
 // input converts the value of a referenced field to a formula value: options, members and attachments become names joined by commas,
-// writers become the names of the users or workflows, and a missing field or a circular reference is an error.
+// writers become the names of the users or workflows, links become their addresses, and a missing field or a circular reference is an error.
 func (r *recordFormulas) input(uid string) (interface{}, error) {
 	field, ok := r.info.byUID[uid]
 	if !ok {
@@ -435,6 +444,8 @@ func (r *recordFormulas) input(uid string) (interface{}, error) {
 	case db.SingleSelectFieldType, db.MultiSelectFieldType:
 		s, _ := fromScope(displayValue(field, v, r.info.directory)).(string)
 		return s, nil
+	case db.URLFieldType:
+		return routeutil.URLAddress(v), nil
 	case db.MemberFieldType:
 		if names := r.info.directory.MemberNames(v); names != "" {
 			return names, nil
@@ -504,6 +515,11 @@ func filterValue(field *db.SLField, op string, v interface{}, directory *routeut
 			return s, nil
 		case db.NumberFieldType, db.CheckboxFieldType, db.DateTimeFieldType:
 			return toCellValue(field, item, directory)
+		case db.URLFieldType:
+			// The links are compared by their addresses.
+			if address := routeutil.URLAddress(item); address != "" {
+				return address, nil
+			}
 		}
 		return Text(item), nil
 	}

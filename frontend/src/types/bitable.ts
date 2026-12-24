@@ -49,12 +49,14 @@ export interface SLTable {
 
 export type FieldType =
   | 'text'
+  | 'long_text'
   | 'single_select'
   | 'multi_select'
   | 'datetime'
   | 'number'
   | 'checkbox'
   | 'member'
+  | 'url'
   | 'attachment'
   | 'formula'
   | 'created_by'
@@ -116,6 +118,14 @@ export type AttachmentMetadata = Record<string, never>
 
 export type Attachment = import('@/api/api').Attachment
 
+export type URLMetadata = Record<string, never>
+
+/** Value of a url field: a web address and its optional title. */
+export interface LinkValue {
+  url: string
+  title?: string
+}
+
 export interface FormulaMetadata {
   /** The expression references the fields by {fldXXXXXXX}. */
   exp: string
@@ -138,12 +148,15 @@ export type RecordWriter = import('@/api/api').RecordWriter
 
 export interface FieldMetadataMap {
   text: TextMetadata
+  /** The values are Markdown texts. */
+  long_text: TextMetadata
   single_select: SingleSelectMetadata
   multi_select: MultiSelectMetadata
   datetime: DateTimeMetadata
   number: NumberMetadata
   checkbox: CheckboxMetadata
   member: MemberMetadata
+  url: URLMetadata
   attachment: AttachmentMetadata
   formula: FormulaMetadata
   created_by: WriterMetadata
@@ -185,9 +198,9 @@ export interface SLField<T extends FieldType = FieldType> {
   updatedAt: string
 }
 
-/** Cell value: string for text, option UID for single select, option UID[] for multiple select, attachment files, RFC 3339 string for date, number and boolean for checkbox,
- * user ID[] for member, and the writer for created_by / updated_by. */
-export type CellValue = string | number | boolean | string[] | number[] | Attachment[] | RecordWriter | null | undefined
+/** Cell value: string for text and long text, option UID for single select, option UID[] for multiple select, attachment files, RFC 3339 string for date, number and boolean for checkbox,
+ * user ID[] for member, a link for url, and the writer for created_by / updated_by. */
+export type CellValue = string | number | boolean | string[] | number[] | Attachment[] | LinkValue | RecordWriter | null | undefined
 
 export type RecordData = Record<string, CellValue>
 

@@ -327,7 +327,7 @@ type mcpQueryRecordsInput struct {
 
 type mcpFilter struct {
 	FieldUID  string             `json:"fieldUID"`
-	Operation db.FilterOperation `json:"operation" jsonschema:"like finds a part of a text. For multi_select and member fields eq and in mean contains"`
+	Operation db.FilterOperation `json:"operation" jsonschema:"like finds a part of a text, long_text or url. For multi_select and member fields eq and in mean contains"`
 	Value     string             `json:"value,omitempty" jsonschema:"A single value, or for in and nin a JSON array such as [\"a\",\"b\"]. Dates are RFC 3339, users are IDs or @me for yourself. Leave it out for empty and not_empty"`
 }
 
@@ -533,7 +533,7 @@ func (c *mcpCaller) getEvent(in mcpEventInput) (interface{}, error) {
 
 type mcpCreateRecordInput struct {
 	mcpTableInput
-	Data map[string]interface{} `json:"data" jsonschema:"Values by field UID: text is a string, number a number (0.5 is 50%), checkbox a boolean, datetime an RFC 3339 string, single_select an option UID, multi_select an array of option UIDs, member an array of user IDs, attachment an array of attachments already in the project. The fields left out are empty"`
+	Data map[string]interface{} `json:"data" jsonschema:"Values by field UID: text is a string, long_text a Markdown string, number a number (0.5 is 50%), checkbox a boolean, datetime an RFC 3339 string, single_select an option UID, multi_select an array of option UIDs, member an array of user IDs, url an object {\"url\": \"https://…\", \"title\": \"optional\"} or just the address, attachment an array of attachments already in the project. The fields left out are empty"`
 	mcpWriteKey
 }
 

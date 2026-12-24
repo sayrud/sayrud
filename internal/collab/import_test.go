@@ -31,6 +31,17 @@ func textCells(texts ...string) []*importer.Cell {
 	return cells
 }
 
+func TestImportLongTextAndURL(t *testing.T) {
+	notes := importTestField("fldNotes001", db.LongTextFieldType, nil)
+	link := importTestField("fldLink0001", db.URLFieldType, nil)
+
+	assert.Equal(t, "two\nlines", importValue(notes, &importer.Cell{Text: "two\nlines"}, time.UTC, nil))
+	assert.Equal(t, map[string]interface{}{"url": "https://www.example.com"}, importValue(link, &importer.Cell{Text: "www.example.com"}, time.UTC, nil))
+	assert.Nil(t, importValue(link, &importer.Cell{Text: "example"}, time.UTC, nil), "the other texts are left empty")
+	assert.Equal(t, map[string]interface{}{"default": ""}, importMetadata(db.LongTextFieldType, nil, nil))
+	assert.Equal(t, map[string]interface{}{}, importMetadata(db.URLFieldType, nil, nil))
+}
+
 func TestImportSchema(t *testing.T) {
 	status := importTestField("fldStatus01", db.SingleSelectFieldType, map[string]interface{}{
 		"options": []interface{}{

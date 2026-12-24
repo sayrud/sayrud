@@ -217,7 +217,7 @@ function onScroll() {
   const el = scroller.value!
   scrollTop.value = el.scrollTop
   scrollLeft.value = el.scrollLeft
-  if (editing.value && !isTextualEditing.value) editing.value = null
+  if (editing.value && !KEPT_EDITORS.has(editingField.value?.type ?? '')) editing.value = null
 }
 
 let ro: ResizeObserver | undefined
@@ -427,12 +427,13 @@ function moveBy(dr: number, dc: number, extend = false) {
 
 const editingField = computed(() => (editing.value ? store.fields.find((f) => f.uid === editing.value!.key.f) : undefined))
 const editingRecord = computed(() => (editing.value ? store.recordMap.get(editing.value.key.r) : undefined))
-const isTextualEditing = computed(() => editingField.value?.type === 'text' || editingField.value?.type === 'number')
+/** Editors holding a draft, which stay open when the grid scrolls. */
+const KEPT_EDITORS = new Set<string>(['text', 'number', 'long_text', 'url'])
 
 // ---- Expanding the selected cell downward within its width to show the truncated content ----
 
 const EXPANDED_LINES = 8
-const EXPANDABLE_TYPES = new Set(['text', 'formula', 'multi_select', 'member'])
+const EXPANDABLE_TYPES = new Set(['text', 'long_text', 'formula', 'multi_select', 'member', 'url'])
 const expandedKey = ref<CellKey | null>(null)
 let measureSeq = 0
 
@@ -445,7 +446,8 @@ function measureExpanded() {
   if (!key || !EXPANDABLE_TYPES.has(cols.value[rc.c1]!.field.type)) return
   nextTick(() => {
     if (seq !== measureSeq) return
-    const content = scroller.value?.querySelector(`[data-cell="${key.r}:${key.f}"] .cell-display > *`) as HTMLElement | null
+    const cell = scroller.value?.querySelector(`[data-cell="${key.r}:${key.f}"]`)
+    const content = cell?.querySelector<HTMLElement>('.link-label') ?? cell?.querySelector<HTMLElement>('.cell-display > *')
     if (content && (content.scrollHeight > content.clientHeight + 1 || content.scrollWidth > content.clientWidth + 1)) {
       expandedKey.value = key
     }
@@ -1234,7 +1236,7 @@ defineExpose({ addRecord })
                   :field="col.field"
                   :record="item.record"
                   :lines="lines"
-                  attachment-controls
+                  controls
                   @toggle="toggleCheckbox(item.record, col.field)"
                   @open="openAttachment(item, col)"
                 />
@@ -1333,7 +1335,7 @@ defineExpose({ addRecord })
         />
 
         <div v-if="expanded" class="cell-expanded" :style="expanded.style">
-          <CellDisplay :field="expanded.field" :record="expanded.record" :lines="EXPANDED_LINES" />
+          <CellDisplay :field="expanded.field" :record="expanded.record" :lines="EXPANDED_LINES" :controls="expanded.field.type === 'url'" />
         </div>
 
         <GridCellEditor
@@ -1593,6 +1595,12 @@ defineExpose({ addRecord })
   height: auto;
   align-items: flex-start;
 }
+.cell-expanded :deep(.link-open) {
+  top: 4px;
+  display: flex;
+  pointer-events: auto;
+  transform: none;
+}
 /* Wrap the same way as the editor, so the text does not jump when starting to edit. */
 .cell-expanded :deep(.text) {
   word-break: normal;
@@ -1619,6 +1627,10 @@ defineExpose({ addRecord })
   line-height: 15px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.data-cell:hover :deep(.link-open),
+.data-cell.active :deep(.link-open) {
+  display: flex;
 }
 .data-cell:not(.active) :deep(.attachment-add),
 .data-cell:not(.active) :deep(.attachment-arrow) {

@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import type { CellValue, RecordWriter, SelectOption, SLField, SLRecord } from '@/types/bitable'
 import { t } from '../i18n/translate.ts'
 import { isWriter, memberNames, parseMembers, writerName } from './directory.ts'
+import { linkText, parseLink } from './links.ts'
 
 export function isEmptyValue(v: unknown): boolean {
   return v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
@@ -85,6 +86,7 @@ export function valueToText(field: SLField, value: CellValue): string {
   if (isEmptyValue(value)) return ''
   switch (field.type) {
     case 'text':
+    case 'long_text':
       return String(value)
     case 'number':
       return formatNumber(Number(value), (field.metadata as { format: string }).format)
@@ -110,6 +112,8 @@ export function valueToText(field: SLField, value: CellValue): string {
       return value ? t('common.yes') : t('common.no')
     case 'member':
       return memberNames(value)
+    case 'url':
+      return linkText(value)
     case 'created_by':
     case 'updated_by':
       return writerName(value)
@@ -129,6 +133,7 @@ export function textToValue(field: SLField, text: string): ParsedValue {
   const t = text.trim()
   switch (field.type) {
     case 'text':
+    case 'long_text':
       return { value: text === '' ? null : text, newOptions: [] }
     case 'number':
       return { value: parseNumber(t, (field.metadata as { format: string }).format), newOptions: [] }
@@ -160,6 +165,8 @@ export function textToValue(field: SLField, text: string): ParsedValue {
       const ids = parseMembers(t, !!(field.metadata as { multiple?: boolean }).multiple)
       return { value: ids.length ? ids : null, newOptions: [] }
     }
+    case 'url':
+      return { value: parseLink(t), newOptions: [] }
     default:
       return { value: null, newOptions: [] }
   }
@@ -174,6 +181,7 @@ export function defaultValueOf(field: SLField): CellValue {
   const md = field.metadata as Record<string, unknown>
   switch (field.type) {
     case 'text':
+    case 'long_text':
       return (md.default as string) || null
     case 'number':
       return (md.default as number | null) ?? null

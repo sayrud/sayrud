@@ -1,0 +1,30 @@
+{
+  "currentUserId": 1,
+  "fields": [
+    { "uid": "fldNotes001", "type": "long_text", "metadata": { "default": "" } },
+    { "uid": "fldLink0001", "type": "url", "metadata": {} }
+  ],
+  "records": [
+    { "uid": "recAAAAAAAAAAA", "data": { "fldNotes001": "# Plan\n\n- first\n- **second**", "fldLink0001": { "url": "https://github.com/acme/app/pull/42", "title": "beta fix" } } },
+    { "uid": "recBBBBBBBBBBB", "data": { "fldNotes001": "a single line", "fldLink0001": { "url": "https://example.com/Docs" } } },
+    { "uid": "recCCCCCCCCCCC", "data": {} },
+    { "uid": "recDDDDDDDDDDD", "data": { "fldNotes001": "100% done", "fldLink0001": { "url": "https://github.com/acme/app/issues/7", "title": "alpha docs" } } }
+  ],
+  "cases": [
+    { "name": "long text contains across the markup", "filter": [{ "fieldUID": "fldNotes001", "operation": "like", "value": "**SECOND" }], "expect": ["recAAAAAAAAAAA"] },
+    { "name": "long text contains a line break", "filter": [{ "fieldUID": "fldNotes001", "operation": "like", "value": "plan\n\n- first" }], "expect": ["recAAAAAAAAAAA"] },
+    { "name": "long text wildcards are literal", "filter": [{ "fieldUID": "fldNotes001", "operation": "like", "value": "0% d" }], "expect": ["recDDDDDDDDDDD"] },
+    { "name": "long text equals", "filter": [{ "fieldUID": "fldNotes001", "operation": "eq", "value": "a single line" }], "expect": ["recBBBBBBBBBBB"] },
+    { "name": "long text is empty", "filter": [{ "fieldUID": "fldNotes001", "operation": "empty", "value": "" }], "expect": ["recCCCCCCCCCCC"] },
+    { "name": "link address contains", "filter": [{ "fieldUID": "fldLink0001", "operation": "like", "value": "GITHUB.com/acme" }], "expect": ["recAAAAAAAAAAA", "recDDDDDDDDDDD"] },
+    { "name": "link title or address contains", "filter": [{ "fieldUID": "fldLink0001", "operation": "like", "value": "docs" }], "expect": ["recBBBBBBBBBBB", "recDDDDDDDDDDD"] },
+    { "name": "link equals the address, not the title", "matchAny": true, "filter": [{ "fieldUID": "fldLink0001", "operation": "eq", "value": "https://github.com/acme/app/pull/42" }, { "fieldUID": "fldLink0001", "operation": "eq", "value": "alpha docs" }], "expect": ["recAAAAAAAAAAA"] },
+    { "name": "link differs from the address", "filter": [{ "fieldUID": "fldLink0001", "operation": "neq", "value": "https://example.com/Docs" }], "expect": ["recAAAAAAAAAAA", "recCCCCCCCCCCC", "recDDDDDDDDDDD"] },
+    { "name": "link is any of the addresses", "filter": [{ "fieldUID": "fldLink0001", "operation": "in", "value": "[\"https://example.com/Docs\",\"https://github.com/acme/app/issues/7\"]" }], "expect": ["recBBBBBBBBBBB", "recDDDDDDDDDDD"] },
+    { "name": "link is none of the addresses", "filter": [{ "fieldUID": "fldLink0001", "operation": "nin", "value": "[\"https://example.com/Docs\"]" }], "expect": ["recAAAAAAAAAAA", "recCCCCCCCCCCC", "recDDDDDDDDDDD"] },
+    { "name": "link is empty", "filter": [{ "fieldUID": "fldLink0001", "operation": "empty", "value": "" }], "expect": ["recCCCCCCCCCCC"] },
+    { "name": "link is not empty", "filter": [{ "fieldUID": "fldLink0001", "operation": "not_empty", "value": "" }], "expect": ["recAAAAAAAAAAA", "recBBBBBBBBBBB", "recDDDDDDDDDDD"] },
+    { "name": "links sort by the title or the address", "sort": [{ "fieldUID": "fldLink0001", "order": "asc" }], "expect": ["recDDDDDDDDDDD", "recAAAAAAAAAAA", "recBBBBBBBBBBB", "recCCCCCCCCCCC"] },
+    { "name": "empty links come last in descending order", "sort": [{ "fieldUID": "fldLink0001", "order": "desc" }], "expect": ["recBBBBBBBBBBB", "recAAAAAAAAAAA", "recDDDDDDDDDDD", "recCCCCCCCCCCC"] }
+  ]
+}

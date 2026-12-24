@@ -12412,12 +12412,14 @@
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
                         "attachment",
                         "formula",
                         "created_by",
@@ -12796,12 +12798,14 @@
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
                         "attachment",
                         "formula",
                         "created_by",
@@ -13453,11 +13457,13 @@
                     "description": "Type is inferred from the rows after the first row.",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ],
                     "allOf": [
                         {
@@ -13469,11 +13475,13 @@
                     "description": "TypeWithoutHeader is inferred from all the rows.",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ],
                     "allOf": [
                         {
@@ -14111,11 +14119,13 @@
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ]
                 }
             }
@@ -15238,12 +15248,14 @@
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
                         "attachment",
                         "formula",
                         "created_by",
@@ -15266,12 +15278,14 @@
             "type": "string",
             "enum": [
                 "text",
+                "long_text",
                 "single_select",
                 "multi_select",
                 "datetime",
                 "number",
                 "checkbox",
                 "member",
+                "url",
                 "attachment",
                 "formula",
                 "created_by",
@@ -15282,12 +15296,14 @@
             ],
             "x-enum-varnames": [
                 "TextFieldType",
+                "LongTextFieldType",
                 "SingleSelectFieldType",
                 "MultiSelectFieldType",
                 "DateTimeFieldType",
                 "NumberFieldType",
                 "CheckboxFieldType",
                 "MemberFieldType",
+                "URLFieldType",
                 "AttachmentFieldType",
                 "FormulaFieldType",
                 "CreatedByFieldType",
@@ -15551,11 +15567,13 @@
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ]
                 },
                 "secrets": {
@@ -16290,12 +16308,14 @@
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
-                        "member"
+                        "member",
+                        "url"
                     ]
                 }
             }
@@ -16770,12 +16790,14 @@
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
                         "attachment",
                         "formula",
                         "created_by",

@@ -49,12 +49,16 @@ func optionNames(field *db.SLField) []string {
 	return names
 }
 
-// InputValue converts the cell value to the shortcut input: strings for text and dates, numbers, booleans,
+// InputValue converts the cell value to the shortcut input: strings for text, dates and the addresses of links, numbers, booleans,
 // the option name for single select and the option names for multiple select. The member and system values are the names and texts of inputData.
 // It returns nil for empty cells.
 func InputValue(field *db.SLField, value interface{}) interface{} {
 	switch field.Type {
-	case db.TextFieldType, db.DateTimeFieldType, db.CreatedAtFieldType, db.UpdatedAtFieldType, db.CreatedByFieldType, db.UpdatedByFieldType:
+	case db.URLFieldType:
+		if address := routeutil.URLAddress(value); address != "" {
+			return address
+		}
+	case db.TextFieldType, db.LongTextFieldType, db.DateTimeFieldType, db.CreatedAtFieldType, db.UpdatedAtFieldType, db.CreatedByFieldType, db.UpdatedByFieldType:
 		if s, ok := value.(string); ok && s != "" {
 			return s
 		}
@@ -188,7 +192,7 @@ func CellValue(field *db.SLField, result interface{}) (interface{}, error) {
 	}
 
 	switch field.Type {
-	case db.TextFieldType:
+	case db.TextFieldType, db.LongTextFieldType:
 		var s string
 		switch v := result.(type) {
 		case string:
@@ -255,6 +259,16 @@ func CellValue(field *db.SLField, result interface{}) (interface{}, error) {
 			return t.Format(time.RFC3339), nil
 		}
 		return nil, invalid("%s is not a date", typeName(result))
+
+	case db.URLFieldType:
+		value := routeutil.NormalizeURL(result)
+		if value == nil {
+			return nil, nil
+		}
+		if !routeutil.CheckValue(field, value) {
+			return nil, invalid("%q is not a web address", truncate(InputText(result), 50))
+		}
+		return value, nil
 
 	case db.SingleSelectFieldType:
 		name, ok := result.(string)

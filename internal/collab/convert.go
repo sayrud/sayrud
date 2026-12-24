@@ -90,11 +90,11 @@ func convertField(old *db.SLField, newType db.SLFieldType, metadata map[string]i
 		case old.Type == db.NumberFieldType && newType == db.CheckboxFieldType:
 			v, _ := raw.(float64)
 			next = v != 0
-		case old.Type == db.NumberFieldType && newType == db.TextFieldType:
+		case old.Type == db.NumberFieldType && newType.IsText():
 			if v, ok := raw.(float64); ok {
 				next = strconv.FormatFloat(v, 'f', -1, 64)
 			}
-		case old.Type == db.DateTimeFieldType && newType == db.TextFieldType:
+		case old.Type == db.DateTimeFieldType && newType.IsText():
 			next = lo.Ternary[interface{}](texts[uid] == "", nil, texts[uid])
 		case old.Type == db.MemberFieldType && newType == db.MemberFieldType:
 			values, _ := raw.([]interface{})
@@ -262,6 +262,8 @@ func valueToText(field *db.SLField, value interface{}, boolText func(bool) strin
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	case bool:
 		return boolText(v)
+	case map[string]interface{}:
+		return routeutil.URLText(v)
 	case []interface{}:
 		if field.Type == db.MemberFieldType {
 			return directory.MemberNames(v)
@@ -318,7 +320,7 @@ var multiSelectSeparator = regexp.MustCompile(`[,，、;；\n]`)
 func textToValue(field *db.SLField, text string, directory *routeutil.Directory) interface{} {
 	t := strings.TrimSpace(text)
 	switch field.Type {
-	case db.TextFieldType:
+	case db.TextFieldType, db.LongTextFieldType:
 		return lo.Ternary[interface{}](text == "", nil, text)
 	case db.NumberFieldType:
 		if v, ok := parseNumber(t, metadataString(field, "format")); ok {
@@ -350,6 +352,8 @@ func textToValue(field *db.SLField, text string, directory *routeutil.Directory)
 			return ids
 		}
 		return nil
+	case db.URLFieldType:
+		return routeutil.ParseURL(t)
 	default:
 		return nil
 	}

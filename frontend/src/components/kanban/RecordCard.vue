@@ -7,6 +7,7 @@ import CellDisplay from '@/components/cell/CellDisplay.vue'
 import { useBaseStore } from '@/stores/base'
 import type { SLField, SLRecord } from '@/types/bitable'
 import { cellValue, isEmptyValue } from '@/utils/format'
+import { recordTitle } from '@/utils/recordTitle'
 
 const { t } = useI18n()
 
@@ -18,7 +19,7 @@ defineEmits<{ open: [] }>()
 
 const store = useBaseStore()
 const primary = computed(() => store.fields[0])
-const title = computed(() => (primary.value ? store.ctx.text(props.record, primary.value) : ''))
+const title = computed(() => recordTitle(store.ctx, props.record))
 const bodyFields = computed(() =>
   props.fields
     .filter((f) => f.uid !== primary.value?.uid)

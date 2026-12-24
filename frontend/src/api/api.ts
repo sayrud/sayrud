@@ -33,12 +33,14 @@ export enum SLImportStatus {
 
 export enum SLFieldType {
   TextFieldType = "text",
+  LongTextFieldType = "long_text",
   SingleSelectFieldType = "single_select",
   MultiSelectFieldType = "multi_select",
   DateTimeFieldType = "datetime",
   NumberFieldType = "number",
   CheckboxFieldType = "checkbox",
   MemberFieldType = "member",
+  URLFieldType = "url",
   AttachmentFieldType = "attachment",
   FormulaFieldType = "formula",
   CreatedByFieldType = "created_by",
@@ -451,12 +453,14 @@ export interface CreateField {
   metadata?: Record<string, any>;
   type:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
     | "member"
+    | "url"
     | "attachment"
     | "formula"
     | "created_by"
@@ -589,12 +593,14 @@ export interface FieldAttrs {
   /** Type is the type of the field, the values are converted for field.setType. */
   type?:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
     | "member"
+    | "url"
     | "attachment"
     | "formula"
     | "created_by"
@@ -819,19 +825,23 @@ export interface ImportColumnSchema {
   /** Type is inferred from the rows after the first row. */
   type:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
-    | "checkbox";
+    | "checkbox"
+    | "url";
   /** TypeWithoutHeader is inferred from all the rows. */
   typeWithoutHeader:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
-    | "checkbox";
+    | "checkbox"
+    | "url";
 }
 
 export interface ImportSheet {
@@ -1040,11 +1050,13 @@ export interface PreviewFieldShortcut {
   /** Type is the unsaved type of the field. */
   type:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
-    | "checkbox";
+    | "checkbox"
+    | "url";
 }
 
 export interface Profile {
@@ -1414,12 +1426,14 @@ export interface SLField {
   /** Type is the type of the field. */
   type:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
     | "member"
+    | "url"
     | "attachment"
     | "formula"
     | "created_by"
@@ -1507,11 +1521,13 @@ export interface SaveFieldShortcut {
   /** ResultType is the type of the fields the shortcut can be attached to. */
   resultType:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
-    | "checkbox";
+    | "checkbox"
+    | "url";
   /** Secrets are the new credential values keyed by credential key, the omitted or empty ones keep the saved values. */
   secrets?: Record<string, string>;
   /** Sections are the form fields configured in the field editor and passed to execute as the params. */
@@ -1760,12 +1776,14 @@ export interface StartImportColumn {
   /** Type is the type of the new field. */
   type?:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
-    | "member";
+    | "member"
+    | "url";
 }
 
 export interface SystemSettings {
@@ -1927,12 +1945,14 @@ export interface UpdateField {
   metadata?: Record<string, any>;
   type?:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
     | "member"
+    | "url"
     | "attachment"
     | "formula"
     | "created_by"

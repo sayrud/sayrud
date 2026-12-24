@@ -7,6 +7,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/wuhan005/sayrud/internal/db"
+	"github.com/wuhan005/sayrud/internal/routeutil"
 )
 
 // detectRows is the number of leading data rows inspected when inferring the column types.
@@ -121,12 +122,18 @@ func DetectType(cells []*Cell) db.SLFieldType {
 	if lo.EveryBy(values, func(c *Cell) bool { return c.Kind == KindBool || (c.Kind == KindText && isBooleanText(c.Text)) }) {
 		return db.CheckboxFieldType
 	}
+	if lo.EveryBy(values, func(c *Cell) bool { return routeutil.ParseURL(c.Text) != nil }) {
+		return db.URLFieldType
+	}
 	lists := lo.Map(values, func(c *Cell, _ int) []string { return SplitOptionNames(c.Text) })
 	if lo.SomeBy(lists, func(names []string) bool { return len(names) > 1 }) && looksLikeOptions(lo.Flatten(lists)) {
 		return db.MultiSelectFieldType
 	}
 	if looksLikeOptions(lo.Map(values, func(c *Cell, _ int) string { return c.Text })) {
 		return db.SingleSelectFieldType
+	}
+	if lo.SomeBy(values, func(c *Cell) bool { return strings.Contains(c.Text, "\n") }) {
+		return db.LongTextFieldType
 	}
 	return db.TextFieldType
 }

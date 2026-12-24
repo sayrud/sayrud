@@ -64,7 +64,7 @@ func TestParseManifestErrors(t *testing.T) {
 		`[]`: "the manifest can not be decoded: json: cannot unmarshal array into Go value of type shortcut.Manifest",
 		replace(`{"en": "Translate", "zh-CN": "翻译"}`, `" "`):                    "name is required",
 		replace(`"version": "1.0.0", `, ``):                                     "version is required, e.g. 1.0.0",
-		replace(`"resultType": "text"`, `"resultType": "formula"`):              "resultType must be one of text, number, single_select, multi_select, checkbox, datetime",
+		replace(`"resultType": "text"`, `"resultType": "formula"`):              "resultType must be one of text, long_text, number, single_select, multi_select, checkbox, datetime, url",
 		replace(`"resultType": "text"`, `"resultType": "text", "timeout": 301`): "timeout must be 1–300 seconds",
 		replace(`"*.API.example.com"`, `"https://api.example.com"`):             `permissions.fetch has an invalid host "https://api.example.com"`,
 		replace(`"key": "api"`, `"key": "9api"`):                                `credential "9api" has an invalid key`,

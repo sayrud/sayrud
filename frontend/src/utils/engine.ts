@@ -15,6 +15,7 @@ import type {
 import { compileFormula, FormulaError, formulaToText, type FormulaValue } from './formula.ts'
 import { cellValue, findOption, formatNumber, isEmptyValue, optionsOf, valueToText } from './format.ts'
 import { directory, isWriter, ME_FILTER_VALUE, memberIds, memberNames, writerName } from './directory.ts'
+import { linkLabel, linkOf, linkText } from './links.ts'
 
 export interface FormulaResult {
   value: FormulaValue
@@ -98,6 +99,8 @@ export class TableContext {
       case 'multi_select':
       case 'attachment':
         return valueToText(f, v)
+      case 'url':
+        return linkOf(v)?.url ?? null
       default:
         return String(v)
     }
@@ -122,6 +125,10 @@ export class TableContext {
       case 'created_by':
       case 'updated_by':
         return isWriter(v) && v.userId ? v.userId : null
+      case 'url': {
+        const link = linkOf(v)
+        return link ? (link.title ?? link.url) : null
+      }
       case 'number':
         return isEmptyValue(v) ? null : Number(v)
       case 'checkbox':
@@ -225,6 +232,18 @@ export function matchFilter(ctx: TableContext, record: SLRecord, filter: QueryFi
       const list = parseList(filter.value)
       if (op === 'in') return v !== null && list.includes(v)
       if (op === 'nin') return v === null || !list.includes(v)
+      return true
+    }
+    case 'url': {
+      const link = linkOf(raw)
+      const address = link?.url ?? ''
+      // The address or the title may contain the text, the other operations compare the address only.
+      if (op === 'like') return [address, link?.title ?? ''].some((s) => s.toLowerCase().includes(filter.value.toLowerCase()))
+      if (op === 'eq') return address === filter.value
+      if (op === 'neq') return address !== filter.value
+      const list = parseList(filter.value)
+      if (op === 'in') return !!address && list.includes(address)
+      if (op === 'nin') return !address || !list.includes(address)
       return true
     }
     case 'checkbox':
@@ -348,6 +367,8 @@ function groupKey(ctx: TableContext, record: SLRecord, field: SLField): string {
     case 'created_by':
     case 'updated_by':
       return isWriter(v) ? (v.workflowId ? `w${v.workflowId}` : `u${v.userId}`) : ''
+    case 'url':
+      return linkText(v)
     case 'checkbox':
       return v ? 'true' : 'false'
     case 'datetime':
@@ -477,5 +498,7 @@ export function groupLabel(node: GroupNode): string {
   if (field.type === 'single_select') return findOption(field, String(value))?.name ?? t('group.empty')
   if (field.type === 'checkbox') return value ? t('group.checked') : t('group.unchecked')
   if (field.type === 'formula') return String(value)
+  const link = field.type === 'url' ? linkOf(value) : null
+  if (link) return linkLabel(link)
   return valueToText(field, value) || t('group.empty')
 }

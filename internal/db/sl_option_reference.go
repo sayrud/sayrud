@@ -95,7 +95,7 @@ func PrepareSelectMetadata(ctx context.Context, tx *gorm.DB, tableID int64, uid 
 
 	for _, c := range ref.Conditions {
 		f := byUID[c.FieldUID]
-		if f == nil || f.Type == FormulaFieldType || f.Type == AttachmentFieldType || f.Type == MemberFieldType || f.Type.IsSystem() {
+		if f == nil || !conditionableField(f) {
 			return ErrOptionReference
 		}
 
@@ -106,7 +106,7 @@ func PrepareSelectMetadata(ctx context.Context, tx *gorm.DB, tableID int64, uid 
 
 		if c.ValueFieldUID != "" {
 			t := targetByUID[c.ValueFieldUID]
-			if t == nil || t.UID == uid || t.Type == FormulaFieldType || t.Type == AttachmentFieldType || t.Type == MemberFieldType || t.Type.IsSystem() {
+			if t == nil || t.UID == uid || !conditionableField(t) {
 				return ErrOptionReference
 			}
 
@@ -199,6 +199,17 @@ func PrepareSelectMetadata(ctx context.Context, tx *gorm.DB, tableID int64, uid 
 	}
 
 	return nil
+}
+
+// conditionableField reports whether the conditions of the option references can compare the values of the field, which are single texts,
+// options, numbers, dates or booleans.
+func conditionableField(field *SLField) bool {
+	switch field.Type {
+	case FormulaFieldType, AttachmentFieldType, MemberFieldType, URLFieldType:
+		return false
+	default:
+		return !field.Type.IsSystem()
+	}
 }
 
 func optionSource(ctx context.Context, tx *gorm.DB, projectID int64, ref *OptionReference) (*SLTable, *SLField, error) {

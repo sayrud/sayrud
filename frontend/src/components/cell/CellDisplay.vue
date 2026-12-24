@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronDown, File, Plus } from '@lucide/vue'
+import { Check, ChevronDown, ExternalLink, File, Plus } from '@lucide/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -7,7 +7,10 @@ import { useBaseStore } from '@/stores/base'
 import type { SelectOption, SLField, SLRecord } from '@/types/bitable'
 import { cellValue, findOption } from '@/utils/format'
 import { attachmentsOf, isAttachmentImage } from '@/utils/attachments'
-import { isWriter, memberIds } from '@/utils/directory'
+import { isWriter, memberIds, userName } from '@/utils/directory'
+import { linkOf } from '@/utils/links'
+import { markdownText } from '@/utils/markdownText'
+import LinkTag from './LinkTag.vue'
 import MemberTag from './MemberTag.vue'
 import SelectTag from './SelectTag.vue'
 
@@ -19,10 +22,10 @@ const props = withDefaults(
     lines?: number
     /** Allows the tags to wrap when shown in cards. */
     wrap?: boolean
-    /** Opens the attachment cell's panel from the grid. */
-    attachmentControls?: boolean
+    /** Shows the controls of the grid cells, which open the attachments and the link instead of clicking the value. */
+    controls?: boolean
   }>(),
-  { lines: 1, wrap: false, attachmentControls: false },
+  { lines: 1, wrap: false, controls: false },
 )
 
 const emit = defineEmits<{ toggle: []; open: [] }>()
@@ -50,7 +53,12 @@ const options = computed<SelectOption[]>(() => {
 })
 
 const formula = computed(() => (props.field.type === 'formula' ? store.ctx.formula(props.record, props.field) : null))
-const text = computed(() => store.ctx.text(props.record, props.field))
+const link = computed(() => (props.field.type === 'url' ? linkOf(value.value) : null))
+const text = computed(() => {
+  // The long texts are shown without the markup, the detail of the record renders them.
+  if (props.field.type === 'long_text') return typeof value.value === 'string' ? markdownText(value.value, userName) : ''
+  return store.ctx.text(props.record, props.field)
+})
 const attachments = computed(() => attachmentsOf(value.value))
 const isNumeric = computed(
   () =>
@@ -81,10 +89,26 @@ const isNumeric = computed(
         <MemberTag v-if="writer" :user-id="writer.userId" :workflow-id="writer.workflowId" />
       </div>
     </template>
+    <template v-else-if="field.type === 'url'">
+      <LinkTag v-if="link" :link="link" :plain="controls" :lines="lines" />
+      <a
+        v-if="link && controls"
+        class="link-open cell-control"
+        :href="link.url"
+        target="_blank"
+        rel="noopener noreferrer"
+        :title="t('cell.openLink')"
+        :aria-label="t('cell.openLink')"
+        @click.stop
+        @dblclick.stop
+      >
+        <ExternalLink :size="13" />
+      </a>
+    </template>
     <template v-else-if="field.type === 'attachment'">
       <div class="attachment-thumbnails" :class="{ wrap }">
         <a-button
-          v-if="attachmentControls && store.canEdit"
+          v-if="controls && store.canEdit"
           type="text"
           size="small"
           class="attachment-add cell-control"
@@ -101,21 +125,21 @@ const isNumeric = computed(
           type="secondary"
           size="small"
           class="attachment-thumb"
-          :class="{ 'cell-control': attachmentControls }"
-          :href="attachmentControls ? undefined : file.url"
+          :class="{ 'cell-control': controls }"
+          :href="controls ? undefined : file.url"
           :title="file.name"
           :aria-label="file.name"
-          :target="attachmentControls ? undefined : '_blank'"
-          :rel="attachmentControls ? undefined : 'noopener noreferrer'"
-          @mousedown="attachmentControls && $event.preventDefault()"
-          @click.stop="attachmentControls && emit('open')"
+          :target="controls ? undefined : '_blank'"
+          :rel="controls ? undefined : 'noopener noreferrer'"
+          @mousedown="controls && $event.preventDefault()"
+          @click.stop="controls && emit('open')"
         >
           <a-image v-if="isAttachmentImage(file)" :src="file.url" :alt="file.name" width="100%" height="100%" fit="cover" :preview="false" :show-loader="false" loading="lazy" />
           <File v-else :size="18" />
         </a-button>
       </div>
       <a-button
-        v-if="attachmentControls && (attachments.length || store.canEdit)"
+        v-if="controls && (attachments.length || store.canEdit)"
         type="text"
         size="mini"
         class="attachment-arrow cell-control"
@@ -156,6 +180,25 @@ const isNumeric = computed(
 .attachment-thumb :deep(.arco-image-img) { display: block; }
 .attachment-add { border-color: transparent; }
 .attachment-arrow.arco-btn { margin-left: auto; flex: none; width: 22px; height: 22px; padding: 0; border-radius: 4px; color: var(--text-caption); }
+/* Covers the end of a long address while the cell is hovered or selected. */
+.link-open {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--bg-body);
+  box-shadow: 0 0 0 1px var(--line-border);
+  color: var(--text-caption);
+  transform: translateY(-50%);
+}
+.link-open:hover {
+  color: var(--color-primary);
+}
 .text {
   display: -webkit-box;
   -webkit-box-orient: vertical;

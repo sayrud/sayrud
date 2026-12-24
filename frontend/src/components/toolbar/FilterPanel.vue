@@ -116,7 +116,7 @@ defineExpose({ add })
         <template v-if="needsValue(f.operation) && fieldOf(f.fieldUID)">
           <template v-for="field in [fieldOf(f.fieldUID)!]" :key="field.uid">
             <a-input
-              v-if="field.type === 'text'"
+              v-if="field.type === 'text' || field.type === 'long_text' || field.type === 'url'"
               :model-value="f.value"
               size="small"
               :placeholder="t('common.inputPlaceholder')"

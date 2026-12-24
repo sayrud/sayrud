@@ -111,6 +111,10 @@ func TestInputValue(t *testing.T) {
 	require.Nil(t, InputValue(s, "optZ"))
 	require.Equal(t, []string{"UI", "API"}, InputValue(m, []interface{}{"optA", "optB"}))
 	require.Nil(t, InputValue(m, []interface{}{}))
+	require.Equal(t, "# Title", InputValue(field("fldLLLLLLL", db.LongTextFieldType, nil), "# Title"))
+	link := field("fldUUUUUUU", db.URLFieldType, nil)
+	require.Equal(t, "https://example.com", InputValue(link, map[string]interface{}{"url": "https://example.com", "title": "Docs"}))
+	require.Nil(t, InputValue(link, nil))
 }
 
 func TestCellValue(t *testing.T) {
@@ -126,6 +130,10 @@ func TestCellValue(t *testing.T) {
 		{field("fldTTTTTTT", db.TextFieldType, nil), float64(3), "3"},
 		{field("fldTTTTTTT", db.TextFieldType, nil), map[string]interface{}{"a": float64(1)}, `{"a":1}`},
 		{field("fldTTTTTTT", db.TextFieldType, nil), "", nil},
+		{field("fldLLLLLLL", db.LongTextFieldType, nil), "# Title\n\ntext\n", "# Title\n\ntext"},
+		{field("fldUUUUUUU", db.URLFieldType, nil), "https://example.com", map[string]interface{}{"url": "https://example.com"}},
+		{field("fldUUUUUUU", db.URLFieldType, nil), map[string]interface{}{"url": "https://example.com", "title": "Docs"}, map[string]interface{}{"url": "https://example.com", "title": "Docs"}},
+		{field("fldUUUUUUU", db.URLFieldType, nil), " ", nil},
 		{field("fldNNNNNNN", db.NumberFieldType, nil), "1,234.5 元", 1234.5},
 		{field("fldNNNNNNN", db.NumberFieldType, nil), float64(7), float64(7)},
 		{field("fldCCCCCCC", db.CheckboxFieldType, nil), "TRUE", true},
@@ -152,6 +160,8 @@ func TestCellValue(t *testing.T) {
 		{s, float64(1)},
 		{m, []interface{}{"UI", "Other"}},
 		{field("fldDDDDDDD", db.DateTimeFieldType, nil), "tomorrow"},
+		{field("fldUUUUUUU", db.URLFieldType, nil), "example"},
+		{field("fldUUUUUUU", db.URLFieldType, nil), float64(1)},
 	} {
 		_, err := CellValue(tc.field, tc.result)
 		var shortcutErr *Error

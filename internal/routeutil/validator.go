@@ -29,8 +29,8 @@ var (
 const maxUserID = 1<<53 - 1
 
 // Validate checks the cell values keyed by field UID against the table fields, and returns the data to be stored.
-// Empty values, unchecked checkboxes and formula values are dropped, as they are not stored. previous is the stored data
-// of the record being replaced, nil when creating; the members already in the previous value of a cell are kept after they left.
+// Empty values, unchecked checkboxes and formula values are dropped, as they are not stored, and the links given as texts become url values.
+// previous is the stored data of the record being replaced, nil when creating; the members already in the previous value of a cell are kept after they left.
 // It returns db.ErrSLFieldNotFound if any key is not a field of the table, ErrFieldTypeMismatch if any value mismatches its field type,
 // ErrFieldReadOnly if any system field has a value, and ErrInvalidMember if any member value has a user out of the project.
 func Validate(ctx context.Context, tx *gorm.DB, tableID int64, data map[string]interface{}, previous json.RawMessage) (json.RawMessage, error) {
@@ -180,6 +180,9 @@ func (v *RecordValidator) Validate(data map[string]interface{}) (map[string]inte
 		if field.Type.IsSystem() && !isEmptyValue(value) {
 			return nil, errors.Wrapf(ErrFieldReadOnly, "field %q", field.Label)
 		}
+		if field.Type == db.URLFieldType {
+			value = NormalizeURL(value)
+		}
 		if !IsStoredValue(field, value) {
 			continue
 		}
@@ -292,9 +295,11 @@ func isEmptyValue(value interface{}) bool {
 // CheckValue reports whether the non-empty value matches the field type.
 func CheckValue(field *db.SLField, value interface{}) bool {
 	switch field.Type {
-	case db.TextFieldType:
+	case db.TextFieldType, db.LongTextFieldType:
 		_, ok := value.(string)
 		return ok
+	case db.URLFieldType:
+		return checkURLValue(value)
 	case db.NumberFieldType:
 		v, ok := value.(float64)
 		return ok && !math.IsNaN(v) && !math.IsInf(v, 0)

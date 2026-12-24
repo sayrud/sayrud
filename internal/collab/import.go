@@ -21,7 +21,8 @@ const importChunkSize = 1000
 
 // ImportableFieldTypes are the field types the imported values can be converted to.
 var ImportableFieldTypes = []db.SLFieldType{
-	db.TextFieldType, db.NumberFieldType, db.SingleSelectFieldType, db.MultiSelectFieldType, db.DateTimeFieldType, db.CheckboxFieldType, db.MemberFieldType,
+	db.TextFieldType, db.LongTextFieldType, db.NumberFieldType, db.SingleSelectFieldType, db.MultiSelectFieldType, db.DateTimeFieldType, db.CheckboxFieldType, db.MemberFieldType,
+	db.URLFieldType,
 }
 
 // ImportColumn maps a column of the imported rows to an existing field, or to a new field with the label and type if FieldUID is empty.
@@ -275,7 +276,7 @@ func importMetadata(fieldType db.SLFieldType, cells []*importer.Cell, directory 
 			"with_time": withTime,
 			"default":   "",
 		}
-	case db.CheckboxFieldType:
+	case db.CheckboxFieldType, db.URLFieldType:
 		return map[string]interface{}{}
 	case db.SingleSelectFieldType:
 		metadata := map[string]interface{}{
@@ -326,7 +327,7 @@ func importValue(field *db.SLField, cell *importer.Cell, loc *time.Location, dir
 	}
 	var v interface{}
 	switch field.Type {
-	case db.TextFieldType:
+	case db.TextFieldType, db.LongTextFieldType:
 		v = cell.Text
 	case db.NumberFieldType:
 		switch cell.Kind {

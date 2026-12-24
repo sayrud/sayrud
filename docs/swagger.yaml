@@ -933,12 +933,14 @@ definitions:
       type:
         enum:
         - text
+        - long_text
         - single_select
         - multi_select
         - datetime
         - number
         - checkbox
         - member
+        - url
         - attachment
         - formula
         - created_by
@@ -1216,12 +1218,14 @@ definitions:
         description: Type is the type of the field, the values are converted for field.setType.
         enum:
         - text
+        - long_text
         - single_select
         - multi_select
         - datetime
         - number
         - checkbox
         - member
+        - url
         - attachment
         - formula
         - created_by
@@ -1723,22 +1727,26 @@ definitions:
         description: Type is inferred from the rows after the first row.
         enum:
         - text
+        - long_text
         - single_select
         - multi_select
         - datetime
         - number
         - checkbox
+        - url
       typeWithoutHeader:
         allOf:
         - $ref: '#/definitions/SLFieldType'
         description: TypeWithoutHeader is inferred from all the rows.
         enum:
         - text
+        - long_text
         - single_select
         - multi_select
         - datetime
         - number
         - checkbox
+        - url
     required:
     - empty
     - emptyWithoutHeader
@@ -2199,11 +2207,13 @@ definitions:
         description: Type is the unsaved type of the field.
         enum:
         - text
+        - long_text
         - single_select
         - multi_select
         - datetime
         - number
         - checkbox
+        - url
         type: string
     required:
     - fieldUID
@@ -3032,12 +3042,14 @@ definitions:
         description: Type is the type of the field.
         enum:
         - text
+        - long_text
         - single_select
         - multi_select
         - datetime
         - number
         - checkbox
         - member
+        - url
         - attachment
         - formula
         - created_by
@@ -3065,12 +3077,14 @@ definitions:
   SLFieldType:
     enum:
     - text
+    - long_text
     - single_select
     - multi_select
     - datetime
     - number
     - checkbox
     - member
+    - url
     - attachment
     - formula
     - created_by
@@ -3081,12 +3095,14 @@ definitions:
     type: string
     x-enum-varnames:
     - TextFieldType
+    - LongTextFieldType
     - SingleSelectFieldType
     - MultiSelectFieldType
     - DateTimeFieldType
     - NumberFieldType
     - CheckboxFieldType
     - MemberFieldType
+    - URLFieldType
     - AttachmentFieldType
     - FormulaFieldType
     - CreatedByFieldType
@@ -3280,11 +3296,13 @@ definitions:
           to.
         enum:
         - text
+        - long_text
         - single_select
         - multi_select
         - datetime
         - number
         - checkbox
+        - url
         type: string
       secrets:
         additionalProperties:
@@ -3829,12 +3847,14 @@ definitions:
         description: Type is the type of the new field.
         enum:
         - text
+        - long_text
         - single_select
         - multi_select
         - datetime
         - number
         - checkbox
         - member
+        - url
         type: string
     required:
     - index
@@ -4197,12 +4217,14 @@ definitions:
       type:
         enum:
         - text
+        - long_text
         - single_select
         - multi_select
         - datetime
         - number
         - checkbox
         - member
+        - url
         - attachment
         - formula
         - created_by

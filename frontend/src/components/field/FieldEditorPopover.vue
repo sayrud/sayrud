@@ -309,6 +309,13 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
         </div>
       </template>
 
+      <template v-else-if="type === 'long_text' && !shortcut">
+        <div class="row">
+          <div class="row-label">{{ t('fieldEditor.default') }}</div>
+          <a-textarea v-model="md.default" :placeholder="t('fieldEditor.defaultPlaceholder')" :auto-size="{ minRows: 2, maxRows: 8 }" />
+        </div>
+      </template>
+
       <template v-else-if="type === 'number'">
         <div class="row">
           <div class="row-label">{{ t('fieldEditor.format') }}</div>

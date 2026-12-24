@@ -10,12 +10,14 @@ type SLFieldType string // @name SLFieldType
 // AllFieldTypes are all the known field types, in the order shown to the users.
 var AllFieldTypes = []SLFieldType{
 	TextFieldType,
+	LongTextFieldType,
 	SingleSelectFieldType,
 	MultiSelectFieldType,
 	DateTimeFieldType,
 	NumberFieldType,
 	CheckboxFieldType,
 	MemberFieldType,
+	URLFieldType,
 	AttachmentFieldType,
 	FormulaFieldType,
 	CreatedByFieldType,
@@ -34,6 +36,11 @@ func (t SLFieldType) IsUnknown() bool {
 	return !t.Check() || t == UnknownFieldType
 }
 
+// IsText reports whether the values of the field type are plain strings: the texts, and the Markdown of the long texts.
+func (t SLFieldType) IsText() bool {
+	return t == TextFieldType || t == LongTextFieldType
+}
+
 // IsSystem reports whether the values of the field type are read from the record itself instead of its data, so they are read-only.
 func (t SLFieldType) IsSystem() bool {
 	return t == CreatedByFieldType || t == CreatedAtFieldType || t == UpdatedByFieldType || t == UpdatedAtFieldType
@@ -46,12 +53,14 @@ func (t SLFieldType) IsWriter() bool {
 
 const (
 	TextFieldType         SLFieldType = "text"
+	LongTextFieldType     SLFieldType = "long_text"
 	SingleSelectFieldType SLFieldType = "single_select"
 	MultiSelectFieldType  SLFieldType = "multi_select"
 	DateTimeFieldType     SLFieldType = "datetime"
 	NumberFieldType       SLFieldType = "number"
 	CheckboxFieldType     SLFieldType = "checkbox"
 	MemberFieldType       SLFieldType = "member"
+	URLFieldType          SLFieldType = "url"
 	AttachmentFieldType   SLFieldType = "attachment"
 	FormulaFieldType      SLFieldType = "formula"
 	CreatedByFieldType    SLFieldType = "created_by"
@@ -66,6 +75,8 @@ func (t SLFieldType) LabelKey() string {
 	switch t {
 	case TextFieldType:
 		return "field_type::text"
+	case LongTextFieldType:
+		return "field_type::long_text"
 	case SingleSelectFieldType:
 		return "field_type::single_select"
 	case MultiSelectFieldType:
@@ -82,6 +93,8 @@ func (t SLFieldType) LabelKey() string {
 		return "field_type::formula"
 	case MemberFieldType:
 		return "field_type::member"
+	case URLFieldType:
+		return "field_type::url"
 	case CreatedByFieldType:
 		return "field_type::created_by"
 	case CreatedAtFieldType:
@@ -98,7 +111,7 @@ func (t SLFieldType) LabelKey() string {
 // SLFieldMetadata is the type-specific configuration of a field, it is decoded as a JSON object.
 type SLFieldMetadata interface{}
 
-// TextMetadata is the metadata of the text fields.
+// TextMetadata is the metadata of the text and long text fields.
 type TextMetadata struct {
 	// Default is the default value of the new records, empty means no default value.
 	Default string `json:"default"`
@@ -136,6 +149,9 @@ type NumberMetadata struct {
 
 // CheckboxMetadata is the metadata of the checkbox fields, which has no configuration.
 type CheckboxMetadata struct{}
+
+// URLMetadata is the metadata of the url fields, which has no configuration.
+type URLMetadata struct{}
 
 // FormulaMetadata is the metadata of the formula fields.
 type FormulaMetadata struct {

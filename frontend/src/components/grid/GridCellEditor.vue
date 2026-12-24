@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { Message } from '@arco-design/web-vue'
 import dayjs from 'dayjs'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import LinkEditor from '@/components/cell/LinkEditor.vue'
+import LongTextEditor from '@/components/cell/LongTextEditor.vue'
 import MemberPanel from '@/components/cell/MemberPanel.vue'
 import SelectPanel from '@/components/cell/SelectPanel.vue'
 import AttachmentPanel from '@/components/cell/AttachmentPanel.vue'
@@ -75,6 +78,20 @@ function cancel() {
   emit('cancel')
 }
 
+const longTextEditor = ref<InstanceType<typeof LongTextEditor>>()
+const linkEditor = ref<InstanceType<typeof LinkEditor>>()
+
+/** A long text is saved however its panel closes, as it takes long to write. */
+function closeLongText() {
+  longTextEditor.value?.save()
+  emit('cancel')
+}
+
+function closeLink(reason?: 'outside' | 'escape') {
+  if (reason === 'outside' && linkEditor.value?.save() === false) Message.warning(t('cell.invalidLink'))
+  emit('cancel')
+}
+
 /** The text editor scrolls only when its content exceeds this height. */
 const MAX_TEXT_HEIGHT = 320
 const BORDER = 2
@@ -140,6 +157,14 @@ function onDate(_v: unknown, date?: Date) {
       @blur="commit('none')"
     />
   </div>
+
+  <FloatingPanel v-else-if="field.type === 'long_text'" :anchor="anchor" placement="point" :width="Math.max(anchor.width ?? 0, 480)" @close="closeLongText">
+    <LongTextEditor ref="longTextEditor" class="panel-editor" :value="value" :initial="initial" panel @change="(v) => emit('change', v)" @close="closeLongText" />
+  </FloatingPanel>
+
+  <FloatingPanel v-else-if="field.type === 'url'" :anchor="anchor" placement="bottom" :width="Math.max(anchor.width ?? 0, 460)" @close="closeLink">
+    <LinkEditor ref="linkEditor" class="panel-editor" :value="value" :initial="initial" autofocus @change="(v) => emit('change', v)" @close="closeLink()" />
+  </FloatingPanel>
 
   <FloatingPanel
     v-else-if="field.type === 'attachment'"
@@ -232,6 +257,9 @@ function onDate(_v: unknown, date?: Date) {
   padding-top: 0;
   padding-bottom: 0;
   text-align: right;
+}
+.panel-editor {
+  padding: 10px;
 }
 .date-panel :deep(.arco-picker-container) {
   box-shadow: none;

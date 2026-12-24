@@ -44,6 +44,8 @@ const errors = reactive<Record<string, boolean>>({})
 const submitted = ref(false)
 const submitting = ref(false)
 const uploadingFields = reactive(new Set<string>())
+/** Fields whose editors show an error, their inputs are not in the values. */
+const invalidFields = reactive(new Set<string>())
 
 function reset() {
   for (const k of Object.keys(values)) delete values[k]
@@ -62,6 +64,10 @@ function setValue(uid: string, v: CellValue) {
 
 async function submit() {
   if (uploadingFields.size || submitting.value) return
+  if (shown.value.some((c) => invalidFields.has(c.fieldUID))) {
+    Message.warning(t('formView.invalidValues'))
+    return
+  }
   let ok = true
   for (const c of shown.value) {
     const v = values[c.fieldUID]
@@ -159,6 +165,7 @@ function share() {
               :readonly="!store.canEdit || submitting"
               @change="(v) => setValue(c.fieldUID, v)"
               @busy="(busy) => busy ? uploadingFields.add(c.fieldUID) : uploadingFields.delete(c.fieldUID)"
+              @invalid="(invalid) => invalid ? invalidFields.add(c.fieldUID) : invalidFields.delete(c.fieldUID)"
             />
             <div v-if="errors[c.fieldUID]" class="error-text">{{ t('formView.required') }}</div>
           </div>

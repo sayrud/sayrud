@@ -10,6 +10,8 @@ import { memberIds } from '@/utils/directory'
 import { isSystemField } from '@/utils/fieldTypes'
 import { formatNumber, optionsOf, parseNumber } from '@/utils/format'
 import CellDisplay from './CellDisplay.vue'
+import LinkEditor from './LinkEditor.vue'
+import LongTextEditor from './LongTextEditor.vue'
 import MemberPanel from './MemberPanel.vue'
 import MemberTag from './MemberTag.vue'
 import SelectPanel from './SelectPanel.vue'
@@ -28,7 +30,7 @@ const props = defineProps<{
   readonly?: boolean
   data?: RecordData
 }>()
-const emit = defineEmits<{ change: [value: CellValue]; busy: [value: boolean] }>()
+const emit = defineEmits<{ change: [value: CellValue]; busy: [value: boolean]; invalid: [value: boolean] }>()
 
 const md = computed(() => props.field.metadata as Record<string, unknown>)
 
@@ -90,6 +92,8 @@ const formulaRecord = computed(() => props.record)
   <div class="field-editor" :class="`type-${field.type}`">
     <AttachmentPanel v-if="field.type === 'attachment'" :field="field" :value="value" :record-u-i-d="record?.uid" :readonly="readonly" @change="emit('change', $event)" @busy="emit('busy', $event)" />
 
+    <LongTextEditor v-else-if="field.type === 'long_text'" :value="value" :placeholder="placeholder" :readonly="readonly" @change="emit('change', $event)" />
+
     <div v-else-if="(readonly || isSystemField(field)) && record" class="readonly readonly-value">
       <CellDisplay :field="field" :record="record" :lines="8" wrap />
     </div>
@@ -113,6 +117,8 @@ const formulaRecord = computed(() => props.record)
       @blur="commitNumber"
       @press-enter="commitNumber"
     />
+
+    <LinkEditor v-else-if="field.type === 'url'" :value="value" :placeholder="placeholder" :readonly="readonly" @change="emit('change', $event)" @invalid="emit('invalid', $event)" />
 
     <div
       v-else-if="field.type === 'single_select' || field.type === 'multi_select'"

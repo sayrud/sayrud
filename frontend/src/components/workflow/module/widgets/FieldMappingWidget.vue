@@ -58,7 +58,7 @@ function autoMap() {
         <FieldTypeIcon v-if="fieldOf(m.fieldUID)" :type="fieldOf(m.fieldUID)!.type" />
         <a-typography-text class="workflow-field-label ellipsis" :type="fieldOf(m.fieldUID) ? undefined : 'danger'" :delete="!fieldOf(m.fieldUID)">{{ fieldOf(m.fieldUID)?.label ?? m.fieldUID }}</a-typography-text>
       </div>
-      <ValueInput v-model="m.value" :ctx="ctx" :field="fieldOf(m.fieldUID)" class="map-value" />
+      <ValueInput v-model="m.value" :ctx="ctx" :field="fieldOf(m.fieldUID)" :multiline="fieldOf(m.fieldUID)?.type === 'long_text'" class="map-value" />
       <a-button v-if="!store.readonly" type="text" size="mini" class="btn-muted" :title="t('common.delete')" :aria-label="t('common.delete')" @click="mapping.splice(i, 1)"><template #icon><X :size="14" /></template></a-button>
     </div>
   </div>

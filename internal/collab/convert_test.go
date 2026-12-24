@@ -42,6 +42,29 @@ func TestParseNumber(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestConvertField_LongTextAndURL(t *testing.T) {
+	convert := func(old *db.SLField, newType db.SLFieldType, metadata map[string]interface{}, value interface{}) interface{} {
+		conversion, err := convertField(old, newType, metadata, []*db.SLRecord{newTestRecord(t, "rec1", map[string]interface{}{old.UID: value})}, testBoolText, nil)
+		require.NoError(t, err)
+		return conversion.values["rec1"]
+	}
+	text := newTestField("fldText001", db.TextFieldType, map[string]interface{}{})
+	notes := newTestField("fldNotes001", db.LongTextFieldType, map[string]interface{}{})
+	link := newTestField("fldLink0001", db.URLFieldType, map[string]interface{}{})
+	titled := map[string]interface{}{"url": "https://example.com/a", "title": "Docs"}
+
+	assert.Equal(t, " # Title\n\ntext ", convert(notes, db.TextFieldType, nil, " # Title\n\ntext "), "the texts are kept as is")
+	assert.Equal(t, " # Title\n\ntext ", convert(text, db.LongTextFieldType, nil, " # Title\n\ntext "))
+	number := newTestField("fldNumber01", db.NumberFieldType, map[string]interface{}{"format": "0,000.00"})
+	assert.Equal(t, "1234.5", convert(number, db.LongTextFieldType, nil, 1234.5), "numbers are not formatted, the same as for texts")
+
+	assert.Equal(t, "[Docs](https://example.com/a)", convert(link, db.TextFieldType, nil, titled))
+	assert.Equal(t, titled, convert(text, db.URLFieldType, nil, "[Docs](https://example.com/a)"))
+	assert.Equal(t, map[string]interface{}{"url": "https://example.com"}, convert(notes, db.URLFieldType, nil, "https://example.com\n"))
+	assert.Nil(t, convert(text, db.URLFieldType, nil, "Docs"))
+	assert.Nil(t, convert(link, db.NumberFieldType, map[string]interface{}{"format": "0"}, titled))
+}
+
 func TestHistoryValueTextKeepsRemovedOptions(t *testing.T) {
 	field := &db.SLField{
 		Type: db.MultiSelectFieldType,
