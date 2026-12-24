@@ -105,15 +105,25 @@ type QueryRecordsGroup struct {
 } // @name QueryRecordsGroup
 
 type CreateRecordComment struct {
-	// Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as <@userID>.
-	Body string `json:"body" valid:"required"`
+	// Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as <@userID>. It is not needed with answers.
+	Body string `json:"body"`
 	// ReplyToID is the comment of the record replied to, omitted for a root comment.
 	ReplyToID int64 `json:"replyToId,omitempty"`
-	// Kind is comment by default. The bots write a report with report, whose body tells what is done or needed.
-	Kind string `json:"kind,omitempty" enums:"comment,report"`
+	// Kind is comment by default. The bots write a report with report, whose body tells what is done or needed, and ask a question with attention, whose body
+	// is the question.
+	Kind string `json:"kind,omitempty" enums:"comment,report,attention"`
 	// Report is the status of the task, only for a report.
 	Report *db.CommentReport `json:"report,omitempty"`
+	// Attention is the options of the question, only for a question.
+	Attention *db.AttentionInput `json:"attention,omitempty"`
+	// Answers answers a pending question. The comment is a reply to it, whose body tells the options chosen and the text.
+	Answers *db.CommentAnswers `json:"answers,omitempty"`
 } // @name CreateRecordComment
+
+type ResolveAttention struct {
+	// AnswerID is the text reply answering the question, omitted to withdraw the question.
+	AnswerID int64 `json:"answerId,omitempty"`
+} // @name ResolveAttention
 
 type UpdateRecordComment struct {
 	// Body replaces the Markdown text, the mentions are parsed again.

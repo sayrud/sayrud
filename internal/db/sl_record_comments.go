@@ -36,6 +36,8 @@ type SLRecordCommentsStore interface {
 	// Update replaces the body and the mentions of the live comment and records the edit time.
 	// It returns ErrSLRecordCommentNotFound if the comment has been deleted.
 	Update(ctx context.Context, id int64, body string, mentions []CommentMention) error
+	// SetPayload replaces the structured content of the comment.
+	SetPayload(ctx context.Context, id int64, payload CommentPayload) error
 	// Delete clears the content of the live comment and decreases the comment count of the record, it must run in a transaction.
 	Delete(ctx context.Context, comment *SLRecordComment) error
 	// ListTimeline returns at most limit live comments of the record after the cursor in the timeline order, a nil cursor starts from the beginning.
@@ -56,13 +58,17 @@ const (
 	SLRecordCommentKindComment SLRecordCommentKind = "comment"
 	// SLRecordCommentKindReport is a report of an agent about its task.
 	SLRecordCommentKindReport SLRecordCommentKind = "report"
-	// SLRecordCommentKindAttention is reserved for the structured questions of the agents (W9).
+	// SLRecordCommentKindAttention is a question of an agent with options to choose from.
 	SLRecordCommentKindAttention SLRecordCommentKind = "attention"
 )
 
-// CommentPayload is the structured content of a comment, the part of its kind is set.
+// CommentPayload is the structured content of a comment: a report, a question or the answer to one.
 type CommentPayload struct {
-	Report *CommentReport `json:"report,omitempty"`
+	Report    *CommentReport    `json:"report,omitempty"`
+	Attention *CommentAttention `json:"attention,omitempty"`
+	Answers   *CommentAnswers   `json:"answers,omitempty"`
+	// ResumeStage is the stage which the task of a pending question goes back to, empty if it has none.
+	ResumeStage TaskStage `json:"resumeStage,omitempty"`
 }
 
 // CommentMention is a user mentioned by a comment as `<@userID>`, IsBot is decided when written so a mentioned bot is addressed without looking it up.
@@ -97,9 +103,9 @@ type SLRecordComment struct {
 	RootID int64 `gorm:"not null;default:0;index"`
 	// ReplyToID is the comment replied to, the root or another reply; 0 for the roots.
 	ReplyToID int64 `gorm:"not null;default:0"`
-	// Kind is comment, report, or the reserved attention.
+	// Kind is comment, report or attention.
 	Kind SLRecordCommentKind `gorm:"type:varchar(16);not null;default:'comment'"`
-	// Payload is the CommentPayload of the other kinds, NULL for the plain comments.
+	// Payload is the CommentPayload of the other kinds and the answers, NULL for the plain comments.
 	Payload datatypes.JSON `gorm:"type:jsonb"`
 	// Mentions are the users mentioned by the body, cleared when deleted.
 	Mentions datatypes.JSONSlice[CommentMention] `gorm:"type:jsonb;not null;default:'[]'"`
@@ -116,13 +122,13 @@ func (c *SLRecordComment) Author() SLRecordWriter {
 	return NewSLRecordWriter(c.AuthorID, c.AuthorWorkflowID)
 }
 
-// Report returns the structured part of a report, nil for the other kinds and the deleted reports.
-func (c *SLRecordComment) Report() *CommentReport {
+// Content returns the structured content, which is empty for the plain comments and the deleted ones.
+func (c *SLRecordComment) Content() CommentPayload {
 	var payload CommentPayload
 	if len(c.Payload) > 0 {
 		_ = json.Unmarshal(c.Payload, &payload)
 	}
-	return payload.Report
+	return payload
 }
 
 // TimelineCursor returns the position of the comment in the timeline.
@@ -251,6 +257,17 @@ func (db *slRecordComments) Update(ctx context.Context, id int64, body string, m
 	}
 	if result.RowsAffected == 0 {
 		return ErrSLRecordCommentNotFound
+	}
+	return nil
+}
+
+func (db *slRecordComments) SetPayload(ctx context.Context, id int64, payload CommentPayload) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return errors.Wrap(err, "encode payload")
+	}
+	if err := db.WithContext(ctx).Model(&SLRecordComment{}).Where("id = ?", id).Update("payload", datatypes.JSON(raw)).Error; err != nil {
+		return errors.Wrap(err, "update payload")
 	}
 	return nil
 }

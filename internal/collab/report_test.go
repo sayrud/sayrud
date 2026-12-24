@@ -103,11 +103,11 @@ func TestReport(t *testing.T) {
 	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, recordUID("t1"))
 	require.NoError(t, err)
 	_, err = f.hub.UpdateComment(f.ctx, f.project, f.tasks, record, Origin{UserID: f.bot.ID}, comment.ID, "edited")
-	assert.ErrorIs(t, err, ErrReportNotEditable)
+	assert.ErrorIs(t, err, ErrCommentNotEditable)
 	require.NoError(t, f.hub.DeleteComment(f.ctx, f.project, f.tasks, record, Origin{UserID: f.bot.ID}, comment.ID))
 	deleted, err := db.NewSLRecordCommentsStore(f.db).GetByID(f.ctx, comment.ID)
 	require.NoError(t, err)
-	assert.Nil(t, deleted.Report())
+	assert.Nil(t, deleted.Content().Report)
 	assert.Equal(t, "optWorking", f.task("t1")[db.FieldRoleStage])
 }
 

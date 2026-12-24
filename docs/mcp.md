@@ -29,7 +29,7 @@ The scopes decide which tools the agent sees:
 | Scope | Tools |
 | --- | --- |
 | `read` | `list_projects`, `list_tables`, `list_members`, `get_table_schema`, `query_records`, `get_record`, `get_record_timeline`, `get_timeline_item` |
-| `write` | `create_record`, `update_record`, `add_comment`, and `write_report` for bots |
+| `write` | `create_record`, `update_record`, `add_comment`, and for bots `write_report`, `ask_question`, `close_question` |
 | `events` | `read_events`, `get_event` |
 
 No scope includes another. Most agents need `read` and `write`.
@@ -139,6 +139,7 @@ curl https://sayrud.example.com/_/mcp \
 | `create_record`, `update_record` | Write records. A new record takes the default values of the fields left out, and an update changes only the fields it is given, and `null` clears one. A field limited to other writers can not be changed. |
 | `add_comment` | Comment on a record or reply. `<@ID>` mentions a member. |
 | `write_report` | Report on a task, only for bots. See [Agent tasks](#agent-tasks). |
+| `ask_question`, `close_question` | Ask people a question with options to choose from, only for bots. See [Questions](#questions). |
 
 Writes go through the same path as the web app and the REST API: they appear in the history and the event stream under
 the user of the token, reach open browsers at once, and trigger workflows and field shortcuts. The tools do not delete
@@ -164,6 +165,20 @@ the options are renamed: `optQueued`, `optWorking`, `optAnswer`, `optReview`, `o
 
 To find its work, an agent queries the tasks whose field with the role `agent` is `@me`, or reads the events with its ID in
 `addressed`. Use the token of a bot with the editor role: a personal token acts as a person, who can not write reports.
+
+### Questions
+
+When an agent can not go on without a decision, it asks with `ask_question`: one question, 2 to 5 options, and optionally who
+should answer and by when. The question is pinned in the comments of the record and marked on the boards and the rows, and
+someone answers with a click. A record has one pending question at most, a newer one replaces it.
+
+The answer is a reply. The agent gets it as a `comment.created` event with its ID in `addressed`, and `comment.answers` has the
+options chosen and the text. An `attention.resolved` event follows for those who only care about the state. Without the
+events, `get_timeline_item` on the question returns its `status`: `pending`, `answered`, `withdrawn` or `replaced`.
+
+If someone replies with a text instead of an option, the question stays pending. `close_question` with the ID of that reply
+marks it as answered, and without one withdraws the question. A task waits in the stage Awaiting answer and goes back to its
+previous stage afterwards; reports written meanwhile take effect then.
 
 ### Summaries first, details on demand
 

@@ -27,6 +27,8 @@ type pendingEvent struct {
 	// comment is the comment after the change, previous are its mentions before an update.
 	comment  *db.SLRecordComment
 	previous []db.CommentMention
+	// asker is the bot asking the question which the comment answers, or which is closed by another writer.
+	asker int64
 }
 
 // txEvents collects the events of a write transaction in order. They are saved by flush, which must be the last statement of the
@@ -107,6 +109,17 @@ func (e *txEvents) comment(typ string, table *db.SLTable, recordUID string, orig
 	e.pending = append(e.pending, &pendingEvent{typ: typ, table: table, origin: origin, recordUID: recordUID, comment: comment, previous: previous})
 }
 
+// attentionResolved adds the end of the question. The bot asking it is addressed by the answer, which is the previous event, or by the question closed by another.
+func (e *txEvents) attentionResolved(table *db.SLTable, recordUID string, origin Origin, question *db.SLRecordComment) {
+	event := &pendingEvent{typ: db.EventAttentionResolved, table: table, origin: origin, recordUID: recordUID, comment: question}
+	if n := len(e.pending); question.Content().Attention.Status == db.AttentionAnswered && n > 0 && e.pending[n-1].comment != nil && e.pending[n-1].comment.RootID == question.ID {
+		e.pending[n-1].asker = question.AuthorID
+	} else {
+		event.asker = question.AuthorID
+	}
+	e.pending = append(e.pending, event)
+}
+
 // tableDeleted adds the deletion of the table.
 func (e *txEvents) tableDeleted(table *db.SLTable, origin Origin) {
 	e.pending = append(e.pending, &pendingEvent{typ: db.EventTableDeleted, table: table, origin: origin})
@@ -178,7 +191,13 @@ func (e *txEvents) flush(ctx context.Context, tx *gorm.DB) error {
 		case p.comment != nil:
 			event.RecordUID, event.CommentID = p.recordUID, p.comment.ID
 			data.RootID, data.ReplyToID, data.Kind = p.comment.RootID, p.comment.ReplyToID, string(p.comment.Kind)
-			if p.typ != db.EventCommentDeleted {
+			if attention := p.comment.Content().Attention; attention != nil && p.typ == db.EventAttentionResolved {
+				data.Attention = &db.ProjectEventAttention{Status: attention.Status, AnswerID: attention.AnswerID}
+			}
+			if p.asker != 0 {
+				addressed = append(addressed, p.asker)
+			}
+			if p.typ == db.EventCommentCreated || p.typ == db.EventCommentUpdated {
 				for _, m := range p.comment.Mentions {
 					if m.IsBot && !lo.ContainsBy(p.previous, func(old db.CommentMention) bool { return old.UserID == m.UserID }) {
 						addressed = append(addressed, m.UserID)

@@ -58,9 +58,10 @@ watch(() => record.value?.uid, () => {
     for (const el of [detailEl.value, historyEl.value]) if (el) el.scrollTop = 0
   })
 })
-watch(() => !!state.value, (open) => {
-  if (!open) tab.value = 'detail'
-})
+watch(state, (value) => {
+  if (!value) tab.value = 'detail'
+  else if (value.comments && narrow.value && collaborative.value) tab.value = 'comments'
+}, { immediate: true })
 
 function go(delta: number) {
   const next = list.value[index.value + delta]

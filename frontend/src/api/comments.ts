@@ -1,7 +1,7 @@
-import type { CommentMention, RecordChange, RecordComment, RecordFieldChange, RecordWriter } from './api'
+import type { CommentAnswers, CommentMention, RecordChange, RecordComment, RecordFieldChange, RecordWriter } from './api'
 import { client } from './client'
 
-export type { CommentMention, RecordChange, RecordComment, RecordFieldChange }
+export type { CommentAnswers, CommentMention, RecordChange, RecordComment, RecordFieldChange }
 
 /** Root comments read at a time. */
 const COMMENT_PAGE = 20
@@ -17,14 +17,18 @@ export const commentsApi = {
     (await client.projects.createRecordComment(projectUID, tableUID, recordUID, { body, ...(replyToId && { replyToId }) }, {
       headers: { 'Idempotency-Key': idempotencyKey },
     })).data,
+  /** Answers a question by a reply, a retry with the same idempotencyKey gets the reply created first. */
+  answer: async (projectUID: string, tableUID: string, recordUID: string, answers: CommentAnswers, idempotencyKey: string) =>
+    (await client.projects.createRecordComment(projectUID, tableUID, recordUID, { body: '', answers }, { headers: { 'Idempotency-Key': idempotencyKey } })).data,
+  get: async (projectUID: string, tableUID: string, recordUID: string, commentID: number) =>
+    (await client.projects.getRecordComment(projectUID, tableUID, recordUID, commentID)).data,
   update: async (projectUID: string, tableUID: string, recordUID: string, commentID: number, body: string) =>
     (await client.projects.updateRecordComment(projectUID, tableUID, recordUID, commentID, { body })).data,
   remove: async (projectUID: string, tableUID: string, recordUID: string, commentID: number) => {
     await client.projects.deleteRecordComment(projectUID, tableUID, recordUID, commentID)
   },
-  /** Reads the comment counts of the records with comments keyed by record UID. */
-  counts: async (projectUID: string, tableUID: string) =>
-    (await client.projects.listRecordCommentCounts(projectUID, tableUID)).data.counts,
+  /** Reads the comment counts and the pending questions of the records with any, keyed by record UID. */
+  counts: async (projectUID: string, tableUID: string) => (await client.projects.listRecordCommentCounts(projectUID, tableUID)).data,
 }
 
 export const historyApi = {

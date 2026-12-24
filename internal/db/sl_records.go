@@ -15,6 +15,7 @@ import (
 	escape "github.com/tj/go-pg-escape"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/wuhan005/sayrud/internal/dbutil"
 )
@@ -75,8 +76,13 @@ type SLRecordsStore interface {
 	WriterUserIDs(ctx context.Context, projectID int64, userIDs []int64) ([]int64, error)
 	// ReferencedMemberIDs returns only the requested users and workflows referenced by live member cells or writers of the table.
 	ReferencedMemberIDs(ctx context.Context, slTableID int64, userIDs, workflowIDs []int64) ([]int64, []int64, error)
-	// CommentCounts returns the comment counts of the live records of the table keyed by UID, the records without comments are omitted.
-	CommentCounts(ctx context.Context, slTableID int64) (map[string]int64, error)
+	// ListCommented returns the UIDs, the comment counts and the pending questions of the live records of the table with comments.
+	ListCommented(ctx context.Context, slTableID int64) ([]*SLRecord, error)
+	// Lock locks the live record until the transaction ends and returns it. The comments of a record are written one after another by locking it.
+	// It returns ErrSLRecordNotFound if the record has been deleted.
+	Lock(ctx context.Context, slRecordID int64) (*SLRecord, error)
+	// SetAttention sets the pending question of the record, nil if it has none.
+	SetAttention(ctx context.Context, slRecordID int64, attention *RecordAttention) error
 }
 
 func NewSLRecordsStore(db *gorm.DB) SLRecordsStore {
@@ -117,6 +123,8 @@ type SLRecord struct {
 	UpdatedByWorkflowID int64 `gorm:"not null;default:0"`
 	// CommentCount is the number of the live comments, maintained with the comments.
 	CommentCount int64 `gorm:"not null;default:0"`
+	// Attention is the pending question of the record, NULL if there is none. It is maintained with the comments.
+	Attention *RecordAttention `gorm:"type:jsonb;serializer:json"`
 }
 
 // SLRecordWriter is the user or the workflow writing a record, at most one of them is set; the zero value means unknown,
@@ -981,20 +989,39 @@ func (db *slRecords) ReferencedMemberIDs(ctx context.Context, slTableID int64, u
 	return users, workflows, nil
 }
 
-func (db *slRecords) CommentCounts(ctx context.Context, slTableID int64) (map[string]int64, error) {
-	var rows []struct {
-		UID          string
-		CommentCount int64
+func (db *slRecords) ListCommented(ctx context.Context, slTableID int64) ([]*SLRecord, error) {
+	var records []*SLRecord
+	if err := db.WithContext(ctx).Select("id", "uid", "comment_count", "attention").
+		Where("sl_table_id = ? AND comment_count > 0", slTableID).Order("id ASC").Find(&records).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
 	}
-	if err := db.WithContext(ctx).Model(&SLRecord{}).Select("uid", "comment_count").
-		Where("sl_table_id = ? AND comment_count > 0", slTableID).Scan(&rows).Error; err != nil {
-		return nil, errors.Wrap(err, "scan")
+	return records, nil
+}
+
+func (db *slRecords) Lock(ctx context.Context, slRecordID int64) (*SLRecord, error) {
+	var record SLRecord
+	if err := db.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", slRecordID).First(&record).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSLRecordNotFound
+		}
+		return nil, errors.Wrap(err, "lock")
 	}
-	counts := make(map[string]int64, len(rows))
-	for _, row := range rows {
-		counts[row.UID] = row.CommentCount
+	return &record, nil
+}
+
+func (db *slRecords) SetAttention(ctx context.Context, slRecordID int64, attention *RecordAttention) error {
+	var value interface{}
+	if attention != nil {
+		raw, err := json.Marshal(attention)
+		if err != nil {
+			return errors.Wrap(err, "encode attention")
+		}
+		value = datatypes.JSON(raw)
 	}
-	return counts, nil
+	if err := db.WithContext(ctx).Model(&SLRecord{}).Where("id = ?", slRecordID).UpdateColumn("attention", value).Error; err != nil {
+		return errors.Wrap(err, "set attention")
+	}
+	return nil
 }
 
 // updateWithChangesSQL updates the live record and inserts a change for each field whose value differs by JSON semantics,

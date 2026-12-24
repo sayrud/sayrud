@@ -6,6 +6,7 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/samber/lo"
@@ -65,6 +66,14 @@ var mcpTools = []mcpTool{
 		"Report on a task you work on, as a comment on its record. In a table of agent tasks it also updates the stage, the latest report and the outcome, so do not write those fields yourself. "+
 			"Report progress sparingly: people read the board to find what needs them.", false,
 		(*mcpCaller).writeReport).forBots(),
+	newMCPWriteTool("ask_question",
+		"Ask the people one concrete question which you can not go on without, with the answers to choose from. The record has one pending question at most: a new one replaces it, "+
+			"and in a table of agent tasks the task waits for the answer. Someone answers with a reply: it comes as a comment.created event with answers and your ID in addressed, "+
+			"or read the question again with get_timeline_item.", false,
+		(*mcpCaller).askQuestion).forBots(),
+	newMCPWriteTool("close_question",
+		"Close your pending question: withdraw it when you no longer need the answer, or pass the reply if someone answered with a text instead of an option.", false,
+		(*mcpCaller).closeQuestion).forBots(),
 }
 
 // mcpPageSize is the number of the projects or the tables of a page.
@@ -678,6 +687,71 @@ func (c *mcpCaller) writeReport(in mcpWriteReportInput) (mcpWrite, error) {
 	return func(ctx context.Context) (interface{}, error) {
 		report := db.CommentReport{Status: in.Status, Outcome: in.Outcome, URL: in.URL}
 		comment, err := c.hub.CreateReport(ctx, project, table, record, collab.Origin{UserID: c.user.ID}, in.Body, report)
+		if err != nil {
+			return nil, err
+		}
+		return newMCPComment(comment), nil
+	}, nil
+}
+
+type mcpAskQuestionInput struct {
+	mcpRecordInput
+	Question     string              `json:"question" jsonschema:"The question in Markdown, with what one needs to know to decide"`
+	Options      []mcpQuestionOption `json:"options" jsonschema:"2 to 5 answers to choose from"`
+	Multiple     bool                `json:"multiple,omitempty" jsonschema:"Allow more than one option"`
+	AllowText    bool                `json:"allowText,omitempty" jsonschema:"Allow a text besides the options"`
+	AskedUserIDs []int64             `json:"askedUserIds,omitempty" jsonschema:"IDs of the members who can answer, anyone in the project if absent"`
+	Deadline     string              `json:"deadline,omitempty" jsonschema:"When you need the answer, an RFC 3339 time. It is only shown to the people"`
+	mcpWriteKey
+}
+
+type mcpQuestionOption struct {
+	ID          string `json:"id,omitempty" jsonschema:"Unique in the question, the position from 1 if absent"`
+	Title       string `json:"title" jsonschema:"Text of the button, at most 100 characters"`
+	Description string `json:"description,omitempty" jsonschema:"What choosing it means"`
+}
+
+func (c *mcpCaller) askQuestion(in mcpAskQuestionInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	question := db.AttentionInput{
+		Options:      lo.Map(in.Options, func(o mcpQuestionOption, _ int) db.AttentionOption { return db.AttentionOption(o) }),
+		Multiple:     in.Multiple,
+		AllowText:    in.AllowText,
+		AskedUserIDs: in.AskedUserIDs,
+	}
+	if in.Deadline != "" {
+		deadline, err := time.Parse(time.RFC3339, in.Deadline)
+		if err != nil {
+			return nil, errors.Wrapf(db.ErrInvalidAttention, "deadline %q is not an RFC 3339 time", in.Deadline)
+		}
+		question.Deadline = &deadline
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		comment, err := c.hub.Ask(ctx, project, table, record, collab.Origin{UserID: c.user.ID}, in.Question, question)
+		if err != nil {
+			return nil, err
+		}
+		return newMCPComment(comment), nil
+	}, nil
+}
+
+type mcpCloseQuestionInput struct {
+	mcpRecordInput
+	QuestionID int64 `json:"questionId" jsonschema:"ID of the question, the number after comment: in the timeline"`
+	AnswerID   int64 `json:"answerId,omitempty" jsonschema:"ID of the reply with the answer, leave it out to withdraw the question"`
+	mcpWriteKey
+}
+
+func (c *mcpCaller) closeQuestion(in mcpCloseQuestionInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		comment, err := c.hub.CloseAttention(ctx, project, table, record, collab.Origin{UserID: c.user.ID}, in.QuestionID, in.AnswerID)
 		if err != nil {
 			return nil, err
 		}

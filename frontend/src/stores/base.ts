@@ -166,9 +166,10 @@ export const useBaseStore = defineStore('base', () => {
   const undoStack = ref<HistoryEntry[]>([])
   const redoStack = ref<HistoryEntry[]>([])
 
-  const expandedRecord = ref<{ uid: string; list: string[] } | null>(null)
+  /** The record shown in full, with the comments in front if asked. */
+  const expandedRecord = ref<{ uid: string; list: string[]; comments?: boolean } | null>(null)
   /** A record to open in another table, the page switches to the table and the record is expanded once the table is loaded. */
-  const recordRequest = ref<{ tableUID: string; recordUID: string } | null>(null)
+  const recordRequest = ref<{ tableUID: string; recordUID: string; comments?: boolean } | null>(null)
   const fieldEditor = ref<FieldEditorState | null>(null)
   /** Records checked by the checkboxes in the grid view. */
   const selectedRecords = ref<string[]>([])
@@ -401,28 +402,28 @@ export const useBaseStore = defineStore('base', () => {
   }
 
   function onCommentChanged(change: CommentChange) {
-    syncs.get(change.tableUID)?.setCommentCount(change.recordUID, change.commentCount)
+    syncs.get(change.tableUID)?.setComments(change.recordUID, { count: change.commentCount, attention: change.attention })
     for (const listener of commentListeners) listener(change)
   }
 
-  /** Reads again the comment counts of the table after resubscribing, as the changes missed while offline are not replayed. */
-  async function reloadCommentCounts(tableUID: string) {
+  /** Reads again the comment counts and the pending questions of the table after resubscribing, as the changes missed while offline are not replayed. */
+  async function reloadComments(tableUID: string) {
     const sync = syncs.get(tableUID)
     if (!sync || !project.value) return
     const projectUID = pid()
     try {
-      await sync.reloadCommentCounts(() => commentsApi.counts(projectUID, tableUID))
+      await sync.reloadComments(() => commentsApi.counts(projectUID, tableUID))
     } catch {
-      // The counts are read again after the next reconnection.
+      // They are read again after the next reconnection.
     }
   }
 
   /** Expands the record, switching to its table first if needed. */
-  function openRecord(tableUID: string, recordUID: string) {
+  function openRecord(tableUID: string, recordUID: string, comments = false) {
     if (tableUID === activeTableUID.value) {
       recordRequest.value = null
-      expandRecord(recordUID, [recordUID])
-    } else recordRequest.value = { tableUID, recordUID }
+      expandRecord(recordUID, [recordUID], comments)
+    } else recordRequest.value = { tableUID, recordUID, comments }
   }
 
   /** Tells the user it is mentioned, before the inbox of the notifications exists. */
@@ -444,7 +445,7 @@ export const useBaseStore = defineStore('base', () => {
         size: 'mini',
         onClick: () => {
           Notification.remove(id)
-          if (data.projectUID === project.value?.uid) openRecord(data.tableUID, data.recordUID)
+          if (data.projectUID === project.value?.uid) openRecord(data.tableUID, data.recordUID, true)
         },
       }, () => t('comments.view')),
     })
@@ -665,7 +666,7 @@ export const useBaseStore = defineStore('base', () => {
           onReadError: onSharedReadError,
         } : {
           // The public shares never show comments.
-          onResubscribed: () => void reloadCommentCounts(tableUID),
+          onResubscribed: () => void reloadComments(tableUID),
         }),
       }, token ? createSyncApi(token) : undefined)
       syncs.set(tableUID, sync)
@@ -736,7 +737,8 @@ export const useBaseStore = defineStore('base', () => {
     }
     activeViewUID.value = views.value.find((v) => v.uid === viewUID)?.uid ?? views.value[0]?.uid ?? ''
     if (recordRequest.value?.tableUID === tableUID) {
-      expandRecord(recordRequest.value.recordUID, [recordRequest.value.recordUID])
+      const { recordUID, comments } = recordRequest.value
+      expandRecord(recordUID, [recordUID], comments)
       recordRequest.value = null
     }
   }
@@ -1278,8 +1280,8 @@ export const useBaseStore = defineStore('base', () => {
     }
   })
 
-  function expandRecord(uid: string, list: string[] = []) {
-    expandedRecord.value = { uid, list }
+  function expandRecord(uid: string, list: string[] = [], comments = false) {
+    expandedRecord.value = { uid, list, comments }
   }
 
   function openFieldEditor(state: FieldEditorState) {

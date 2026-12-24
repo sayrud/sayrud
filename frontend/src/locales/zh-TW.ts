@@ -1115,6 +1115,18 @@ const zhTW: typeof zhCN = {
     ended: '已結束',
     earlier: '{n} 則更早的進展',
   },
+  attention: {
+    pending: '待回答',
+    answered: '已回答',
+    withdrawn: '已撤回',
+    replaced: '已被替換',
+    asks: '{name} 的提問',
+    multiple: '可多選',
+    deadline: '請在 {time} 前回答',
+    text: '補充說明（選填）',
+    answer: '回答',
+    waitingFor: '等待 {names} 回答',
+  },
   import: {
     menuNewTable: '匯入 Excel / CSV',
     menuToTable: '匯入資料',

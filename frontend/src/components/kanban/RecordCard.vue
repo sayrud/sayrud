@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CellDisplay from '@/components/cell/CellDisplay.vue'
+import AttentionMark from '@/components/record/AttentionMark.vue'
 import { useBaseStore } from '@/stores/base'
 import type { SLField, SLRecord } from '@/types/bitable'
 import { cellValue, isEmptyValue } from '@/utils/format'
@@ -15,7 +16,8 @@ const props = withDefaults(defineProps<{ record: SLRecord; fields: SLField[]; ma
   maxFields: 6,
   showEmpty: false,
 })
-defineEmits<{ open: [] }>()
+/** Opens the record, with the comments in front for its question. */
+defineEmits<{ open: [comments?: boolean] }>()
 
 const store = useBaseStore()
 const primary = computed(() => store.fields[0])
@@ -44,6 +46,7 @@ const bodyFields = computed(() =>
       </div>
     </div>
     <div v-if="record.commentCount" class="card-footer">
+      <AttentionMark v-if="record.attention" :attention="record.attention" class="mark" @click.stop="$emit('open', true)" />
       <span class="comment-count" :title="t('comments.count', { n: record.commentCount })"><MessageSquare :size="12" />{{ record.commentCount }}</span>
     </div>
   </div>
@@ -91,8 +94,12 @@ const bodyFields = computed(() =>
 }
 .card-footer {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   margin-top: 8px;
+}
+.mark {
+  margin-right: auto;
 }
 .comment-count {
   display: inline-flex;

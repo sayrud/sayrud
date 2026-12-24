@@ -162,6 +162,9 @@ export type WriterMetadata = Record<string, never>
 /** The user or the workflow writing a record, both are absent if unknown. */
 export type RecordWriter = import('@/api/api').RecordWriter
 
+/** The pending question of a record, asked in the comment to some members or anyone. */
+export type RecordAttention = import('@/api/api').RecordAttention
+
 export interface FieldMetadataMap {
   text: TextMetadata
   /** The values are Markdown texts. */
@@ -241,6 +244,8 @@ export interface SLRecord {
   updatedBy?: RecordWriter
   /** Number of the comments, absent if none and for the public shares. */
   commentCount?: number
+  /** The pending question of a bot on the record, absent if none and in the public shares. */
+  attention?: RecordAttention
 }
 
 // ---- Query ----

@@ -326,11 +326,13 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 			default:
 				summary = strings.Join(texts, "; ")
 			}
-		case db.EventCommentCreated, db.EventCommentUpdated, db.EventCommentDeleted:
+		case db.EventCommentCreated, db.EventCommentUpdated, db.EventCommentDeleted, db.EventAttentionResolved:
 			item.Ref = fmt.Sprintf("/projects/%s/tables/%s/records/%s/comments/%d", r.Project.UID, e.TableUID, e.RecordUID, e.CommentID)
 			comment := &dto.EventComment{ID: e.CommentID, RootID: data.RootID, ReplyToID: data.ReplyToID, Kind: data.Kind, Mentions: []dto.Mention{}, Deleted: true}
 			if c, ok := comments[e.CommentID]; ok {
-				comment.Kind, comment.EditedAt, comment.Deleted, comment.Report = string(c.Kind), c.EditedAt, c.DeletedAt != nil, c.Report()
+				content := c.Content()
+				comment.Kind, comment.EditedAt, comment.Deleted = string(c.Kind), c.EditedAt, c.DeletedAt != nil
+				comment.Report, comment.Attention, comment.Answers = content.Report, content.Attention, content.Answers
 				for _, m := range c.Mentions {
 					comment.Mentions = append(comment.Mentions, dto.Mention{UserID: m.UserID, IsBot: m.IsBot})
 				}
@@ -342,6 +344,9 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 				summary = r.Tr("events::summary_comment_deleted")
 			} else if comment.Deleted {
 				summary = r.Tr("events::summary_comment_unavailable")
+			}
+			if data.Attention != nil {
+				item.Attention = &dto.EventAttention{Status: string(data.Attention.Status), AnswerID: data.Attention.AnswerID}
 			}
 			item.Comment = comment
 		case db.EventTableDeleted:

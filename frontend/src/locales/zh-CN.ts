@@ -1113,6 +1113,18 @@ export default {
     ended: '已结束',
     earlier: '{n} 条更早的进展',
   },
+  attention: {
+    pending: '待回答',
+    answered: '已回答',
+    withdrawn: '已撤回',
+    replaced: '已被替换',
+    asks: '{name} 的提问',
+    multiple: '可多选',
+    deadline: '请在 {time} 前回答',
+    text: '补充说明（选填）',
+    answer: '回答',
+    waitingFor: '等待 {names} 回答',
+  },
   import: {
     menuNewTable: '导入 Excel / CSV',
     menuToTable: '导入数据',

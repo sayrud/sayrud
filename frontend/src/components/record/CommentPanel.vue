@@ -5,6 +5,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import { useI18n } from 'vue-i18n'
 
 import { commentsApi, type RecordComment } from '@/api/comments'
+import AttentionCard from '@/components/record/AttentionCard.vue'
 import CommentComposer from '@/components/record/CommentComposer.vue'
 import CommentItem from '@/components/record/CommentItem.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -170,6 +171,8 @@ function toggleRun(run: number) {
 }
 
 const isOwn = (c: RecordComment) => !c.author.workflowId && !!auth.user && c.author.userId === auth.user.id
+/** The reports, the questions and the answers have updated the record, so they stay as they are. */
+const canEdit = (c: RecordComment) => isOwn(c) && c.kind === 'comment' && !c.answers
 const canDelete = (c: RecordComment) => isOwn(c) || store.canManage
 
 function startReply(c: RecordComment) {
@@ -246,6 +249,44 @@ async function remove(c: RecordComment) {
   }
 }
 
+// ---- The pending question, shown above the comments ----
+
+const pending = computed(() => store.recordMap.get(props.recordUid)?.attention?.commentId)
+/** The question read by its ID, as it may be older than the comments loaded. */
+const fetched = shallowRef<RecordComment>()
+const question = computed(() => [...roots.value, ...(fetched.value ? [fetched.value] : [])].find((c) => c.id === pending.value))
+watch([pending, loading], async ([id]) => {
+  if (!id || loading.value || question.value) return
+  try {
+    const comment = await commentsApi.get(...ids(), props.recordUid, id)
+    if (id !== pending.value) return
+    fetched.value = comment
+    resolveNames([comment])
+  } catch {
+    // Closed meanwhile, or read again with the next change.
+  }
+}, { immediate: true })
+
+const answering = ref(false)
+/** The answer sent without a confirmed result, sending the same one again is a retry. */
+let sent: { answer: string; key: string } | undefined
+async function answer(optionIds: string[], text: string) {
+  const recordUID = props.recordUid
+  const attentionId = question.value?.id
+  if (!attentionId || answering.value) return
+  const answers = { attentionId, optionIds, ...(text && { text }) }
+  if (sent?.answer !== JSON.stringify(answers)) sent = { answer: JSON.stringify(answers), key: uuid() }
+  answering.value = true
+  try {
+    const reply = await commentsApi.answer(...ids(), recordUID, answers, sent.key)
+    if (!disposed && recordUID === props.recordUid) applyChange('created', reply)
+  } catch (e) {
+    Message.error(e instanceof Error ? e.message : String(e))
+  } finally {
+    answering.value = false
+  }
+}
+
 /** Name of the comment replied to by a reply, empty when it replies to the root. */
 function replyToName(root: RecordComment, reply: RecordComment) {
   if (!reply.replyToId || reply.replyToId === root.id) return ''
@@ -256,6 +297,7 @@ function replyToName(root: RecordComment, reply: RecordComment) {
 
 <template>
   <div class="comment-panel">
+    <AttentionCard v-if="question" class="question" :comment="question" :sending="answering" @answer="answer" />
     <div ref="listEl" class="comment-list">
       <div v-if="loading && !roots.length" class="state"><a-spin /></div>
       <template v-else>
@@ -271,7 +313,7 @@ function replyToName(root: RecordComment, reply: RecordComment) {
             <CommentItem
               :comment="entry.comment"
               :can-reply="true"
-              :can-edit="isOwn(entry.comment)"
+              :can-edit="canEdit(entry.comment)"
               :can-delete="canDelete(entry.comment)"
               @reply="startReply(entry.comment)"
               @edit="startEdit(entry.comment)"
@@ -285,7 +327,7 @@ function replyToName(root: RecordComment, reply: RecordComment) {
                 reply
                 :reply-to-name="replyToName(entry.comment, reply)"
                 :can-reply="true"
-                :can-edit="isOwn(reply)"
+                :can-edit="canEdit(reply)"
                 :can-delete="canDelete(reply)"
                 @reply="startReply(reply)"
                 @edit="startEdit(reply)"
@@ -318,6 +360,12 @@ function replyToName(root: RecordComment, reply: RecordComment) {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+}
+.question {
+  flex: none;
+  max-height: 70%;
+  margin: 12px 12px 4px 16px;
+  overflow: auto;
 }
 .comment-list {
   flex: 1;

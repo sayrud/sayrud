@@ -9,6 +9,7 @@ import MarkdownView from '@/components/common/MarkdownView.vue'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import LinkTag from '@/components/cell/LinkTag.vue'
 import { userName, userOf, workflowName } from '@/utils/directory'
+import { ATTENTION_COLORS, attentionLabel } from '@/utils/attention'
 import { REPORT_COLORS, reportLabel } from '@/utils/reports'
 
 const props = defineProps<{
@@ -37,7 +38,7 @@ const mentionName = (id: number) => userName(id)
 </script>
 
 <template>
-  <div class="comment" :class="{ reply }">
+  <div class="comment" :class="{ reply, closed: comment.attention?.status === 'withdrawn' || comment.attention?.status === 'replaced' }">
     <span class="avatar">
       <span v-if="workflowId" class="workflow-avatar" :class="{ small: reply }"><Workflow :size="reply ? 12 : 14" /></span>
       <UserAvatar
@@ -54,6 +55,9 @@ const mentionName = (id: number) => userName(id)
         <span class="name ellipsis" :title="name">{{ name }}</span>
         <a-tag v-if="workflowId" size="small" color="purple" :bordered="false">{{ t('comments.workflow') }}</a-tag>
         <a-tag v-if="comment.report" size="small" :color="REPORT_COLORS[comment.report.status]" :bordered="false">{{ reportLabel(comment.report) }}</a-tag>
+        <a-tag v-if="comment.attention" size="small" :color="ATTENTION_COLORS[comment.attention.status]" :bordered="false" class="attention-tag">
+          <span class="ellipsis" :title="attentionLabel(comment.attention)">{{ attentionLabel(comment.attention) }}</span>
+        </a-tag>
         <span class="time">{{ time }}</span>
         <a-tooltip v-if="comment.editedAt" :content="dayjs(comment.editedAt).format('YYYY/MM/DD HH:mm')" mini>
           <span class="time">{{ t('comments.edited') }}</span>
@@ -149,6 +153,12 @@ const mentionName = (id: number) => userName(id)
 .comment:hover .actions,
 .actions:focus-within {
   opacity: 1;
+}
+.attention-tag {
+  min-width: 0;
+}
+.closed .body {
+  opacity: 0.55;
 }
 .reply-to {
   font-size: 12px;

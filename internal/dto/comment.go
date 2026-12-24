@@ -17,10 +17,12 @@ type ListRecordCommentsResp struct {
 	NextCursor int64 `json:"nextCursor"`
 } // @name ListRecordCommentsResp
 
-// RecordCommentCountsResp is the comment counts of the records of a table.
+// RecordCommentCountsResp is the comment counts and the pending questions of the records of a table.
 type RecordCommentCountsResp struct {
 	// Counts are the comment counts keyed by record UID, the records without comments are omitted.
 	Counts map[string]int64 `json:"counts"`
+	// Attentions are the pending questions keyed by record UID, the records without one are omitted.
+	Attentions map[string]*db.RecordAttention `json:"attentions"`
 } // @name RecordCommentCountsResp
 
 // RecordFieldChange is the change of a field value.
@@ -156,6 +158,10 @@ type TimelineCommentInfo struct {
 	EditedAt  *time.Time          `json:"editedAt" extensions:"x-nullable"`
 	// Report is the status of a report, absent for the other kinds.
 	Report *db.CommentReport `json:"report,omitempty"`
+	// Attention is the options and the state of a question, absent for the other kinds.
+	Attention *db.CommentAttention `json:"attention,omitempty"`
+	// Answers is the answer of a reply to a question, absent for the other replies.
+	Answers *db.CommentAnswers `json:"answers,omitempty"`
 } // @name RecordTimelineComment
 
 // NewTimelineCommentInfo returns the structure of the comment.
@@ -164,6 +170,7 @@ func NewTimelineCommentInfo(c *db.SLRecordComment) *TimelineCommentInfo {
 	if mentions == nil {
 		mentions = []db.CommentMention{}
 	}
+	content := c.Content()
 	return &TimelineCommentInfo{
 		ID:        c.ID,
 		RootID:    c.RootID,
@@ -171,7 +178,9 @@ func NewTimelineCommentInfo(c *db.SLRecordComment) *TimelineCommentInfo {
 		Kind:      string(c.Kind),
 		Mentions:  mentions,
 		EditedAt:  c.EditedAt,
-		Report:    c.Report(),
+		Report:    content.Report,
+		Attention: content.Attention,
+		Answers:   content.Answers,
 	}
 }
 

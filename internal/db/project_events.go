@@ -27,7 +27,7 @@ const (
 	EventRecordAction      = "record.action"
 )
 
-// ProjectEventTypes are all the defined event types, attention.resolved (W9) and record.action (W11) are reserved and never produced yet.
+// ProjectEventTypes are all the defined event types, record.action (W11) is reserved and never produced yet.
 var ProjectEventTypes = []string{
 	EventRecordCreated, EventRecordUpdated, EventRecordDeleted,
 	EventCommentCreated, EventCommentUpdated, EventCommentDeleted,
@@ -124,6 +124,14 @@ type ProjectEventData struct {
 	ReplyToID int64                 `json:"replyToId,omitempty"`
 	Kind      string                `json:"kind,omitempty"`
 	TableName string                `json:"tableName,omitempty"`
+	// Attention is the end of the question in attention.resolved.
+	Attention *ProjectEventAttention `json:"attention,omitempty"`
+}
+
+// ProjectEventAttention is how a question ended, with the reply answering it.
+type ProjectEventAttention struct {
+	Status   AttentionStatus `json:"status"`
+	AnswerID int64           `json:"answerId,omitempty"`
 }
 
 // ProjectEventChange is the change of a field in a record event, with the label and the type of the field when written.

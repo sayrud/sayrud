@@ -1115,6 +1115,18 @@ const ptBR: typeof zhCN = {
     ended: 'Encerrado',
     earlier: '{n} andamento anterior | {n} andamentos anteriores',
   },
+  attention: {
+    pending: 'Aguardando resposta',
+    answered: 'Respondida',
+    withdrawn: 'Retirada',
+    replaced: 'Substituída',
+    asks: '{name} pergunta',
+    multiple: 'Escolha uma ou mais',
+    deadline: 'Responder até {time}',
+    text: 'Algo a acrescentar (opcional)',
+    answer: 'Responder',
+    waitingFor: 'Aguardando a resposta de {names}',
+  },
   import: {
     menuNewTable: 'Importar Excel / CSV',
     menuToTable: 'Importar dados',

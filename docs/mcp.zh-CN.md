@@ -25,7 +25,7 @@ Bot 的权限不会超过它的归属人。如果想让 Agent 以你自己的身
 | 权限范围 | 工具 |
 | --- | --- |
 | 读取 `read` | `list_projects`、`list_tables`、`list_members`、`get_table_schema`、`query_records`、`get_record`、`get_record_timeline`、`get_timeline_item` |
-| 写入 `write` | `create_record`、`update_record`、`add_comment`，Bot 另有 `write_report` |
+| 写入 `write` | `create_record`、`update_record`、`add_comment`，Bot 另有 `write_report`、`ask_question`、`close_question` |
 | 事件 `events` | `read_events`、`get_event` |
 
 各范围互不包含，多数 Agent 需要 `read` 和 `write`。
@@ -131,6 +131,7 @@ curl https://sayrud.example.com/_/mcp \
 | `create_record`、`update_record` | 写记录。新建时没有传的字段取默认值；更新只改传入的字段，`null` 清空字段；限定由其他写入者填写的字段不能修改。 |
 | `add_comment` | 在记录下评论或回复，`<@ID>` 提及成员。 |
 | `write_report` | 汇报任务，仅供 Bot 使用，见 [Agent 任务](#agent-任务)。 |
+| `ask_question`、`close_question` | 向人提出带选项的问题，仅供 Bot 使用，见 [提问](#提问)。 |
 
 写入与网页和 REST API 走同一条路径：以令牌的用户记入修改历史和事件流，立即推送到打开的网页，并触发工作流和字段捷径。
 工具不提供删除、修改字段和上传文件，需要时用 REST API。
@@ -152,6 +153,18 @@ Report 是一条评论，同时更新任务的阶段、最新 Report、结局和
 
 Agent 查询角色为 `agent` 的字段等于 `@me` 的任务，或读取 `addressed` 里有自己 ID 的事件，就能找到自己的工作。请使用有编辑权限的 Bot 的
 令牌：个人访问令牌的身份是人，不能写 Report。
+
+### 提问
+
+Agent 需要人拿主意才能继续时，用 `ask_question` 提问：一个问题、2 到 5 个选项，可以指定由谁回答、什么时候之前回答。问题固定显示在记录的
+评论区顶部，看板卡片和表格行有标记，人点选项就能回答。同一条记录最多一个待回答的问题，新的会替换旧的。
+
+答案是一条回复：Agent 会收到 `comment.created` 事件，`addressed` 里有它的 ID，`comment.answers` 里是选中的选项和补充文字；随后还有一个
+`attention.resolved` 事件，供只关心状态的一方使用。不读事件流时，用 `get_timeline_item` 读这个问题，`status` 是 `pending`、`answered`、
+`withdrawn` 或 `replaced`。
+
+如果人用文字回复而没有点选项，问题仍是待回答。`close_question` 带上那条回复的 ID 表示已经得到答案，不带则撤回问题。待回答期间任务处于
+"等待回答"，之后回到原来的阶段，期间写的 Report 到那时生效。
 
 ### 先摘要，按需展开
 

@@ -1115,6 +1115,18 @@ const ko: typeof zhCN = {
     ended: '종료',
     earlier: '이전 진행 {n}개',
   },
+  attention: {
+    pending: '답변 대기',
+    answered: '답변됨',
+    withdrawn: '철회됨',
+    replaced: '대체됨',
+    asks: '{name}의 질문',
+    multiple: '여러 개 선택 가능',
+    deadline: '{time}까지 답변',
+    text: '덧붙일 말 (선택)',
+    answer: '답변',
+    waitingFor: '{names}님의 답변을 기다리는 중',
+  },
   import: {
     menuNewTable: 'Excel / CSV 가져오기',
     menuToTable: '데이터 가져오기',

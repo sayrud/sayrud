@@ -1115,6 +1115,18 @@ const ru: typeof zhCN = {
     ended: 'Завершено',
     earlier: 'Более ранние отчёты: {n}',
   },
+  attention: {
+    pending: 'Ждёт ответа',
+    answered: 'Есть ответ',
+    withdrawn: 'Отозван',
+    replaced: 'Заменён',
+    asks: '{name} спрашивает',
+    multiple: 'Можно выбрать несколько',
+    deadline: 'Ответить до {time}',
+    text: 'Дополнение (необязательно)',
+    answer: 'Ответить',
+    waitingFor: 'Ждём ответа: {names}',
+  },
   import: {
     menuNewTable: 'Импорт Excel / CSV',
     menuToTable: 'Импортировать данные',

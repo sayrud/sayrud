@@ -32,6 +32,7 @@ import MemberTag from '@/components/cell/MemberTag.vue'
 import SelectTag from '@/components/cell/SelectTag.vue'
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import FieldTypeIcon from '@/components/field/FieldTypeIcon.vue'
+import AttentionMark from '@/components/record/AttentionMark.vue'
 import { openMenu, type MenuItem } from '@/composables/useContextMenu'
 import { keepRecordInView, useViewData } from '@/composables/useViewData'
 import { useBaseStore } from '@/stores/base'
@@ -794,10 +795,11 @@ function toggleRow(e: MouseEvent, uid: string) {
   store.selectedRecords = [...set]
 }
 
-function expand(record: SLRecord) {
+function expand(record: SLRecord, comments = false) {
   store.expandRecord(
     record.uid,
     layout.value.nav.map((r) => r.uid),
+    comments,
   )
 }
 
@@ -1215,11 +1217,12 @@ defineExpose({ addRecord })
                 <Check v-if="store.selectedRecords.includes(item.record.uid)" :size="11" :stroke-width="3" />
               </span>
               <span class="row-num">{{ item.num }}</span>
+              <AttentionMark v-if="item.record.attention" :attention="item.record.attention" compact class="row-attention" @click.stop="expand(item.record, true)" />
               <button
-                v-if="item.record.commentCount"
+                v-else-if="item.record.commentCount"
                 class="row-comments"
                 :title="t('comments.count', { n: item.record.commentCount })"
-                @click.stop="expand(item.record)"
+                @click.stop="expand(item.record, true)"
               >
                 <MessageSquare :size="11" />{{ item.record.commentCount > 99 ? '99+' : item.record.commentCount }}
               </button>
@@ -1707,6 +1710,9 @@ defineExpose({ addRecord })
   display: inline-flex;
 }
 /* The comment count also expands the record, it replaces the expand button. */
+.row-attention {
+  margin-left: auto;
+}
 .row-comments {
   display: inline-flex;
   align-items: center;

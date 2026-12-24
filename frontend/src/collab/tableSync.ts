@@ -2,7 +2,7 @@ import { ref, shallowRef } from 'vue'
 
 import { syncApi, type SyncReadApi } from '@/api/bitable'
 import { t } from '@/i18n'
-import type { RecordWriter, SLField, SLRecord, SLView } from '@/types/bitable'
+import type { RecordAttention, RecordWriter, SLField, SLRecord, SLView } from '@/types/bitable'
 import { applyOperations, type TableData } from './model'
 import type { ProjectSocket } from './socket'
 import type { Changeset, DirtyScope, Operation, SocketMessage } from './types'
@@ -32,6 +32,16 @@ function configKey(op: Operation): string | null {
   if (op.actions.length !== 1 || a!.action !== 'view.set' || !a!.view?.config || a!.view.name !== undefined) return null
   return a!.viewUID ?? null
 }
+
+/** The comments of a record: how many there are, and the pending question. */
+export interface RecordComments {
+  count: number
+  attention?: RecordAttention
+}
+
+const hasComments = (record: SLRecord, { count, attention }: RecordComments) =>
+  (record.commentCount ?? 0) === count && record.attention?.commentId === attention?.commentId
+const withComments = (record: SLRecord, { count, attention }: RecordComments): SLRecord => ({ ...record, commentCount: count || undefined, attention })
 
 export interface TableSyncHooks {
   /** The changeset is rejected by the server, the unacknowledged local changes are dropped and the table is reloaded. */
@@ -70,11 +80,11 @@ export class TableSync {
   private subscribed = false
   private everSubscribed = false
   private subscribedRev = 0
-  /** Increases with each comment count told by the server, so an older read of the counts does not overwrite it. */
+  /** Increases with the comments of each record told by the server, so an older read does not overwrite them. */
   private commentStamp = 0
-  private readonly commentUpdates = new Map<string, { stamp: number; count: number }>()
-  /** Increases with each read of the comment counts, only the latest one is applied. */
-  private commentCountsSeq = 0
+  private readonly commentUpdates = new Map<string, { stamp: number; comments: RecordComments }>()
+  /** Increases with each read of the comments of all the records, only the latest one is applied. */
+  private commentsSeq = 0
   private disposed = false
   private inflight: Inflight | null = null
   private queue: Operation[] = []
@@ -190,7 +200,7 @@ export class TableSync {
       if (this.disposed) return
       this.rev = s.rev
       for (const rev of this.buffer.keys()) if (rev <= s.rev) this.buffer.delete(rev)
-      const records = this.retainCommentCounts(s.records, stamp)
+      const records = this.retainComments(s.records, stamp)
       this.setData(applyOperations({ fields: s.fields, records, views: s.views }, this.pendingOperations(), this.tableUID, this.hooks.actor))
       this.loaded = true
     } finally {
@@ -288,38 +298,38 @@ export class TableSync {
     this.forward()
   }
 
-  /** Sets the comment count of the record told by the server, the comments are not part of the changesets. */
-  setCommentCount(recordUID: string, count: number) {
-    this.commentUpdates.set(recordUID, { stamp: ++this.commentStamp, count })
+  /** Sets the comments of the record told by the server, they are not part of the changesets. */
+  setComments(recordUID: string, comments: RecordComments) {
+    this.commentUpdates.set(recordUID, { stamp: ++this.commentStamp, comments })
     const records = this.records.value
     const i = records.findIndex((r) => r.uid === recordUID)
-    if (i < 0 || (records[i]!.commentCount ?? 0) === count) return
+    if (i < 0 || hasComments(records[i]!, comments)) return
     const next = [...records]
-    next[i] = { ...records[i]!, commentCount: count || undefined }
+    next[i] = withComments(records[i]!, comments)
     this.records.value = next
   }
 
-  private retainCommentCounts(records: SLRecord[], stamp: number) {
+  private retainComments(records: SLRecord[], stamp: number) {
     if (stamp === this.commentStamp) return records
     return records.map((record) => {
       const update = this.commentUpdates.get(record.uid)
-      if (!update || update.stamp <= stamp || update.count === (record.commentCount ?? 0)) return record
-      return { ...record, commentCount: update.count || undefined }
+      if (!update || update.stamp <= stamp || hasComments(record, update.comments)) return record
+      return withComments(record, update.comments)
     })
   }
 
-  /** Reads again all the comment counts keyed by record UID, keeping the counts told by the server during the read and ignoring the superseded reads. */
-  async reloadCommentCounts(read: () => Promise<Record<string, number>>) {
-    const seq = ++this.commentCountsSeq
+  /** Reads again the comments of all the records, keeping the ones told by the server during the read and ignoring the superseded reads. */
+  async reloadComments(read: () => Promise<{ counts: Record<string, number>; attentions: Record<string, RecordAttention> }>) {
+    const seq = ++this.commentsSeq
     const stamp = this.commentStamp
-    const counts = await read()
-    if (this.disposed || seq !== this.commentCountsSeq) return
+    const { counts, attentions } = await read()
+    if (this.disposed || seq !== this.commentsSeq) return
     let changed = false
     const next = this.records.value.map((r) => {
-      const count = counts[r.uid] ?? 0
-      if ((this.commentUpdates.get(r.uid)?.stamp ?? 0) > stamp || (r.commentCount ?? 0) === count) return r
+      const comments = { count: counts[r.uid] ?? 0, attention: attentions[r.uid] }
+      if ((this.commentUpdates.get(r.uid)?.stamp ?? 0) > stamp || hasComments(r, comments)) return r
       changed = true
-      return { ...r, commentCount: count || undefined }
+      return withComments(r, comments)
     })
     if (changed) this.records.value = next
   }
@@ -359,7 +369,7 @@ export class TableSync {
     ])
     if (this.disposed) return
 
-    const records = fetchedRecords && this.retainCommentCounts(fetchedRecords, stamp)
+    const records = fetchedRecords && this.retainComments(fetchedRecords, stamp)
     let nextRecords = this.records.value
     if (records && scope.allRecords) {
       nextRecords = records

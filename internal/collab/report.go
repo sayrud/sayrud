@@ -50,11 +50,18 @@ func (b *Batch) CreateReport(table *db.SLTable, recordUID, body string, report d
 	if err != nil {
 		return nil, err
 	}
+	paused, err := b.reportToQuestion(table, recordUID, report)
+	if err != nil {
+		return nil, err
+	}
 	fields, err := b.Fields(table)
 	if err != nil {
 		return nil, err
 	}
 	values := reportValues(fields, comment)
+	if stage := db.SLFieldList(fields).ByRole(db.FieldRoleStage); paused && stage != nil {
+		delete(values, stage.UID)
+	}
 	if len(values) == 0 {
 		return comment, nil
 	}
@@ -64,9 +71,29 @@ func (b *Batch) CreateReport(table *db.SLTable, recordUID, body string, report d
 	return comment, err
 }
 
+// reportToQuestion lets the pending question of the record follow the report: the task keeps waiting for the answer and goes to the reported stage afterwards,
+// or the question is withdrawn as the task has ended. It returns whether the task is still waiting.
+func (b *Batch) reportToQuestion(table *db.SLTable, recordUID string, report db.CommentReport) (bool, error) {
+	record, err := b.lockRecord(table, recordUID)
+	if err != nil || record.Attention == nil {
+		return false, err
+	}
+	question, _, err := b.attention(record, record.Attention.CommentID)
+	if err != nil {
+		return false, err
+	}
+	if report.Status == db.ReportEnded {
+		_, err := b.closeAttention(table, record, question, db.AttentionWithdrawn, nil)
+		return false, err
+	}
+	content := question.Content()
+	content.ResumeStage = report.Status.Stage()
+	return true, db.NewSLRecordCommentsStore(b.tx).SetPayload(b.ctx, question.ID, content)
+}
+
 // reportValues returns the values of the task after the report. The parts without a field, whose option is deleted or which the bots can not write are left out.
 func reportValues(fields db.SLFieldList, comment *db.SLRecordComment) map[string]interface{} {
-	report := comment.Report()
+	report := comment.Content().Report
 	values := map[string]interface{}{}
 	set := func(role db.FieldRole, value interface{}) {
 		field := fields.ByRole(role)

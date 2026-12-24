@@ -414,6 +414,7 @@ func New(opts Options) *flamego.Flame {
 										Get(api.Schemaless.GetComment).
 										Put(form.Bind(form.UpdateRecordComment{}), api.Schemaless.UpdateComment).
 										Delete(api.Schemaless.DeleteComment)
+									f.Post("/{commentID}/resolve", form.Bind(form.ResolveAttention{}), api.Schemaless.Commenter, api.Schemaless.ResolveAttention)
 								})
 								f.Get("/changes", api.Schemaless.ListChanges)
 								f.Get("/changes/{changeID}", api.Schemaless.GetChange)

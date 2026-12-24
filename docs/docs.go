@@ -6389,7 +6389,7 @@ const docTemplate = `{
         },
         "/projects/{projectUID}/tables/{tableUID}/comment-counts": {
             "get": {
-                "description": "Return the comment counts of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.",
+                "description": "Return the comment counts and the pending questions of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.",
                 "produces": [
                     "application/json"
                 ],
@@ -7887,7 +7887,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.\nMention a member with \u003c@userID\u003e, the online members mentioned are told over WebSocket.\nThe bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage,\nthe latest report and the outcome of the record in the same transaction, and it can not be edited afterwards.",
+                "description": "Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.\nMention a member with \u003c@userID\u003e, the online members mentioned are told over WebSocket.\nThe bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage,\nthe latest report and the outcome of the record in the same transaction.\nThey ask questions with attention as well: a record has one pending question at most, a newer one replaces it, and its task waits for the answer.\nA question is answered by a reply with answers, only by the members asked if there are any, and only the first answer counts.\nThe reports, the questions and the answers can not be edited afterwards.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7951,13 +7951,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Empty or too long body, unsupported kind, invalid report, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key",
+                        "description": "Empty or too long body, unsupported kind, invalid report, question or answer, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "403": {
-                        "description": "Permission denied, or a report not written by a bot",
+                        "description": "Permission denied, a report or a question not written by a bot, or a question for others",
                         "schema": {
                             "type": "string"
                         }
@@ -7969,7 +7969,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "A request with the same Idempotency-Key is in progress",
+                        "description": "The question has been answered or closed, or a request with the same Idempotency-Key is in progress",
                         "schema": {
                             "type": "string"
                         }
@@ -8064,7 +8064,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports can not be edited.",
+                "description": "Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports, the questions and the answers can not be edited.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8123,7 +8123,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Empty or too long body, deleted comment, report or user mentioned out of the project",
+                        "description": "Empty or too long body, comment deleted or not editable, or user mentioned out of the project",
                         "schema": {
                             "type": "string"
                         }
@@ -8200,6 +8200,87 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Project, table, record or comment not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/comments/{commentID}/resolve": {
+            "post": {
+                "description": "Close the pending question of the bot: it is answered by the text reply of answerId, or withdrawn without it. The task goes back to the stage before the question.\nA question closed before is returned as it is.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Record comments"
+                ],
+                "summary": "Close a question",
+                "operationId": "resolveRecordAttention",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Comment ID of the question",
+                        "name": "commentID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Reply answering the question",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ResolveAttention"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RecordComment"
+                        }
+                    },
+                    "403": {
+                        "description": "The question is not asked by the bot",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table, record, question or reply not found",
                         "schema": {
                             "type": "string"
                         }
@@ -11975,6 +12056,60 @@ const docTemplate = `{
                 }
             }
         },
+        "AttentionInput": {
+            "type": "object",
+            "required": [
+                "options"
+            ],
+            "properties": {
+                "allowText": {
+                    "description": "AllowText allows a text besides the options.",
+                    "type": "boolean"
+                },
+                "askedUserIds": {
+                    "description": "AskedUserIDs are the members who can answer, empty for anyone who can comment.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "deadline": {
+                    "description": "Deadline is when the answer is needed. It is shown to the members, who can still answer after it.",
+                    "type": "string"
+                },
+                "multiple": {
+                    "description": "Multiple allows more than one option.",
+                    "type": "boolean"
+                },
+                "options": {
+                    "description": "Options are 2 to 5 answers to choose from.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AttentionOption"
+                    }
+                }
+            }
+        },
+        "AttentionOption": {
+            "type": "object",
+            "required": [
+                "id",
+                "title"
+            ],
+            "properties": {
+                "description": {
+                    "description": "Description tells more about the option.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID is unique in the question, the position from 1 if not given.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "AuthProviderBrief": {
             "type": "object",
             "required": [
@@ -12208,6 +12343,96 @@ const docTemplate = `{
                 "tableUID": {
                     "description": "TableUID is the table the changeset is applied to.",
                     "type": "string"
+                }
+            }
+        },
+        "CommentAnswers": {
+            "type": "object",
+            "required": [
+                "attentionId",
+                "optionIds"
+            ],
+            "properties": {
+                "attentionId": {
+                    "description": "AttentionID is the comment ID of the question.",
+                    "type": "integer"
+                },
+                "optionIds": {
+                    "description": "OptionIDs are the options chosen, exactly one unless the question allows more.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "text": {
+                    "description": "Text is what the options do not tell, ignored if the question does not allow it.",
+                    "type": "string"
+                }
+            }
+        },
+        "CommentAttention": {
+            "type": "object",
+            "required": [
+                "options",
+                "status"
+            ],
+            "properties": {
+                "allowText": {
+                    "description": "AllowText allows a text besides the options.",
+                    "type": "boolean"
+                },
+                "answerId": {
+                    "description": "AnswerID is the reply answering the question, and AnswerOptionIDs are the options it chose, empty if it is only a text.",
+                    "type": "integer"
+                },
+                "answerOptionIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "askedUserIds": {
+                    "description": "AskedUserIDs are the members who can answer, empty for anyone who can comment.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "deadline": {
+                    "description": "Deadline is when the answer is needed. It is shown to the members, who can still answer after it.",
+                    "type": "string"
+                },
+                "multiple": {
+                    "description": "Multiple allows more than one option.",
+                    "type": "boolean"
+                },
+                "options": {
+                    "description": "Options are 2 to 5 answers to choose from.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AttentionOption"
+                    }
+                },
+                "resolvedAt": {
+                    "type": "string"
+                },
+                "resolvedBy": {
+                    "description": "ResolvedBy is who answered or closed the question.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordWriter"
+                        }
+                    ]
+                },
+                "status": {
+                    "description": "Status is pending until the question is answered, withdrawn or replaced by a newer one.",
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "answered",
+                        "withdrawn",
+                        "replaced"
+                    ]
                 }
             }
         },
@@ -12540,16 +12765,33 @@ const docTemplate = `{
                 "body"
             ],
             "properties": {
+                "answers": {
+                    "description": "Answers answers a pending question. The comment is a reply to it, whose body tells the options chosen and the text.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAnswers"
+                        }
+                    ]
+                },
+                "attention": {
+                    "description": "Attention is the options of the question, only for a question.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/AttentionInput"
+                        }
+                    ]
+                },
                 "body": {
-                    "description": "Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as \u003c@userID\u003e.",
+                    "description": "Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as \u003c@userID\u003e. It is not needed with answers.",
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind is comment by default. The bots write a report with report, whose body tells what is done or needed.",
+                    "description": "Kind is comment by default. The bots write a report with report, whose body tells what is done or needed, and ask a question with attention, whose body\nis the question.",
                     "type": "string",
                     "enum": [
                         "comment",
-                        "report"
+                        "report",
+                        "attention"
                     ]
                 },
                 "replyToId": {
@@ -14363,11 +14605,19 @@ const docTemplate = `{
                     ]
                 },
                 "addressed": {
-                    "description": "Addressed are the bots explicitly requested: mentioned by a comment, or newly put in a member field.",
+                    "description": "Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, or whose question is answered or closed by another.",
                     "type": "array",
                     "items": {
                         "type": "integer"
                     }
+                },
+                "attention": {
+                    "description": "Attention is the end of the question of attention.resolved, whose comment is Comment.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProjectEventAttention"
+                        }
+                    ]
                 },
                 "changes": {
                     "description": "Changes are the fields of a record event: all the non-empty fields when created, the changed fields when updated.",
@@ -14471,6 +14721,27 @@ const docTemplate = `{
                 }
             }
         },
+        "ProjectEventAttention": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "answerId": {
+                    "description": "AnswerID is the comment ID of the reply answering the question, whose comment.created event with the answers comes before this one.",
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "Status is answered, withdrawn by the bot asking it, or replaced by a newer question.",
+                    "type": "string",
+                    "enum": [
+                        "answered",
+                        "withdrawn",
+                        "replaced"
+                    ]
+                }
+            }
+        },
         "ProjectEventChange": {
             "type": "object",
             "required": [
@@ -14512,6 +14783,17 @@ const docTemplate = `{
                 "rootId"
             ],
             "properties": {
+                "answers": {
+                    "$ref": "#/definitions/CommentAnswers"
+                },
+                "attention": {
+                    "description": "Attention is the options and the state of a question, and Answers is the answer of a reply to one.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAttention"
+                        }
+                    ]
+                },
                 "deleted": {
                     "description": "Deleted reports the comment has been deleted, its body is no longer available.",
                     "type": "boolean"
@@ -14821,6 +15103,26 @@ const docTemplate = `{
                 }
             }
         },
+        "RecordAttention": {
+            "type": "object",
+            "required": [
+                "askedUserIds",
+                "commentId"
+            ],
+            "properties": {
+                "askedUserIds": {
+                    "description": "AskedUserIDs are the members who can answer, empty for anyone who can comment.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "commentId": {
+                    "description": "CommentID is the comment ID of the question.",
+                    "type": "integer"
+                }
+            }
+        },
         "RecordChange": {
             "type": "object",
             "required": [
@@ -14880,6 +15182,22 @@ const docTemplate = `{
                 "recordUID"
             ],
             "properties": {
+                "answers": {
+                    "description": "Answers is the answer of a reply to a question, whose body is the same as text. It is absent for the other replies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAnswers"
+                        }
+                    ]
+                },
+                "attention": {
+                    "description": "Attention is the options and the state of a question, whose text is the body. It is absent for the other kinds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAttention"
+                        }
+                    ]
+                },
                 "author": {
                     "description": "Author is the user or the workflow writing the comment.",
                     "allOf": [
@@ -14909,7 +15227,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "kind": {
-                    "description": "Kind is comment, report, or the reserved attention.",
+                    "description": "Kind is comment, report for the reports of the bots about their tasks, or attention for their questions.",
                     "type": "string",
                     "enum": [
                         "comment",
@@ -14956,9 +15274,17 @@ const docTemplate = `{
         "RecordCommentCountsResp": {
             "type": "object",
             "required": [
+                "attentions",
                 "counts"
             ],
             "properties": {
+                "attentions": {
+                    "description": "Attentions are the pending questions keyed by record UID, the records without one are omitted.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/RecordAttention"
+                    }
+                },
                 "counts": {
                     "description": "Counts are the comment counts keyed by record UID, the records without comments are omitted.",
                     "type": "object",
@@ -15047,6 +15373,22 @@ const docTemplate = `{
                 "rootId"
             ],
             "properties": {
+                "answers": {
+                    "description": "Answers is the answer of a reply to a question, absent for the other replies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAnswers"
+                        }
+                    ]
+                },
+                "attention": {
+                    "description": "Attention is the options and the state of a question, absent for the other kinds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAttention"
+                        }
+                    ]
+                },
                 "editedAt": {
                     "type": "string",
                     "x-nullable": true
@@ -15176,6 +15518,15 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "workflowId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ResolveAttention": {
+            "type": "object",
+            "properties": {
+                "answerId": {
+                    "description": "AnswerID is the text reply answering the question, omitted to withdraw the question.",
                     "type": "integer"
                 }
             }
@@ -15501,6 +15852,14 @@ const docTemplate = `{
                 "updatedAt"
             ],
             "properties": {
+                "attention": {
+                    "description": "Attention is the pending question of a bot on the record, absent if there is none; it is always absent for the public shares.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordAttention"
+                        }
+                    ]
+                },
                 "commentCount": {
                     "description": "CommentCount is the number of the comments, absent if none; it is always absent for the public shares.",
                     "type": "integer"

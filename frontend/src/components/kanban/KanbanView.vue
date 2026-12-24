@@ -294,7 +294,7 @@ const singleSelects = computed(() => store.fields.filter(isKanbanGroupField))
           :class="{ dragging: dragRecord === r.uid }"
           @dragstart="onCardDragStart($event, r)"
           @dragend="(dragRecord = null), (overColumn = null)"
-          @open="store.expandRecord(r.uid, allUIDs)"
+          @open="(comments) => store.expandRecord(r.uid, allUIDs, comments)"
         />
         <button v-if="canAdd(col)" class="add-card" @click="addCard(col)"><Plus :size="14" /> {{ t('kanban.newRecord') }}</button>
       </div>

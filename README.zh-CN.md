@@ -38,7 +38,7 @@ Sayrud 是一款可以自己部署的协作式多维表格，用来整理项目�
 - 可配置 OAuth2、OIDC、SAML 单点登录和 LDAP 身份验证，内置 GitHub、Google、Microsoft、Keycloak 等配置模板。
 - 提供 REST API 和 [OpenAPI 描述文件](docs/swagger.yaml)。
 - 内置 [MCP Server](docs/mcp.zh-CN.md)，Claude Code、Cursor、Codex 等 Agent 可以用 Bot 身份读写数据，权限单独控制。
-- 从模板创建 Agent 任务看板：把任务指派给 Bot，跟进它的 Report，优先看到需要自己处理的任务。
+- 从模板创建 Agent 任务看板：把任务指派给 Bot，跟进它的 Report，点一下就能回答它的提问，优先看到需要自己处理的任务。
 
 ## 🚀 部署方式
 

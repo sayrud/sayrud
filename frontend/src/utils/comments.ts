@@ -1,6 +1,7 @@
 import { shallowReactive } from 'vue'
 
 import type { RecordComment } from '@/api/comments'
+import type { RecordAttention } from '@/types/bitable'
 
 /** Matches a mention `<@userID>` of a comment body, the same as collab.MentionPattern of the backend. */
 export const MENTION_PATTERN = /<@(\d{1,16})>/g
@@ -146,6 +147,8 @@ export interface CommentChange {
   action: 'created' | 'updated' | 'deleted'
   comment: RecordComment
   commentCount: number
+  /** The pending question of the record after the change, absent if there is none. */
+  attention?: RecordAttention
 }
 
 /**

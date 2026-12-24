@@ -24,7 +24,7 @@ type Event struct {
 	RecordUID string `json:"recordUID,omitempty"`
 	// Actor is the writer of the event.
 	Actor EventActor `json:"actor"`
-	// Addressed are the bots explicitly requested: mentioned by a comment, or newly put in a member field.
+	// Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, or whose question is answered or closed by another.
 	Addressed []int64 `json:"addressed"`
 	// Summary is the event as text in the language of the request, truncated to 500 characters.
 	Summary string `json:"summary"`
@@ -36,6 +36,8 @@ type Event struct {
 	Changes []*EventChange `json:"changes,omitempty"`
 	// Comment is the current structure of the comment of a comment event.
 	Comment *EventComment `json:"comment,omitempty"`
+	// Attention is the end of the question of attention.resolved, whose comment is Comment.
+	Attention *EventAttention `json:"attention,omitempty"`
 	// Table is the deleted table of table.deleted.
 	Table *EventTable `json:"table,omitempty"`
 } // @name ProjectEvent
@@ -73,9 +75,20 @@ type EventComment struct {
 	EditedAt  *time.Time `json:"editedAt" extensions:"x-nullable"`
 	// Report is the status of a report, absent for the other kinds and the deleted reports.
 	Report *db.CommentReport `json:"report,omitempty"`
+	// Attention is the options and the state of a question, and Answers is the answer of a reply to one.
+	Attention *db.CommentAttention `json:"attention,omitempty"`
+	Answers   *db.CommentAnswers   `json:"answers,omitempty"`
 	// Deleted reports the comment has been deleted, its body is no longer available.
 	Deleted bool `json:"deleted"`
 } // @name ProjectEventComment
+
+// EventAttention is how a question ended.
+type EventAttention struct {
+	// Status is answered, withdrawn by the bot asking it, or replaced by a newer question.
+	Status string `json:"status" enums:"answered,withdrawn,replaced"`
+	// AnswerID is the comment ID of the reply answering the question, whose comment.created event with the answers comes before this one.
+	AnswerID int64 `json:"answerId,omitempty"`
+} // @name ProjectEventAttention
 
 // Mention is a user mentioned by a comment.
 type Mention struct {

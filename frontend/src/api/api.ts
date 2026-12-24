@@ -307,6 +307,27 @@ export interface Attachment {
   url: string;
 }
 
+export interface AttentionInput {
+  /** AllowText allows a text besides the options. */
+  allowText?: boolean;
+  /** AskedUserIDs are the members who can answer, empty for anyone who can comment. */
+  askedUserIds?: number[];
+  /** Deadline is when the answer is needed. It is shown to the members, who can still answer after it. */
+  deadline?: string;
+  /** Multiple allows more than one option. */
+  multiple?: boolean;
+  /** Options are 2 to 5 answers to choose from. */
+  options: AttentionOption[];
+}
+
+export interface AttentionOption {
+  /** Description tells more about the option. */
+  description?: string;
+  /** ID is unique in the question, the position from 1 if not given. */
+  id: string;
+  title: string;
+}
+
 export interface AuthProviderBrief {
   icon: string;
   name: string;
@@ -389,6 +410,36 @@ export interface Changeset {
   signature: string;
   /** TableUID is the table the changeset is applied to. */
   tableUID: string;
+}
+
+export interface CommentAnswers {
+  /** AttentionID is the comment ID of the question. */
+  attentionId: number;
+  /** OptionIDs are the options chosen, exactly one unless the question allows more. */
+  optionIds: string[];
+  /** Text is what the options do not tell, ignored if the question does not allow it. */
+  text?: string;
+}
+
+export interface CommentAttention {
+  /** AllowText allows a text besides the options. */
+  allowText?: boolean;
+  /** AnswerID is the reply answering the question, and AnswerOptionIDs are the options it chose, empty if it is only a text. */
+  answerId?: number;
+  answerOptionIds?: string[];
+  /** AskedUserIDs are the members who can answer, empty for anyone who can comment. */
+  askedUserIds?: number[];
+  /** Deadline is when the answer is needed. It is shown to the members, who can still answer after it. */
+  deadline?: string;
+  /** Multiple allows more than one option. */
+  multiple?: boolean;
+  /** Options are 2 to 5 answers to choose from. */
+  options: AttentionOption[];
+  resolvedAt?: string;
+  /** ResolvedBy is who answered or closed the question. */
+  resolvedBy?: RecordWriter;
+  /** Status is pending until the question is answered, withdrawn or replaced by a newer one. */
+  status: "pending" | "answered" | "withdrawn" | "replaced";
 }
 
 export interface CommentMention {
@@ -511,10 +562,17 @@ export interface CreateRecord {
 }
 
 export interface CreateRecordComment {
-  /** Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as <@userID>. */
+  /** Answers answers a pending question. The comment is a reply to it, whose body tells the options chosen and the text. */
+  answers?: CommentAnswers;
+  /** Attention is the options of the question, only for a question. */
+  attention?: AttentionInput;
+  /** Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as <@userID>. It is not needed with answers. */
   body: string;
-  /** Kind is comment by default. The bots write a report with report, whose body tells what is done or needed. */
-  kind?: "comment" | "report";
+  /**
+   * Kind is comment by default. The bots write a report with report, whose body tells what is done or needed, and ask a question with attention, whose body
+   * is the question.
+   */
+  kind?: "comment" | "report" | "attention";
   /** ReplyToID is the comment of the record replied to, omitted for a root comment. */
   replyToId?: number;
   /** Report is the status of the task, only for a report. */
@@ -1137,8 +1195,10 @@ export interface Project {
 export interface ProjectEvent {
   /** Actor is the writer of the event. */
   actor: ProjectEventActor;
-  /** Addressed are the bots explicitly requested: mentioned by a comment, or newly put in a member field. */
+  /** Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, or whose question is answered or closed by another. */
   addressed: number[];
+  /** Attention is the end of the question of attention.resolved, whose comment is Comment. */
+  attention?: ProjectEventAttention;
   /** Changes are the fields of a record event: all the non-empty fields when created, the changed fields when updated. */
   changes?: ProjectEventChange[];
   /** Comment is the current structure of the comment of a comment event. */
@@ -1185,6 +1245,13 @@ export interface ProjectEventActor {
   workflowId?: number;
 }
 
+export interface ProjectEventAttention {
+  /** AnswerID is the comment ID of the reply answering the question, whose comment.created event with the answers comes before this one. */
+  answerId?: number;
+  /** Status is answered, withdrawn by the bot asking it, or replaced by a newer question. */
+  status: "answered" | "withdrawn" | "replaced";
+}
+
 export interface ProjectEventChange {
   fieldLabel: string;
   fieldType: string;
@@ -1198,6 +1265,9 @@ export interface ProjectEventChange {
 }
 
 export interface ProjectEventComment {
+  answers?: CommentAnswers;
+  /** Attention is the options and the state of a question, and Answers is the answer of a reply to one. */
+  attention?: CommentAttention;
   /** Deleted reports the comment has been deleted, its body is no longer available. */
   deleted: boolean;
   editedAt?: string | null;
@@ -1295,6 +1365,13 @@ export interface QueryRecordsSort {
   order?: "asc" | "desc";
 }
 
+export interface RecordAttention {
+  /** AskedUserIDs are the members who can answer, empty for anyone who can comment. */
+  askedUserIds: number[];
+  /** CommentID is the comment ID of the question. */
+  commentId: number;
+}
+
 export interface RecordChange {
   /** Actor is the user or the workflow making the change, absent if unknown. */
   actor?: RecordWriter;
@@ -1309,6 +1386,10 @@ export interface RecordChange {
 }
 
 export interface RecordComment {
+  /** Answers is the answer of a reply to a question, whose body is the same as text. It is absent for the other replies. */
+  answers?: CommentAnswers;
+  /** Attention is the options and the state of a question, whose text is the body. It is absent for the other kinds. */
+  attention?: CommentAttention;
   /** Author is the user or the workflow writing the comment. */
   author: RecordWriter;
   /** Body is the Markdown text with mentions as `<@userID>`, empty if deleted. */
@@ -1321,7 +1402,7 @@ export interface RecordComment {
   editedAt?: string;
   /** ID is the comment ID, used to reply to, edit and delete it. */
   id: number;
-  /** Kind is comment, report, or the reserved attention. */
+  /** Kind is comment, report for the reports of the bots about their tasks, or attention for their questions. */
   kind: "comment" | "report" | "attention";
   /** Mentions are the users mentioned by the body. */
   mentions: CommentMention[];
@@ -1338,6 +1419,8 @@ export interface RecordComment {
 }
 
 export interface RecordCommentCountsResp {
+  /** Attentions are the pending questions keyed by record UID, the records without one are omitted. */
+  attentions: Record<string, RecordAttention>;
   /** Counts are the comment counts keyed by record UID, the records without comments are omitted. */
   counts: Record<string, number>;
 }
@@ -1366,6 +1449,10 @@ export interface RecordTimelineChange {
 }
 
 export interface RecordTimelineComment {
+  /** Answers is the answer of a reply to a question, absent for the other replies. */
+  answers?: CommentAnswers;
+  /** Attention is the options and the state of a question, absent for the other kinds. */
+  attention?: CommentAttention;
   editedAt?: string | null;
   id: number;
   kind: "comment" | "report" | "attention";
@@ -1407,6 +1494,11 @@ export interface RecordTimelineResp {
 export interface RecordWriter {
   userId?: number;
   workflowId?: number;
+}
+
+export interface ResolveAttention {
+  /** AnswerID is the text reply answering the question, omitted to withdraw the question. */
+  answerId?: number;
 }
 
 export interface ResolveFieldOptions {
@@ -1509,6 +1601,8 @@ export interface SLField {
 }
 
 export interface SLRecord {
+  /** Attention is the pending question of a bot on the record, absent if there is none; it is always absent for the public shares. */
+  attention?: RecordAttention;
   /** CommentCount is the number of the comments, absent if none; it is always absent for the public shares. */
   commentCount?: number;
   /** CreatedAt is the creation time, the values of the created_at fields. */
@@ -3080,6 +3174,8 @@ export type GetRecordCommentData = RecordComment;
 export type UpdateRecordCommentData = RecordComment;
 
 export type DeleteRecordCommentData = any;
+
+export type ResolveRecordAttentionData = RecordComment;
 
 export type GetRecordTimelineData = RecordTimelineResp;
 
@@ -5945,7 +6041,7 @@ export class Api<
       }),
 
     /**
-     * @description Return the comment counts of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.
+     * @description Return the comment counts and the pending questions of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.
      *
      * @tags Record comments
      * @name ListRecordCommentCounts
@@ -6447,7 +6543,7 @@ export class Api<
       }),
 
     /**
-     * @description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots. Mention a member with <@userID>, the online members mentioned are told over WebSocket. The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage, the latest report and the outcome of the record in the same transaction, and it can not be edited afterwards.
+     * @description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots. Mention a member with <@userID>, the online members mentioned are told over WebSocket. The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage, the latest report and the outcome of the record in the same transaction. They ask questions with attention as well: a record has one pending question at most, a newer one replaces it, and its task waits for the answer. A question is answered by a reply with answers, only by the members asked if there are any, and only the first answer counts. The reports, the questions and the answers can not be edited afterwards.
      *
      * @tags Record comments
      * @name CreateRecordComment
@@ -6497,7 +6593,7 @@ export class Api<
       }),
 
     /**
-     * @description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports can not be edited.
+     * @description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports, the questions and the answers can not be edited.
      *
      * @tags Record comments
      * @name UpdateRecordComment
@@ -6543,6 +6639,33 @@ export class Api<
         path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/comments/${commentId}`,
         method: "DELETE",
         secure: true,
+        ...params,
+      }),
+
+    /**
+     * @description Close the pending question of the bot: it is answered by the text reply of answerId, or withdrawn without it. The task goes back to the stage before the question. A question closed before is returned as it is.
+     *
+     * @tags Record comments
+     * @name ResolveRecordAttention
+     * @summary Close a question
+     * @request POST:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/comments/{commentID}/resolve
+     * @secure
+     */
+    resolveRecordAttention: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      commentId: number,
+      data: ResolveAttention,
+      params: RequestParams = {},
+    ) =>
+      this.request<ResolveRecordAttentionData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/comments/${commentId}/resolve`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
         ...params,
       }),
 

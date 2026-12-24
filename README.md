@@ -41,7 +41,8 @@ Sayrud is a self-hosted collaborative spreadsheet database for organizing shared
 - REST API with an [OpenAPI specification](docs/swagger.yaml).
 - Built-in [MCP server](docs/mcp.md), so that agents such as Claude Code, Cursor, and Codex read and write your data as bots
   with their own permissions.
-- Agent task boards from a template: assign tasks to bots, follow their reports, and see first the tasks waiting for you.
+- Agent task boards from a template: assign tasks to bots, follow their reports, answer their questions with a click, and see
+  first the tasks waiting for you.
 
 ## 🚀 Deployment
 

@@ -28,8 +28,8 @@ var (
 	ErrCommentDeleted = errors.New("the comment has been deleted")
 	// ErrInvalidMention means a mentioned user is not a member of the project.
 	ErrInvalidMention = errors.New("invalid mention")
-	// ErrReportNotEditable means the comment is a report, by which the task has been updated.
-	ErrReportNotEditable = errors.New("the report can not be edited")
+	// ErrCommentNotEditable means the comment is a report, a question or an answer, by which the record has been updated.
+	ErrCommentNotEditable = errors.New("the comment can not be edited")
 )
 
 // MentionPattern matches a mention `<@userID>` in a comment body, the ID does not change when the user is renamed.
@@ -64,10 +64,14 @@ type Comment struct {
 	RootID int64 `json:"rootId,omitempty"`
 	// ReplyToID is the comment replied to, 0 for the roots.
 	ReplyToID int64 `json:"replyToId,omitempty"`
-	// Kind is comment, report, or the reserved attention.
+	// Kind is comment, report for the reports of the bots about their tasks, or attention for their questions.
 	Kind string `json:"kind" enums:"comment,report,attention"`
 	// Report is the status of a report, absent for the other kinds.
 	Report *db.CommentReport `json:"report,omitempty"`
+	// Attention is the options and the state of a question, whose text is the body. It is absent for the other kinds.
+	Attention *db.CommentAttention `json:"attention,omitempty"`
+	// Answers is the answer of a reply to a question, whose body is the same as text. It is absent for the other replies.
+	Answers *db.CommentAnswers `json:"answers,omitempty"`
 	// Mentions are the users mentioned by the body.
 	Mentions []db.CommentMention `json:"mentions"`
 	// Deleted marks the placeholder of a deleted root comment which still has replies.
@@ -86,6 +90,7 @@ func NewComment(recordUID string, c *db.SLRecordComment) *Comment {
 	if mentions == nil {
 		mentions = []db.CommentMention{}
 	}
+	content := c.Content()
 	return &Comment{
 		ID:        c.ID,
 		RecordUID: recordUID,
@@ -94,7 +99,9 @@ func NewComment(recordUID string, c *db.SLRecordComment) *Comment {
 		RootID:    c.RootID,
 		ReplyToID: c.ReplyToID,
 		Kind:      string(c.Kind),
-		Report:    c.Report(),
+		Report:    content.Report,
+		Attention: content.Attention,
+		Answers:   content.Answers,
 		Mentions:  mentions,
 		Deleted:   c.DeletedAt != nil,
 		EditedAt:  c.EditedAt,
@@ -108,6 +115,8 @@ type commentChangedData struct {
 	Action       string   `json:"action"`
 	Comment      *Comment `json:"comment"`
 	CommentCount int64    `json:"commentCount"`
+	// Attention is the pending question of the record after the change, absent if there is none.
+	Attention *db.RecordAttention `json:"attention,omitempty"`
 }
 
 type mentionedData struct {
@@ -161,6 +170,7 @@ func (n *commentNotice) changedMessage() []byte {
 		Action:       n.action,
 		Comment:      NewComment(n.record.UID, n.comment),
 		CommentCount: n.record.CommentCount,
+		Attention:    n.record.Attention,
 	})
 }
 
@@ -235,8 +245,12 @@ type CommentOptions struct {
 	Body string
 	// ReplyToID is the live comment of the same record replied to, 0 for a root comment.
 	ReplyToID int64
-	// Report is the status of a report, nil for a plain comment.
-	Report *db.CommentReport
+	// Report, Attention and Answers make the comment a report, a question or an answer, at most one of them is set.
+	Report    *db.CommentReport
+	Attention *db.CommentAttention
+	Answers   *db.CommentAnswers
+	// ResumeStage is the stage which the task goes back to after the question.
+	ResumeStage db.TaskStage
 }
 
 // createComment creates the comment in the transaction and enqueues the workflows it triggers.
@@ -275,12 +289,22 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, events *txEvents, 
 		Kind:       db.SLRecordCommentKindComment,
 		Mentions:   mentions,
 	}
-	if opts.Report != nil {
+	switch {
+	case opts.Report != nil:
 		options.Kind, options.Payload = db.SLRecordCommentKindReport, &db.CommentPayload{Report: opts.Report}
+	case opts.Attention != nil:
+		options.Kind, options.Payload = db.SLRecordCommentKindAttention, &db.CommentPayload{Attention: opts.Attention, ResumeStage: opts.ResumeStage}
+	case opts.Answers != nil:
+		options.Payload = &db.CommentPayload{Answers: opts.Answers}
 	}
 	comment, err := comments.Create(ctx, options)
 	if err != nil {
 		return nil, false, err
+	}
+	if opts.Attention != nil {
+		if err := db.NewSLRecordsStore(tx).SetAttention(ctx, record.ID, &db.RecordAttention{CommentID: comment.ID, AskedUserIDs: append([]int64{}, opts.Attention.AskedUserIDs...)}); err != nil {
+			return nil, false, err
+		}
 	}
 	latest, err := db.NewSLRecordsStore(tx).GetByID(ctx, record.ID)
 	if err != nil {
@@ -288,7 +312,7 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, events *txEvents, 
 	}
 
 	queued := false
-	// The reports are frequent and the comment triggers are for the discussions, the record triggers follow the stage of the task.
+	// The comment triggers are for the discussions. The reports are frequent, and the record triggers follow the stage of the task.
 	if h.workflows != nil && project != nil && comment.Kind == db.SLRecordCommentKindComment {
 		n, err := h.workflows.CommentCreated(ctx, tx, project, table, origin, CommentEvent{
 			Record:  latest,
@@ -300,7 +324,11 @@ func (h *Hub) createComment(ctx context.Context, tx *gorm.DB, events *txEvents, 
 		queued = n > 0
 	}
 	events.comment(db.EventCommentCreated, table, record.UID, origin, comment, nil)
-	return newCommentNotice(project, table, latest, CommentCreated, comment, newlyMentioned(mentions, nil, author)), queued, nil
+	told := newlyMentioned(mentions, nil, author)
+	if opts.Attention != nil {
+		told = lo.Union(told, opts.Attention.AskedUserIDs)
+	}
+	return newCommentNotice(project, table, latest, CommentCreated, comment, told), queued, nil
 }
 
 // CreateComment creates a comment on the record by the writer of origin, enqueues the workflows it triggers in the same transaction,
@@ -323,7 +351,7 @@ func (h *Hub) CreateComment(ctx context.Context, project *db.Project, table *db.
 }
 
 // UpdateComment replaces the body of the live comment by origin and parses its mentions again, the users newly mentioned are told.
-// It returns ErrCommentDeleted if the comment has been deleted, ErrReportNotEditable if it is a report, and the same errors as CreateComment for the body.
+// It returns ErrCommentDeleted if the comment has been deleted, ErrCommentNotEditable if it is a report, a question or an answer, and the same errors as CreateComment for the body.
 func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, commentID int64, body string) (*Comment, error) {
 	var notice *commentNotice
 	events := newTxEvents(table.ProjectID)
@@ -339,8 +367,8 @@ func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.
 		if previous.DeletedAt != nil {
 			return ErrCommentDeleted
 		}
-		if previous.Kind == db.SLRecordCommentKindReport {
-			return ErrReportNotEditable
+		if len(previous.Payload) > 0 {
+			return ErrCommentNotEditable
 		}
 		mentions, err := parseMentions(ctx, tx, table.ProjectID, body, previous.Mentions)
 		if err != nil {
@@ -370,8 +398,11 @@ func (h *Hub) UpdateComment(ctx context.Context, project *db.Project, table *db.
 	return NewComment(record.UID, notice.comment), nil
 }
 
-// DeleteComment deletes the comment by origin, a deleted root with live replies stays as a placeholder.
+// DeleteComment deletes the comment by origin, a deleted root with live replies stays as a placeholder. A pending question is withdrawn first.
 func (h *Hub) DeleteComment(ctx context.Context, project *db.Project, table *db.SLTable, record *db.SLRecord, origin Origin, commentID int64) error {
+	if err := h.withdrawAttention(ctx, project, table, record, origin, commentID); err != nil {
+		return errors.Wrap(err, "withdraw attention")
+	}
 	var notice *commentNotice
 	events := newTxEvents(table.ProjectID)
 	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {

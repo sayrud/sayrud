@@ -1115,6 +1115,18 @@ const es: typeof zhCN = {
     ended: 'Finalizado',
     earlier: '{n} avance anterior | {n} avances anteriores',
   },
+  attention: {
+    pending: 'Espera respuesta',
+    answered: 'Respondida',
+    withdrawn: 'Retirada',
+    replaced: 'Reemplazada',
+    asks: '{name} pregunta',
+    multiple: 'Elige una o varias',
+    deadline: 'Responder antes de {time}',
+    text: 'Algo que añadir (opcional)',
+    answer: 'Responder',
+    waitingFor: 'Esperando la respuesta de {names}',
+  },
   import: {
     menuNewTable: 'Importar Excel / CSV',
     menuToTable: 'Importar datos',

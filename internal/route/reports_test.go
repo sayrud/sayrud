@@ -117,7 +117,7 @@ func TestAgentTasks(t *testing.T) {
 	}
 	code, body = send(f.botAll, http.MethodPut, fmt.Sprintf("%s/%d", comments, id), args{"body": "edited"}, nil)
 	assert.Equal(t, http.StatusBadRequest, code)
-	assert.Contains(t, body, "Reports can not be edited")
+	assert.Contains(t, body, "questions and answers can not be edited")
 	require.NoError(t, db.ProjectMembers.Set(ctx, f.project.ID, f.bot.ID, db.ProjectRoleViewer))
 	code, _ = send(f.botAll, http.MethodPost, comments, comment("ready"), nil)
 	assert.Equal(t, http.StatusForbidden, code, "a report changes the record")

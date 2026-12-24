@@ -1115,6 +1115,18 @@ const ja: typeof zhCN = {
     ended: '終了',
     earlier: '以前の進捗 {n} 件',
   },
+  attention: {
+    pending: '回答待ち',
+    answered: '回答済み',
+    withdrawn: '取り下げ済み',
+    replaced: '置き換え済み',
+    asks: '{name} からの質問',
+    multiple: '複数選択可',
+    deadline: '{time} までに回答',
+    text: '補足（任意）',
+    answer: '回答',
+    waitingFor: '{names} の回答待ち',
+  },
   import: {
     menuNewTable: 'Excel / CSV をインポート',
     menuToTable: 'データをインポート',
