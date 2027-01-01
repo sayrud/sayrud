@@ -1,7 +1,9 @@
+import { shallowReactive } from 'vue'
+
 import type { CommentAttention } from '@/api/api'
 import type { RecordComment } from '@/api/comments'
 import { t } from '../i18n/translate.ts'
-import { directory, userName, workflowName } from './directory.ts'
+import { userName, workflowName } from './directory.ts'
 
 type AttentionStatus = CommentAttention['status']
 
@@ -26,12 +28,19 @@ function authorOf(writer: CommentAttention['resolvedBy']): string {
   return writer?.workflowId ? (workflowName(writer.workflowId) ?? '') : userName(writer?.userId ?? 0)
 }
 
+export interface AnswerDraft {
+  chosen: string[]
+  text: string
+}
+
+/** The unsent answers keyed by user ID and question ID, kept while the page is open. */
+export const answerDrafts = shallowReactive(new Map<string, AnswerDraft>())
+
 /** Names of the members asked, empty if anyone can answer. */
 export const askedNames = (ids: number[] | undefined) => (ids ?? []).map(userName).filter(Boolean).join(t('writers.separator'))
 
-/** Whether the signed-in user can answer the question. */
-export function canAnswer(comment: RecordComment): boolean {
-  const { currentUserId } = directory.value
+/** Whether the user can answer the question. */
+export function canAnswer(comment: RecordComment, userId: number | undefined): boolean {
   const asked = comment.attention?.askedUserIds ?? []
-  return !!currentUserId && currentUserId !== comment.author.userId && (!asked.length || asked.includes(currentUserId))
+  return !!userId && userId !== comment.author.userId && (!asked.length || asked.includes(userId))
 }

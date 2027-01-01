@@ -21,13 +21,13 @@ type NotificationsStore interface {
 	Notify(ctx context.Context, list []*Notification) error
 	// Close marks the matching open notifications as done, and returns the users they belong to.
 	Close(ctx context.Context, opts CloseNotificationsOptions) ([]int64, error)
-	// ListRecords returns the records with open notifications of the user, or with done ones, along with the total count. The ones needing an action come first,
-	// then the latest. The deleted records and the ones the user can no longer access are left out, here and below.
+	// ListRecords returns the records with the notifications of the user matching the filter, along with the total count. The latest come first, after the ones
+	// needing an action if only the open ones are listed. The deleted records and the ones the user can no longer access are left out, here and below.
 	ListRecords(ctx context.Context, opts ListNotifiedRecordsOptions) ([]*NotifiedRecord, int64, error)
 	// CountRecords returns the number of the records with open notifications of the user.
 	CountRecords(ctx context.Context, userID int64) (int64, error)
-	// ListByRecords returns the notifications of the user on the records, either the open or the done ones.
-	ListByRecords(ctx context.Context, userID int64, recordIDs []int64, done bool) ([]*Notification, error)
+	// ListByRecords returns the notifications of the user on the records matching the filter.
+	ListByRecords(ctx context.Context, userID int64, recordIDs []int64, filter NotificationFilter) ([]*Notification, error)
 	// ListUnread returns at most limit records with open notifications of the user which are done once the record is opened, without the total count.
 	ListUnread(ctx context.Context, userID int64, limit int) ([]*NotifiedRecord, error)
 	// ClaimDue returns the open notifications to email of a user with any due by now, nil if there is none. They are leased until the time: the other instances
@@ -70,6 +70,30 @@ func (t NotificationType) NeedsAction() bool {
 	return lo.Contains(notificationActions, t)
 }
 
+// NotificationFilter is which notifications of a user to list.
+type NotificationFilter string
+
+const (
+	// NotificationFilterUnread are the open ones, as is any other value.
+	NotificationFilterUnread NotificationFilter = "unread"
+	// NotificationFilterAll are the open and the done ones.
+	NotificationFilterAll NotificationFilter = "all"
+	// NotificationFilterMentioned are the comments to the user, the mentions and the questions, both open and done.
+	NotificationFilterMentioned NotificationFilter = "mentioned"
+)
+
+// where restricts the query of the notifications named n.
+func (f NotificationFilter) where(q *gorm.DB) *gorm.DB {
+	switch f {
+	case NotificationFilterAll:
+		return q
+	case NotificationFilterMentioned:
+		return q.Where("n.type IN ?", []NotificationType{NotificationMentioned, NotificationAsked})
+	default:
+		return q.Where("n.done_at IS NULL")
+	}
+}
+
 // Notification tells a user of a record.
 type Notification struct {
 	// ID is the primary key.
@@ -108,7 +132,7 @@ type NotifiedRecord struct {
 	SLRecordID int64
 	TableUID   string
 	RecordUID  string
-	// NeedsAction reports whether any of the notifications does.
+	// NeedsAction reports whether any of the open notifications does.
 	NeedsAction bool
 	// LatestAt is the time of the latest one.
 	LatestAt time.Time
@@ -129,10 +153,9 @@ type ListNotifiedRecordsOptions struct {
 	UserID int64
 	// RecordIDs restricts the records if not empty.
 	RecordIDs []int64
-	// Done lists the notifications which are done instead of the open ones, the latest done first.
-	Done   bool
-	Limit  int
-	Offset int
+	Filter    NotificationFilter
+	Limit     int
+	Offset    int
 }
 
 type notifications struct {
@@ -193,24 +216,24 @@ func (db *notifications) visible(ctx context.Context, userID int64) *gorm.DB {
 }
 
 func (db *notifications) ListRecords(ctx context.Context, opts ListNotifiedRecordsOptions) ([]*NotifiedRecord, int64, error) {
-	q := db.visible(ctx, opts.UserID)
+	q := opts.Filter.where(db.visible(ctx, opts.UserID))
 	if len(opts.RecordIDs) > 0 {
 		q = q.Where("n.sl_record_id IN ?", opts.RecordIDs)
 	}
-	order := "needs_action DESC, latest_at DESC, sl_record_id DESC"
-	latest := "MAX(n.created_at)"
-	if opts.Done {
-		q, order, latest = q.Where("n.done_at IS NOT NULL"), "latest_at DESC, sl_record_id DESC", "MAX(n.done_at)"
-	} else {
-		q = q.Where("n.done_at IS NULL")
+	order := "latest_at DESC, sl_record_id DESC"
+	// The done ones keep their places among the others.
+	if opts.Filter != NotificationFilterAll && opts.Filter != NotificationFilterMentioned {
+		order = "needs_action DESC, " + order
 	}
 	var total int64
 	if err := q.Session(&gorm.Session{}).Distinct("n.sl_record_id").Count(&total).Error; err != nil {
 		return nil, 0, errors.Wrap(err, "count")
 	}
 	var records []*NotifiedRecord
-	if err := q.Select("n.project_id, n.sl_table_id, n.sl_record_id, t.uid AS table_uid, r.uid AS record_uid, bool_or(n.type IN ?) AS needs_action, "+latest+" AS latest_at", notificationActions).
-		Group("n.project_id, n.sl_table_id, n.sl_record_id, t.uid, r.uid").Order(order).Limit(opts.Limit).Offset(opts.Offset).Scan(&records).Error; err != nil {
+	if err := q.Select("n.project_id, n.sl_table_id, n.sl_record_id, t.uid AS table_uid, r.uid AS record_uid, "+
+		"bool_or(n.done_at IS NULL AND n.type IN ?) AS needs_action, MAX(n.created_at) AS latest_at", notificationActions).
+		Group("n.project_id, n.sl_table_id, n.sl_record_id, t.uid, r.uid").
+		Order(order).Limit(opts.Limit).Offset(opts.Offset).Scan(&records).Error; err != nil {
 		return nil, 0, errors.Wrap(err, "scan")
 	}
 	return records, total, nil
@@ -224,13 +247,13 @@ func (db *notifications) CountRecords(ctx context.Context, userID int64) (int64,
 	return count, nil
 }
 
-func (db *notifications) ListByRecords(ctx context.Context, userID int64, recordIDs []int64, done bool) ([]*Notification, error) {
+func (db *notifications) ListByRecords(ctx context.Context, userID int64, recordIDs []int64, filter NotificationFilter) ([]*Notification, error) {
 	var list []*Notification
 	if len(recordIDs) == 0 {
 		return list, nil
 	}
-	if err := db.WithContext(ctx).Where("user_id = ? AND sl_record_id IN ?", userID, recordIDs).
-		Where(lo.Ternary(done, "done_at IS NOT NULL", "done_at IS NULL")).Order("created_at DESC, id DESC").Find(&list).Error; err != nil {
+	if err := filter.where(db.WithContext(ctx).Table("notifications n")).Where("n.user_id = ? AND n.sl_record_id IN ?", userID, recordIDs).
+		Order("n.created_at DESC, n.id DESC").Find(&list).Error; err != nil {
 		return nil, errors.Wrap(err, "find")
 	}
 	return list, nil

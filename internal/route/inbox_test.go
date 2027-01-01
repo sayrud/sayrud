@@ -48,7 +48,7 @@ func TestInbox(t *testing.T) {
 		var inbox dto.InboxResp
 		send(signedIn, http.MethodGet, "/_/inbox"+query, nil, &inbox)
 		return inbox, lo.Map(inbox.Items, func(item *dto.InboxItem, _ int) string {
-			return item.Title + ":" + strings.Join(lo.Map(item.Reasons, func(r *dto.InboxReason, _ int) string { return string(r.Type) }), ",")
+			return item.Title + ":" + strings.Join(lo.Map(item.Reasons, func(r *dto.InboxReason, _ int) string { return string(r.Type) + lo.Ternary(r.Unread, "", " read") }), ",")
 		})
 	}
 	count := func() (int64, []string) {
@@ -123,6 +123,8 @@ func TestInbox(t *testing.T) {
 	assert.JSONEq(t, `{}`, string(next(collab.MessageInbox)))
 	_, items = list("")
 	assert.Equal(t, []string{"Login:asked", "Search:mentioned"}, items)
+	_, items = list("?filter=all")
+	assert.Equal(t, []string{"Search:mentioned", "Login:asked,mentioned read"}, items)
 	done(args{})
 	next(collab.MessageInbox)
 	n, unread = count()
@@ -135,8 +137,13 @@ func TestInbox(t *testing.T) {
 	next(collab.MessageInbox)
 	n, _ = count()
 	assert.Zero(t, n)
-	_, items = list("?done=true")
-	assert.Equal(t, []string{"Login:asked,mentioned", "Search:mentioned"}, items)
+	_, items = list("?filter=unread")
+	assert.Empty(t, items)
+	for _, filter := range []string{"all", "mentioned"} {
+		inbox, items = list("?filter=" + filter)
+		assert.Equal(t, []string{"Search:mentioned read", "Login:mentioned read,asked read"}, items, filter)
+		assert.Equal(t, int64(2), inbox.Total)
+	}
 
 	// It is only for the people signed in, each with their own.
 	for _, path := range []string{"/_/inbox", "/_/inbox/count", "/_/inbox/ws"} {

@@ -18,8 +18,10 @@ export const useInboxStore = defineStore('inbox', () => {
   const count = ref(0)
   /** Keys of the records with anything that is done once they are opened. */
   const unread = shallowRef<ReadonlySet<string>>(new Set())
-  /** Grows with every change, for the page to read the inbox again. */
+  /** Grows with every change, for the drawer to read the inbox again. */
   const version = ref(0)
+  /** Whether the drawer with the notifications is open. */
+  const drawer = ref(false)
   /** The record open in front of the user, what is new there is read at once. */
   const viewing = shallowRef<InboxRecord | null>(null)
 
@@ -65,8 +67,8 @@ export const useInboxStore = defineStore('inbox', () => {
 
   function onMessage({ notices = [], more = 0 }: InboxMessage) {
     void refresh()
-    // Nobody would see them on a hidden page, and the page of the inbox and the record itself show what is new.
-    if (!visible.value || router.currentRoute.value.name === 'inbox') return
+    // Nobody would see them on a hidden page, and the drawer and the record itself show what is new.
+    if (!visible.value || drawer.value) return
     for (const notice of notices) if (!viewing.value || keyOf(viewing.value) !== keyOf(notice)) show(notice, more)
   }
 
@@ -87,8 +89,9 @@ export const useInboxStore = defineStore('inbox', () => {
         size: 'mini',
         onClick: () => {
           Notification.remove(id)
-          if (more) void router.push({ name: 'inbox' })
-          else open(notice)
+          if (!more) open(notice)
+          else if (router.currentRoute.value.meta.inbox) drawer.value = true
+          else void router.push({ name: 'inbox' })
         },
       }, () => t('inbox.view')),
     })
@@ -99,7 +102,10 @@ export const useInboxStore = defineStore('inbox', () => {
     socket = null
     count.value = 0
     unread.value = new Set()
-    if (!id) return
+    if (!id) {
+      drawer.value = false
+      return
+    }
     socket = new ServerSocket('/inbox/ws')
     // The changes missed while offline are not replayed.
     socket.on('open', () => void refresh())
@@ -107,10 +113,24 @@ export const useInboxStore = defineStore('inbox', () => {
     socket.connect()
   }, { immediate: true })
 
+  watch(drawer, (open) => {
+    // The drawer tells the same, and would be covered.
+    if (open) Notification.clear()
+  })
+
   watch([viewing, visible, unread], () => {
     const record = viewing.value
     if (record && visible.value && unread.value.has(keyOf(record))) void done(record, true).catch(() => undefined)
   })
 
-  return { count, unread, version, viewing, refresh, done, open }
+  // Only the pages with the button of the inbox have the drawer, the link in the emails opens it on the home page.
+  watch(router.currentRoute, (route) => {
+    if (!route.meta.inbox) drawer.value = false
+    else if (route.name === 'inbox') {
+      drawer.value = true
+      void router.replace({ name: 'home' })
+    }
+  }, { immediate: true })
+
+  return { count, unread, version, drawer, viewing, refresh, done, open }
 })

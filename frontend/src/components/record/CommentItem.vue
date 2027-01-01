@@ -10,6 +10,7 @@ import UserAvatar from '@/components/common/UserAvatar.vue'
 import LinkTag from '@/components/cell/LinkTag.vue'
 import { userName, userOf, workflowName } from '@/utils/directory'
 import { ATTENTION_COLORS, attentionLabel } from '@/utils/attention'
+import { shortTime } from '@/utils/format'
 import { REPORT_COLORS, reportLabel } from '@/utils/reports'
 
 const props = defineProps<{
@@ -29,10 +30,6 @@ const author = computed(() => (workflowId.value ? undefined : userOf(props.comme
 const name = computed(() => {
   if (workflowId.value) return workflowName(workflowId.value) || t('member.deletedWorkflow')
   return author.value?.user.userName || t('member.unknown')
-})
-const time = computed(() => {
-  const d = dayjs(props.comment.createdAt)
-  return d.format(d.isSame(dayjs(), 'year') ? 'MM/DD HH:mm' : 'YYYY/MM/DD HH:mm')
 })
 const mentionName = (id: number) => userName(id)
 </script>
@@ -58,7 +55,7 @@ const mentionName = (id: number) => userName(id)
         <a-tag v-if="comment.attention" size="small" :color="ATTENTION_COLORS[comment.attention.status]" :bordered="false" class="attention-tag">
           <span class="ellipsis" :title="attentionLabel(comment.attention)">{{ attentionLabel(comment.attention) }}</span>
         </a-tag>
-        <span class="time">{{ time }}</span>
+        <span class="time">{{ shortTime(comment.createdAt) }}</span>
         <a-tooltip v-if="comment.editedAt" :content="dayjs(comment.editedAt).format('YYYY/MM/DD HH:mm')" mini>
           <span class="time">{{ t('comments.edited') }}</span>
         </a-tooltip>

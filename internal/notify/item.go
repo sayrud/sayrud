@@ -20,7 +20,7 @@ type Item struct {
 	Record  *db.SLRecord
 	// Title is the text of the primary field.
 	Title string
-	// Reasons are its notifications, the ones needing an action first.
+	// Reasons are its notifications, the open ones with the ones needing an action first, and then the latest done ones.
 	Reasons []*Reason
 	// Directory names the people and the workflows of the project.
 	Directory *routeutil.Directory
@@ -33,6 +33,19 @@ type Reason struct {
 	StageName string
 	// Comment is the mention, the question or the report, nil if there is none.
 	Comment *db.SLRecordComment
+}
+
+func compareReasons(a, b *Reason) int {
+	switch {
+	case a.DoneAt != nil && b.DoneAt != nil:
+		return b.CreatedAt.Compare(a.CreatedAt)
+	case a.DoneAt != nil:
+		return 1
+	case b.DoneAt != nil:
+		return -1
+	default:
+		return slices.Index(db.NotificationTypes, a.Type) - slices.Index(db.NotificationTypes, b.Type)
+	}
 }
 
 // Load returns the records with the notifications about them in the given order. The ones deleted in the meantime are left out.
@@ -86,9 +99,7 @@ func Load(ctx context.Context, tx *gorm.DB, records []*db.NotifiedRecord, notifi
 				}
 				item.Reasons = append(item.Reasons, reason)
 			}
-			slices.SortFunc(item.Reasons, func(a, b *Reason) int {
-				return slices.Index(db.NotificationTypes, a.Type) - slices.Index(db.NotificationTypes, b.Type)
-			})
+			slices.SortFunc(item.Reasons, compareReasons)
 			items[row.ID] = item
 		}
 	}

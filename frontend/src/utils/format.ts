@@ -62,6 +62,12 @@ export function formatDate(value: string | null | undefined, format: string, wit
   return d.format(withTime ? `${format} HH:mm:ss` : format)
 }
 
+/** The time of a comment, a change or a notification, without the year if it is this one. */
+export function shortTime(at: string): string {
+  const d = dayjs(at)
+  return d.format(d.isSame(dayjs(), 'year') ? 'MM/DD HH:mm' : 'YYYY/MM/DD HH:mm')
+}
+
 export function parseDate(text: string): string | null {
   const t = text.trim()
   if (!t) return null

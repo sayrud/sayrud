@@ -18,14 +18,17 @@ declare module 'vue-router' {
     wide?: boolean
     /** Kind of the packages listed by the Sayrud Hub catalog page. */
     hubKind?: HubKind
+    /** Height of the header with the button of the inbox, whose drawer opens below it. The other pages have no drawer. */
+    inbox?: number
   }
 }
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', name: 'home', component: () => import('@/pages/HomePage.vue') },
-    { path: '/inbox', name: 'inbox', component: () => import('@/pages/InboxPage.vue') },
+    { path: '/', name: 'home', component: () => import('@/pages/HomePage.vue'), meta: { inbox: 56 } },
+    // Linked by the emails, the home page with the drawer open.
+    { path: '/inbox', name: 'inbox', component: () => import('@/pages/HomePage.vue'), meta: { inbox: 56 } },
     {
       path: '/share/:shareToken/:tableUID?/:viewUID?',
       name: 'shared-base',
@@ -36,23 +39,25 @@ const router = createRouter({
       path: '/base/:projectUID/workflow/:workflowUID',
       name: 'base-workflow',
       component: () => import('@/pages/BasePage.vue'),
-      meta: { public: true },
+      meta: { public: true, inbox: 52 },
     },
     {
       path: '/base/:projectUID/credentials',
       name: 'base-credentials',
       component: () => import('@/pages/BasePage.vue'),
+      meta: { inbox: 52 },
     },
     {
       path: '/base/:projectUID/webhooks',
       name: 'base-webhooks',
       component: () => import('@/pages/BasePage.vue'),
+      meta: { inbox: 52 },
     },
     {
       path: '/base/:projectUID/:tableUID?/:viewUID?',
       name: 'base',
       component: () => import('@/pages/BasePage.vue'),
-      meta: { public: true },
+      meta: { public: true, inbox: 52 },
     },
     {
       path: '/settings',

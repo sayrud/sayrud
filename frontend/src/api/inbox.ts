@@ -6,6 +6,9 @@ export type { InboxItem, InboxReason, InboxRecord, InboxResp } from './api'
 /** Why the user is told of a record, the same as db.NotificationType of the backend. */
 export type NotificationType = InboxReason['type']
 
+/** Which notifications to list: the ones still in the inbox, or the read ones as well, of all or only of the comments to the user. */
+export type InboxFilter = 'unread' | 'all' | 'mentioned'
+
 /** A new notification as the texts to show at once, the same as collab.inboxNotice of the backend. */
 export interface InboxNotice extends InboxRecord {
   type: NotificationType
@@ -24,8 +27,7 @@ export interface InboxMessage {
 }
 
 export const inboxApi = {
-  /** Lists the records in the inbox, or the ones taken out if done. */
-  list: async (query: { done?: boolean; limit: number; offset?: number }) => (await client.inbox.listInbox(query)).data,
+  list: async (query: { filter: InboxFilter; limit: number; offset: number }) => (await client.inbox.listInbox(query)).data,
   count: async () => (await client.inbox.countInbox()).data,
   /** Takes the record out of the inbox, only what needs no action if read. Without a record it is everything which needs no action. */
   done: async (record?: InboxRecord, read = false) => {

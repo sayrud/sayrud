@@ -1056,7 +1056,7 @@ export interface InboxCountResp {
 export interface InboxItem {
   projectName: string;
   projectUID: string;
-  /** Reasons are why the user is told of it, the ones needing an action first. */
+  /** Reasons are why the user is told of it, the unread ones with the ones needing an action first, and then the latest of the others. */
   reasons: InboxReason[];
   recordUID: string;
   tableName: string;
@@ -1074,6 +1074,8 @@ export interface InboxReason {
   /** StageName is the name of the stage of the task, only for waiting and ended. */
   stageName?: string;
   type: "asked" | "waiting" | "mentioned" | "assigned" | "ended";
+  /** Unread reports whether it is still in the inbox: the user has neither seen nor dismissed it, and what it asks for is not done. */
+  unread: boolean;
 }
 
 export interface InboxRecord {
@@ -5676,7 +5678,7 @@ export class Api<
   };
   inbox = {
     /**
-     * @description Return the records of all the projects the user is told of: the pending questions, the tasks waiting for the user, the mentions, the assignments and the ended tasks. The first two stay until the reason is gone, the others until the record is opened.
+     * @description Return the records of all the projects the user is told of: the pending questions, the tasks waiting for the user, the mentions, the assignments and the ended tasks. The first two stay unread until the reason is gone, the others until the record is opened. What has been read is kept for 30 days. The latest come first, after the ones needing an action among the unread.
      *
      * @tags Inbox
      * @name ListInbox
@@ -5686,8 +5688,8 @@ export class Api<
      */
     listInbox: (
       query?: {
-        /** List what has been taken out in the last 30 days instead, the latest first */
-        done?: boolean;
+        /** unread by default, or also what has been read: all, or only the mentions and the questions with mentioned */
+        filter?: "unread" | "all" | "mentioned";
         /** Maximum number of records, defaults to 20 and at most 100 */
         limit?: number;
         /** Number of records to skip */

@@ -28,7 +28,7 @@ type InboxItem struct {
 	RecordUID   string `json:"recordUID"`
 	// Title is the text of the primary field.
 	Title string `json:"title"`
-	// Reasons are why the user is told of it, the ones needing an action first.
+	// Reasons are why the user is told of it, the unread ones with the ones needing an action first, and then the latest of the others.
 	Reasons []*InboxReason `json:"reasons"`
 } // @name InboxItem
 
@@ -40,8 +40,10 @@ type InboxReason struct {
 	// Actor is the user or the workflow causing it, absent if it is the server.
 	Actor *db.SLRecordWriter `json:"actor,omitempty"`
 	// Comment is the question, the mention or the report, absent if there is none.
-	Comment   *collab.Comment `json:"comment,omitempty"`
-	CreatedAt time.Time       `json:"createdAt"`
+	Comment *collab.Comment `json:"comment,omitempty"`
+	// Unread reports whether it is still in the inbox: the user has neither seen nor dismissed it, and what it asks for is not done.
+	Unread    bool      `json:"unread"`
+	CreatedAt time.Time `json:"createdAt"`
 } // @name InboxReason
 
 // ToInboxItem converts the item of the inbox.
@@ -56,7 +58,7 @@ func ToInboxItem(item *notify.Item) *InboxItem {
 		Reasons:     make([]*InboxReason, 0, len(item.Reasons)),
 	}
 	for _, r := range item.Reasons {
-		reason := &InboxReason{Type: r.Type, StageName: r.StageName, Actor: writerOf(r.Actor()), CreatedAt: r.CreatedAt}
+		reason := &InboxReason{Type: r.Type, StageName: r.StageName, Actor: writerOf(r.Actor()), Unread: r.DoneAt == nil, CreatedAt: r.CreatedAt}
 		if r.Comment != nil {
 			reason.Comment = collab.NewComment(item.Record.UID, r.Comment)
 		}

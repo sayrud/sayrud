@@ -4444,7 +4444,7 @@ const docTemplate = `{
         },
         "/inbox": {
             "get": {
-                "description": "Return the records of all the projects the user is told of: the pending questions, the tasks waiting for the user, the mentions, the assignments and the ended tasks.\nThe first two stay until the reason is gone, the others until the record is opened.",
+                "description": "Return the records of all the projects the user is told of: the pending questions, the tasks waiting for the user, the mentions, the assignments and the ended tasks.\nThe first two stay unread until the reason is gone, the others until the record is opened. What has been read is kept for 30 days.\nThe latest come first, after the ones needing an action among the unread.",
                 "produces": [
                     "application/json"
                 ],
@@ -4455,9 +4455,14 @@ const docTemplate = `{
                 "operationId": "listInbox",
                 "parameters": [
                     {
-                        "type": "boolean",
-                        "description": "List what has been taken out in the last 30 days instead, the latest first",
-                        "name": "done",
+                        "enum": [
+                            "unread",
+                            "all",
+                            "mentioned"
+                        ],
+                        "type": "string",
+                        "description": "unread by default, or also what has been read: all, or only the mentions and the questions with mentioned",
+                        "name": "filter",
                         "in": "query"
                     },
                     {
@@ -15078,7 +15083,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "reasons": {
-                    "description": "Reasons are why the user is told of it, the ones needing an action first.",
+                    "description": "Reasons are why the user is told of it, the unread ones with the ones needing an action first, and then the latest of the others.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/InboxReason"
@@ -15103,7 +15108,8 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "createdAt",
-                "type"
+                "type",
+                "unread"
             ],
             "properties": {
                 "actor": {
@@ -15138,6 +15144,10 @@ const docTemplate = `{
                         "assigned",
                         "ended"
                     ]
+                },
+                "unread": {
+                    "description": "Unread reports whether it is still in the inbox: the user has neither seen nor dismissed it, and what it asks for is not done.",
+                    "type": "boolean"
                 }
             }
         },

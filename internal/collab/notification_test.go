@@ -52,7 +52,7 @@ func (f *attentionFixture) inbox(user *db.User) []string {
 	assert.Equal(f.t, int64(len(records)), total)
 	out := []string{}
 	for _, record := range records {
-		list, err := store.ListByRecords(f.ctx, user.ID, []int64{record.SLRecordID}, false)
+		list, err := store.ListByRecords(f.ctx, user.ID, []int64{record.SLRecordID}, db.NotificationFilterUnread)
 		require.NoError(f.t, err)
 		for _, n := range list {
 			out = append(out, record.RecordUID[3:5]+" "+string(n.Type))
@@ -146,7 +146,7 @@ func TestTaskNotifications(t *testing.T) {
 		assert.Equal(t, []string{"t1 waiting"}, f.inbox(f.ann), status)
 	}
 	assert.Empty(t, f.inbox(f.ben), "the task is for its requester")
-	list, err := db.NewNotificationsStore(f.db).ListByRecords(f.ctx, f.ann.ID, []int64{f.record("t1").ID}, false)
+	list, err := db.NewNotificationsStore(f.db).ListByRecords(f.ctx, f.ann.ID, []int64{f.record("t1").ID}, db.NotificationFilterUnread)
 	require.NoError(t, err)
 	assert.Equal(t, db.TaskStageBlocked, list[0].Stage)
 	assert.NotZero(t, list[0].CommentID, "the report tells more")
@@ -248,7 +248,7 @@ func TestNotificationSettings(t *testing.T) {
 	mention := func() *db.Notification {
 		t.Helper()
 		f.comment(f.ann, fmt.Sprintf("<@%d> hi", f.ben.ID))
-		list, err := db.NewNotificationsStore(f.db).ListByRecords(f.ctx, f.ben.ID, []int64{f.record("t1").ID}, false)
+		list, err := db.NewNotificationsStore(f.db).ListByRecords(f.ctx, f.ben.ID, []int64{f.record("t1").ID}, db.NotificationFilterUnread)
 		require.NoError(t, err)
 		if len(list) == 0 {
 			return nil

@@ -27,9 +27,10 @@ const maxUnreadRecords = 1000
 // @Summary List the inbox of the signed-in user
 // @Tags Inbox
 // @Description Return the records of all the projects the user is told of: the pending questions, the tasks waiting for the user, the mentions, the assignments and the ended tasks.
-// @Description The first two stay until the reason is gone, the others until the record is opened.
+// @Description The first two stay unread until the reason is gone, the others until the record is opened. What has been read is kept for 30 days.
+// @Description The latest come first, after the ones needing an action among the unread.
 // @Produce json
-// @Param done query bool false "List what has been taken out in the last 30 days instead, the latest first"
+// @Param filter query string false "unread by default, or also what has been read: all, or only the mentions and the questions with mentioned" Enums(unread, all, mentioned)
 // @Param limit query int false "Maximum number of records, defaults to 20 and at most 100"
 // @Param offset query int false "Number of records to skip"
 // @Success 200 {object} dto.InboxResp
@@ -39,13 +40,13 @@ const maxUnreadRecords = 1000
 // @Router /inbox [get]
 func (inboxRoute) List(ctx context.Context, tx dbutil.Transactor, user *db.User) error {
 	c := ctx.Request().Context()
-	done := ctx.QueryBool("done")
-	records, total, err := db.Notifications.ListRecords(c, db.ListNotifiedRecordsOptions{UserID: user.ID, Done: done, Limit: pageLimit(ctx), Offset: max(ctx.QueryInt("offset"), 0)})
+	filter := db.NotificationFilter(ctx.Query("filter"))
+	records, total, err := db.Notifications.ListRecords(c, db.ListNotifiedRecordsOptions{UserID: user.ID, Filter: filter, Limit: pageLimit(ctx), Offset: max(ctx.QueryInt("offset"), 0)})
 	if err != nil {
 		logrus.WithContext(c).WithError(err).Error("Failed to list inbox records")
 		return ctx.ApiServerError()
 	}
-	notifications, err := db.Notifications.ListByRecords(c, user.ID, lo.Map(records, func(r *db.NotifiedRecord, _ int) int64 { return r.SLRecordID }), done)
+	notifications, err := db.Notifications.ListByRecords(c, user.ID, lo.Map(records, func(r *db.NotifiedRecord, _ int) int64 { return r.SLRecordID }), filter)
 	if err != nil {
 		logrus.WithContext(c).WithError(err).Error("Failed to list notifications")
 		return ctx.ApiServerError()

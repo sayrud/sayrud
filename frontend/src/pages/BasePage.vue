@@ -386,43 +386,45 @@ onBeforeUnmount(() => {
         </span>
       </template>
       <span class="spacer" />
-      <template v-if="!store.accessDenied && store.project">
-        <div class="members">
-          <a-tooltip v-for="m in otherMembers.slice(0, 5)" :key="m.memberId" :content="m.isBot ? `${m.name} · ${t('common.bot')}` : m.name">
-            <UserAvatar :name="m.name" :color="m.color" :avatar-url="m.avatarUrl" :size="28" :bot="m.isBot" class="member" />
-          </a-tooltip>
-          <a-avatar v-if="otherMembers.length > 5" :size="28" class="member more">+{{ otherMembers.length - 5 }}</a-avatar>
+      <div v-if="!store.accessDenied && store.project" class="members">
+        <a-tooltip v-for="m in otherMembers.slice(0, 5)" :key="m.memberId" :content="m.isBot ? `${m.name} · ${t('common.bot')}` : m.name">
+          <UserAvatar :name="m.name" :color="m.color" :avatar-url="m.avatarUrl" :size="28" :bot="m.isBot" class="member" />
+        </a-tooltip>
+        <a-avatar v-if="otherMembers.length > 5" :size="28" class="member more">+{{ otherMembers.length - 5 }}</a-avatar>
+      </div>
+      <template v-if="!publicPage">
+        <div class="tools">
+          <template v-if="!store.accessDenied && store.project">
+            <a-tooltip v-if="store.canEdit" :content="t('credentialPage.title')" position="bottom" mini>
+              <button
+                class="icon-btn"
+                :class="{ active: credentialsPage }"
+                :aria-label="t('credentialPage.title')"
+                :aria-current="credentialsPage ? 'page' : undefined"
+                @click="router.push({ name: 'base-credentials', params: { projectUID: store.project?.uid } })"
+              >
+                <KeyRound :size="16" />
+              </button>
+            </a-tooltip>
+            <a-tooltip v-if="store.canManage" :content="t('webhookPage.title')" position="bottom" mini>
+              <button
+                class="icon-btn"
+                :class="{ active: webhooksPage }"
+                :aria-label="t('webhookPage.title')"
+                :aria-current="webhooksPage ? 'page' : undefined"
+                @click="router.push({ name: 'base-webhooks', params: { projectUID: store.project?.uid } })"
+              >
+                <Webhook :size="16" />
+              </button>
+            </a-tooltip>
+          </template>
+          <InboxButton />
         </div>
-        <a-button
-          v-if="store.canEdit && !publicPage"
-          type="text"
-          size="small"
-          class="credential-trigger"
-          :aria-label="t('credentialPage.title')"
-          :aria-current="credentialsPage ? 'page' : undefined"
-          @click="router.push({ name: 'base-credentials', params: { projectUID: store.project?.uid } })"
-        >
-          <template #icon><KeyRound :size="14" /></template>
-          <span class="credential-text">{{ t('credentialPage.title') }}</span>
-        </a-button>
-        <a-button
-          v-if="store.canManage && !publicPage"
-          type="text"
-          size="small"
-          class="credential-trigger"
-          :aria-label="t('webhookPage.title')"
-          :aria-current="webhooksPage ? 'page' : undefined"
-          @click="router.push({ name: 'base-webhooks', params: { projectUID: store.project?.uid } })"
-        >
-          <template #icon><Webhook :size="14" /></template>
-          <span class="credential-text">{{ t('webhookPage.title') }}</span>
-        </a-button>
-        <a-button v-if="!publicPage" size="small" type="primary" :disabled="!store.project" @click="shareVisible = true">
+        <a-button v-if="!store.accessDenied && store.project" size="small" type="primary" @click="shareVisible = true">
           <template #icon><Share2 :size="14" /></template>{{ t('share.share') }}
         </a-button>
+        <UserMenu />
       </template>
-      <InboxButton v-if="!publicPage" />
-      <UserMenu v-if="!publicPage" />
     </header>
 
     <main v-if="passwordRequired" class="password-gate" aria-labelledby="password-title">
@@ -557,8 +559,7 @@ onBeforeUnmount(() => {
     padding: 0 12px 0 8px;
   }
   .sync-text,
-  .members,
-  .credential-text {
+  .members {
     display: none;
   }
 }
@@ -663,11 +664,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
 }
-.credential-trigger.arco-btn {
-  color: var(--text-caption);
-}
-.credential-trigger.arco-btn:hover {
-  color: var(--text-title);
+/* The number on the inbox reaches over its button. */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 4px;
 }
 .member {
   margin-left: -6px;

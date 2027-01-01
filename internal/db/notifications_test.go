@@ -43,9 +43,9 @@ func TestNotificationsStore(t *testing.T) {
 		newNotification(2, 3, NotificationMentioned, at(-1)),
 		newNotification(1, 1, NotificationMentioned, at(-2)),
 	}))
-	list := func(userID int64, done bool, limit, offset int) []string {
+	list := func(userID int64, filter NotificationFilter, limit, offset int) []string {
 		t.Helper()
-		records, total, err := store.ListRecords(ctx, ListNotifiedRecordsOptions{UserID: userID, Done: done, Limit: limit, Offset: offset})
+		records, total, err := store.ListRecords(ctx, ListNotifiedRecordsOptions{UserID: userID, Filter: filter, Limit: limit, Offset: offset})
 		require.NoError(t, err)
 		if offset == 0 && limit > 3 {
 			assert.Equal(t, int64(len(records)), total)
@@ -61,46 +61,55 @@ func TestNotificationsStore(t *testing.T) {
 		require.NoError(t, err)
 		return lo.Map(records, func(r *NotifiedRecord, _ int) string { return r.RecordUID })
 	}
-	assert.Equal(t, []string{"rec1", "rec3", "rec2"}, list(2, false, 10, 0), "the ones needing an action come first")
-	assert.Equal(t, []string{"rec3"}, list(2, false, 1, 1))
-	assert.Equal(t, []string{"rec1"}, list(1, false, 10, 0), "the owner is not in the members")
-	assert.Empty(t, list(3, false, 10, 0))
+	assert.Equal(t, []string{"rec1", "rec3", "rec2"}, list(2, NotificationFilterUnread, 10, 0), "the ones needing an action come first")
+	assert.Equal(t, []string{"rec3"}, list(2, NotificationFilterUnread, 1, 1))
+	assert.Equal(t, []string{"rec1"}, list(1, NotificationFilterUnread, 10, 0), "the owner is not in the members")
+	assert.Empty(t, list(3, NotificationFilterUnread, 10, 0))
 	assert.Equal(t, []string{"rec3", "rec2", "rec1"}, unread(2))
-	notifications, err := store.ListByRecords(ctx, 2, []int64{1, 2}, false)
-	require.NoError(t, err)
-	assert.Equal(t, []NotificationType{NotificationEnded, NotificationMentioned, NotificationAsked}, lo.Map(notifications, func(n *Notification, _ int) NotificationType { return n.Type }))
+	types := func(filter NotificationFilter) []NotificationType {
+		t.Helper()
+		notifications, err := store.ListByRecords(ctx, 2, []int64{1, 2}, filter)
+		require.NoError(t, err)
+		return lo.Map(notifications, func(n *Notification, _ int) NotificationType { return n.Type })
+	}
+	assert.Equal(t, []NotificationType{NotificationEnded, NotificationMentioned, NotificationAsked}, types(NotificationFilterUnread))
+	assert.Equal(t, []string{"rec3", "rec2", "rec1"}, list(2, NotificationFilterAll, 10, 0), "the latest come first")
+	assert.Equal(t, []string{"rec3", "rec1"}, list(2, NotificationFilterMentioned, 10, 0))
 
 	// Reading a record leaves what needs an action.
 	users, err := store.Close(ctx, CloseNotificationsOptions{UserID: 2, SLRecordID: 1, Informational: true})
 	require.NoError(t, err)
 	assert.Equal(t, []int64{2}, users)
 	assert.Equal(t, []string{"rec3", "rec2"}, unread(2))
-	assert.Equal(t, []string{"rec1", "rec3", "rec2"}, list(2, false, 10, 0))
-	assert.Equal(t, []string{"rec1"}, list(2, true, 10, 0))
+	assert.Equal(t, []string{"rec1", "rec3", "rec2"}, list(2, NotificationFilterUnread, 10, 0))
+	assert.Equal(t, []NotificationType{NotificationEnded, NotificationAsked}, types(NotificationFilterUnread))
+	assert.Equal(t, []NotificationType{NotificationEnded, NotificationMentioned, NotificationAsked}, types(NotificationFilterAll))
+	assert.Equal(t, []NotificationType{NotificationMentioned, NotificationAsked}, types(NotificationFilterMentioned))
 	users, err = store.Close(ctx, CloseNotificationsOptions{UserID: 2, SLRecordID: 1, Informational: true})
 	require.NoError(t, err)
 	assert.Empty(t, users, "nothing changed")
 	users, err = store.Close(ctx, CloseNotificationsOptions{SLRecordID: 1, Types: []NotificationType{NotificationMentioned, NotificationAsked}})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []int64{1, 2}, users)
-	assert.Equal(t, []string{"rec3", "rec2"}, list(2, false, 10, 0))
+	assert.Equal(t, []string{"rec3", "rec2"}, list(2, NotificationFilterUnread, 10, 0))
 	require.NoError(t, tx.Model(&Notification{}).Where("sl_record_id = ?", 3).Update("comment_id", 9).Error)
 	users, err = store.Close(ctx, CloseNotificationsOptions{CommentID: 9, Types: []NotificationType{NotificationAsked}})
 	require.NoError(t, err)
 	assert.Empty(t, users)
-	assert.Equal(t, []string{"rec1"}, list(2, true, 10, 0))
+	assert.Equal(t, []string{"rec3", "rec2", "rec1"}, list(2, NotificationFilterAll, 10, 0), "what is done stays in its place")
+	assert.Equal(t, []string{"rec3", "rec1"}, list(2, NotificationFilterMentioned, 10, 0))
 
 	// The records which are gone or no longer accessible are left out.
 	require.NoError(t, tx.Delete(&SLRecord{}, "uid = ?", "rec2").Error)
-	assert.Equal(t, []string{"rec3"}, list(2, false, 10, 0))
+	assert.Equal(t, []string{"rec3"}, list(2, NotificationFilterUnread, 10, 0))
 	assert.Equal(t, []string{"rec3"}, unread(2))
 	require.NoError(t, tx.Delete(&ProjectMember{}, "user_id = ?", 2).Error)
-	assert.Empty(t, list(2, false, 10, 0))
+	assert.Empty(t, list(2, NotificationFilterUnread, 10, 0))
 	assert.Empty(t, unread(2))
 	require.NoError(t, store.Notify(ctx, []*Notification{newNotification(1, 1, NotificationMentioned, at(0))}))
-	assert.Equal(t, []string{"rec1"}, list(1, false, 10, 0), "opened again")
+	assert.Equal(t, []string{"rec1"}, list(1, NotificationFilterUnread, 10, 0), "opened again")
 	require.NoError(t, tx.Delete(&SLTable{}, 1).Error)
-	assert.Empty(t, list(1, false, 10, 0))
+	assert.Empty(t, list(1, NotificationFilterUnread, 10, 0))
 
 	// A write of many records, e.g. an import, is saved in batches.
 	many := lo.Times(6000, func(i int) *Notification { return newNotification(7, int64(100+i), NotificationWaiting, at(0)) })
@@ -132,7 +141,7 @@ func TestNotificationEmails(t *testing.T) {
 	}
 	emailAt := func(userID, recordID int64) *time.Time {
 		t.Helper()
-		list, err := store.ListByRecords(ctx, userID, []int64{recordID}, false)
+		list, err := store.ListByRecords(ctx, userID, []int64{recordID}, NotificationFilterUnread)
 		require.NoError(t, err)
 		require.Len(t, list, 1)
 		return list[0].EmailAt

@@ -1,4 +1,4 @@
-import { shallowRef } from 'vue'
+import { shallowReactive, shallowRef } from 'vue'
 
 import type { MemberMetadata, RecordWriter, SLField, SLRecord, UserBrief } from '@/types/bitable'
 
@@ -35,6 +35,15 @@ const empty = (): DirectoryState => ({
 
 /** The whole state is replaced on every change, so the computed values reading it are refreshed. */
 export const directory = shallowRef<DirectoryState>(empty())
+
+/** Names of whoever the inbox shows, who may be unknown in the open project and say nothing about its members. */
+const otherUsers = shallowReactive(new Map<number, string>())
+const otherWorkflows = shallowReactive(new Map<number, string>())
+
+export function addNames(users: UserBrief[], workflows: { id: number; name: string }[]) {
+  for (const user of users) otherUsers.set(user.id, user.userName)
+  for (const workflow of workflows) otherWorkflows.set(workflow.id, workflow.name)
+}
 
 function update(patch: (state: DirectoryState) => Partial<DirectoryState>) {
   directory.value = { ...directory.value, ...patch(directory.value) }
@@ -84,11 +93,11 @@ export function userOf(id: number): DirectoryUser | undefined {
 }
 
 export function userName(id: number): string {
-  return directory.value.users.get(id)?.user.userName ?? ''
+  return directory.value.users.get(id)?.user.userName ?? otherUsers.get(id) ?? ''
 }
 
 export function workflowName(id: number): string | undefined {
-  return directory.value.workflows.get(id)
+  return directory.value.workflows.get(id) ?? otherWorkflows.get(id)
 }
 
 /** User IDs of a member value, the invalid items are skipped. */

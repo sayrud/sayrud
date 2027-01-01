@@ -192,6 +192,9 @@ textarea {
   background: var(--fill-hover);
   color: var(--text-title);
 }
+.icon-btn.active {
+  background: var(--fill-hover);
+}
 .icon-btn:disabled {
   color: var(--text-disabled);
   cursor: not-allowed;
@@ -244,6 +247,11 @@ textarea {
 
 .text-caption {
   color: var(--text-caption);
+}
+
+/* Below the header, whose buttons stay in reach. */
+.arco-notification-list.arco-notification-list-top-right {
+  top: 64px;
 }
 
 /* Custom controls follow Arco FormItem labels and extra text. */
