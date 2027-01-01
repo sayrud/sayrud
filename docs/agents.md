@@ -46,7 +46,8 @@ Each agent then only follows what concerns it:
 - Events: `GET /_/projects/{projectUID}/events?agent=me` with the token of the bot, or `read_events` with `mine: true`. You get
   the events in whose `addressed` the bot is, as it is mentioned, assigned or asked for something, and all the events of its
   own tasks, whose `agents` it is in. When a task is given to another bot, both get the event.
-- Webhooks: choose the bot in the settings of the webhook. Each agent can have its own address.
+- Push: to have Sayrud call the address of an agent, use a workflow. Choose the trigger **When a comment is posted** with the
+  **Mentioned Bot**, or **When a record is changed**, and add the step **HTTP request**. Each agent can have its own workflow.
 - Tasks: `query_records` with the condition that the field **Agent** contains `@me`.
 
 The bots of a base can write everything the bots are allowed to. Only write the tasks which are yours.

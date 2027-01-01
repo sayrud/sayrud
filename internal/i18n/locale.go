@@ -14,7 +14,7 @@ var (
 	locales   = map[string]Locale{}
 )
 
-// LocaleOf returns the Locale of the language outside of a request, e.g. for the webhook deliveries; an unsupported language falls back to the default.
+// LocaleOf returns the Locale of the language outside of a request, e.g. for the emails; an unsupported language falls back to the default.
 func LocaleOf(lang string) Locale {
 	if !IsSupported(lang) {
 		lang = LangZhCN

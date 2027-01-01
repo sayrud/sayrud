@@ -298,17 +298,14 @@ func TestEventWaiters(t *testing.T) {
 	hub := NewHub(gormDB)
 	project, table, _ := testProject(t, gormDB, hub)
 
-	wait, any := hub.WaitEvents(project.ID), hub.WaitEvents(0)
-	other := hub.WaitEvents(project.ID + 1)
+	wait, other := hub.WaitEvents(project.ID), hub.WaitEvents(project.ID+1)
 	require.NoError(t, hub.Commit(ctx, project, table, nil, "wake", []Operation{{Actions: []Action{
 		{Action: ActionSetRecord, RecordUID: "recAAAAAAAAAAA", Values: map[string]interface{}{"fldAAAAAAA": "x"}},
 	}}}, func(CommitResult) {}))
-	for _, ch := range []<-chan struct{}{wait, any} {
-		select {
-		case <-ch:
-		case <-time.After(time.Second):
-			t.Fatal("the waiter is not woken")
-		}
+	select {
+	case <-wait:
+	case <-time.After(time.Second):
+		t.Fatal("the waiter is not woken")
 	}
 	select {
 	case <-other:

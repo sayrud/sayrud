@@ -6,7 +6,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/db"
 )
 
-// Event is an event of the project stream, the same object is posted by the webhooks.
+// Event is an event of the project stream.
 type Event struct {
 	// ID is unique and never changes, e.g. evt_prjXXXXXXXXXX_1042; receivers deduplicate by it.
 	ID string `json:"id"`

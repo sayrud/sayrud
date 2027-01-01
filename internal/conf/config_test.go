@@ -369,14 +369,14 @@ func TestEventsConfiguration(t *testing.T) {
 	if err := Init(writeTestConfig(t, "app:\n  drain_delay: 5s\n")); err != nil {
 		t.Fatal(err)
 	}
-	if Events.Retention != 720*time.Hour || Events.WebhookWorkers != 4 {
-		t.Fatalf("defaults: %v / %d", Events.Retention, Events.WebhookWorkers)
+	if Events.Retention != 720*time.Hour {
+		t.Fatalf("default: %v", Events.Retention)
 	}
-	if err := Init(writeTestConfig(t, "events:\n  retention: 48h\n  webhook_workers: 2\n")); err != nil {
+	if err := Init(writeTestConfig(t, "events:\n  retention: 48h\n")); err != nil {
 		t.Fatal(err)
 	}
-	if Events.Retention != 48*time.Hour || Events.WebhookWorkers != 2 {
-		t.Fatalf("configured: %v / %d", Events.Retention, Events.WebhookWorkers)
+	if Events.Retention != 48*time.Hour {
+		t.Fatalf("configured: %v", Events.Retention)
 	}
 	if err := Init(writeTestConfig(t, "events:\n  retention: 30m\n")); err == nil {
 		t.Fatal("a retention shorter than an hour is accepted")

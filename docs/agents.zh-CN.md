@@ -41,7 +41,8 @@ Agent 读得到的内容，也就可能被它说出去：写进评论、留在�
 
 - 事件：用 Bot 的令牌请求 `GET /_/projects/{projectUID}/events?agent=me`，或在 `read_events` 里传 `mine: true`。返回两类事件：
   `addressed` 里有它的（被提及、被指派、被请求），以及它自己任务的全部事件（`agents` 里有它）。任务换给另一个 Bot 时，两个都会收到。
-- Webhook：在设置里选择 Bot，每个 Agent 可以有自己的接收地址。
+- 推送：要让 Sayrud 主动请求 Agent 的地址，用工作流。触发选"发表评论时"并选择"提及的 Bot"，或者选"修改记录时"，再加一步
+  "HTTP 请求"。每个 Agent 可以有自己的工作流。
 - 任务：`query_records` 查询"执行 Agent"包含 `@me` 的记录。
 
 允许 Bot 写的内容，多维表格里的每个 Bot 都能写。请只写自己的任务。

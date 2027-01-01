@@ -389,7 +389,7 @@ func memberIDsOf(data []byte, fieldUID string) []int64 {
 // eventWaiters wakes the requests waiting for new events of a project.
 type eventWaiters struct {
 	mu sync.Mutex
-	// chans are closed when the project of the key has new events, the key 0 is closed for any project.
+	// chans are closed when the project of the key has new events.
 	chans map[int64]chan struct{}
 }
 
@@ -410,11 +410,9 @@ func (w *eventWaiters) wait(projectID int64) <-chan struct{} {
 func (w *eventWaiters) notify(projectID int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, id := range []int64{projectID, 0} {
-		if ch, ok := w.chans[id]; ok {
-			close(ch)
-			delete(w.chans, id)
-		}
+	if ch, ok := w.chans[projectID]; ok {
+		close(ch)
+		delete(w.chans, projectID)
 	}
 }
 
@@ -427,15 +425,10 @@ func (w *eventWaiters) notifyAll() {
 	}
 }
 
-// WaitEvents returns a channel closed once the project has new events, or for any project if projectID is 0.
+// WaitEvents returns a channel closed once the project has new events.
 // Register before reading the stream so that an event committed in between is not missed; wake-ups are hints and may be lost.
 func (h *Hub) WaitEvents(projectID int64) <-chan struct{} {
 	return h.eventWaiters.wait(projectID)
-}
-
-// WakeEventWaiters wakes the waiters of the project on this instance, e.g. the webhook workers after a webhook is resumed.
-func (h *Hub) WakeEventWaiters(projectID int64) {
-	h.eventWaiters.notify(projectID)
 }
 
 // eventsCommitted wakes the waiters of this instance and the other instances after a transaction saving events commits.

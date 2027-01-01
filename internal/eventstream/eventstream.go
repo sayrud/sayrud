@@ -1,4 +1,4 @@
-// Package eventstream reads the event stream of the projects for the API and the webhooks: the cursors, the filters and the rendering.
+// Package eventstream reads the event stream of the projects for the API: the cursors, the filters and the rendering. It also deletes the expired events.
 package eventstream
 
 import (
@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -96,7 +95,7 @@ func ParseTypes(filter string) ([]string, error) {
 		if item == "" {
 			continue
 		}
-		matched, err := MatchTypes(item)
+		matched, err := matchTypes(item)
 		if err != nil {
 			return nil, err
 		}
@@ -105,8 +104,8 @@ func ParseTypes(filter string) ([]string, error) {
 	return lo.Uniq(types), nil
 }
 
-// MatchTypes returns the defined types of the type or the prefix pattern.
-func MatchTypes(pattern string) ([]string, error) {
+// matchTypes returns the defined types of the type or the prefix pattern.
+func matchTypes(pattern string) ([]string, error) {
 	if prefix, ok := strings.CutSuffix(pattern, ".*"); ok {
 		matched := lo.Filter(db.ProjectEventTypes, func(t string, _ int) bool { return strings.HasPrefix(t, prefix+".") })
 		if len(matched) == 0 {
@@ -372,15 +371,4 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 		out[i] = item
 	}
 	return out, nil
-}
-
-// SortedTypes returns the types in the canonical order.
-func SortedTypes(types []string) []string {
-	order := map[string]int{}
-	for i, t := range db.ProjectEventTypes {
-		order[t] = i
-	}
-	out := lo.Uniq(types)
-	sort.Slice(out, func(i, j int) bool { return order[out[i]] < order[out[j]] })
-	return out
 }

@@ -41,10 +41,8 @@ var Shortcut struct {
 }
 
 var Events struct {
-	// Retention is how long the events and the webhook deliveries are kept, it defaults to 30 days and is at least an hour.
+	// Retention is how long the events are kept, it defaults to 30 days and is at least an hour.
 	Retention time.Duration `mapstructure:"retention"`
-	// WebhookWorkers is the number of the webhook deliveries sent concurrently by the server, it defaults to 4.
-	WebhookWorkers int `mapstructure:"webhook_workers"`
 }
 
 var MCP struct {
@@ -113,7 +111,6 @@ func newViper() *viper.Viper {
 	v.SetDefault("app.drain_delay", "5s")
 	v.SetDefault("app.shutdown_timeout", "30s")
 	v.SetDefault("events.retention", "720h")
-	v.SetDefault("events.webhook_workers", 4)
 	v.SetDefault("mcp.calls_per_minute", 120)
 	return v
 }
@@ -173,10 +170,6 @@ func load(v *viper.Viper) error {
 	Events.Retention = v.GetDuration("events.retention")
 	if Events.Retention < time.Hour {
 		return errors.New("events.retention must be at least 1h")
-	}
-	Events.WebhookWorkers = v.GetInt("events.webhook_workers")
-	if Events.WebhookWorkers <= 0 {
-		Events.WebhookWorkers = 4
 	}
 
 	// GetInt takes a malformed value as 0, which would turn the limit off.

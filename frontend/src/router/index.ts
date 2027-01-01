@@ -48,12 +48,6 @@ const router = createRouter({
       meta: { inbox: 52 },
     },
     {
-      path: '/base/:projectUID/webhooks',
-      name: 'base-webhooks',
-      component: () => import('@/pages/BasePage.vue'),
-      meta: { inbox: 52 },
-    },
-    {
       path: '/base/:projectUID/:tableUID?/:viewUID?',
       name: 'base',
       component: () => import('@/pages/BasePage.vue'),

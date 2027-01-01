@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,11 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wuhan005/sayrud/internal/conf"
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/dbutil"
 	"github.com/wuhan005/sayrud/internal/route/api"
-	"github.com/wuhan005/sayrud/internal/webhook"
 )
 
 type eventPage struct {
@@ -421,123 +418,4 @@ func TestEventLongPollAcrossInstances(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code)
 	assert.Contains(t, response.Body.String(), `"events":[]`)
 	assert.Less(t, time.Since(begin), 3*time.Second, "draining ends the wait at once")
-}
-
-func TestWebhookRoutes(t *testing.T) {
-	ctx := context.Background()
-	f := newEventsFixture(t)
-	previous := conf.Auth.SecretKey
-	t.Cleanup(func() { conf.Auth.SecretKey = previous })
-	conf.Auth.SecretKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
-	received := make(chan *http.Request, 10)
-	bodies := make(chan []byte, 10)
-	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		received <- r
-		bodies <- body
-	}))
-	t.Cleanup(receiver.Close)
-	hooks := f.base + "/webhooks"
-	session := "session:" + f.session
-	managerSession, err := db.UserSessions.Create(ctx, db.CreateUserSessionOptions{UserID: f.manager.ID, TTL: time.Hour})
-	require.NoError(t, err)
-	editor, err := db.Users.Create(ctx, db.CreateUserOptions{Email: "editor@example.com", UserName: "editor"})
-	require.NoError(t, err)
-	require.NoError(t, db.ProjectMembers.Set(ctx, f.project.ID, editor.ID, db.ProjectRoleEditor))
-	editorSession, err := db.UserSessions.Create(ctx, db.CreateUserSessionOptions{UserID: editor.ID, TTL: time.Hour})
-	require.NoError(t, err)
-
-	body := `{"url":"` + receiver.URL + `/hook","description":"Agent","eventTypes":["record.*"],"tableUIDs":["` + f.table.UID + `"]}`
-	assert.Equal(t, http.StatusForbidden, call(t, f.router, f.token, http.MethodPost, hooks, body).Code, "a token can not create a webhook")
-	assert.Equal(t, http.StatusForbidden, call(t, f.router, f.token, http.MethodGet, hooks, "").Code, "a token can not read the webhooks")
-	assert.Equal(t, http.StatusForbidden, call(t, f.router, "session:"+editorSession, http.MethodGet, hooks, "").Code, "an editor can not manage webhooks")
-	for _, bad := range []string{fmt.Sprintf(`{"url":"https://x","botId":%d}`, f.owner.ID), `{"url":"https://x","botId":999}`, `{"url":"ftp://x"}`, `{"url":"https://a:b@x"}`, `{"url":"https://x","eventTypes":["nope"]}`, `{"url":"https://x","tableUIDs":["tblnope"]}`} {
-		assert.Equal(t, http.StatusBadRequest, call(t, f.router, session, http.MethodPost, hooks, bad).Code, bad)
-	}
-
-	response := call(t, f.router, "session:"+managerSession, http.MethodPost, hooks, body)
-	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	var created struct {
-		Data struct {
-			Webhook struct {
-				UID          string
-				Status       string
-				EventTypes   []string
-				TableUIDs    []string
-				SecretPrefix string
-			}
-			Secret string
-		}
-	}
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &created))
-	hook := created.Data.Webhook
-	assert.Equal(t, "active", hook.Status)
-	assert.Equal(t, []string{db.EventRecordCreated, db.EventRecordUpdated, db.EventRecordDeleted, db.EventRecordAction}, hook.EventTypes)
-	assert.Equal(t, []string{f.table.UID}, hook.TableUIDs)
-	assert.True(t, strings.HasPrefix(created.Data.Secret, hook.SecretPrefix))
-	listed := call(t, f.router, session, http.MethodGet, hooks, "")
-	require.Equal(t, http.StatusOK, listed.Code)
-	assert.NotContains(t, listed.Body.String(), created.Data.Secret, "the secret is never listed")
-
-	// The receiver on the loopback address is blocked until it is allowed.
-	test := call(t, f.router, session, http.MethodPost, hooks+"/"+hook.UID+"/test", "")
-	require.Equal(t, http.StatusOK, test.Code, test.Body.String())
-	assert.Contains(t, test.Body.String(), `"status":"failed"`)
-	assert.Contains(t, test.Body.String(), "not public")
-	settings, err := db.Settings.GetSystem(ctx)
-	require.NoError(t, err)
-	settings.NetworkAllowlist = []string{"127.0.0.1"}
-	require.NoError(t, db.Settings.SaveSystem(ctx, *settings))
-	test = call(t, f.router, session, http.MethodPost, hooks+"/"+hook.UID+"/test", "")
-	require.Equal(t, http.StatusOK, test.Code, test.Body.String())
-	assert.Contains(t, test.Body.String(), `"status":"succeeded"`)
-	request, raw := <-received, <-bodies
-	assert.True(t, webhook.Verify(created.Data.Secret, raw, request.Header.Get(webhook.HeaderSignature), time.Now(), webhook.SignatureTolerance))
-
-	// Deliver an event through a dispatcher and retry it from the list.
-	f.createRecord(f.token, "hooked")
-	dispatcher := webhook.NewDispatcher(f.db, nil, 1)
-	worked, err := dispatcher.RunOnce(ctx)
-	require.NoError(t, err)
-	require.True(t, worked)
-	request, raw = <-received, <-bodies
-	assert.Equal(t, db.EventRecordCreated, request.Header.Get(webhook.HeaderEventType))
-	assert.True(t, webhook.Verify(created.Data.Secret, raw, request.Header.Get(webhook.HeaderSignature), time.Now(), webhook.SignatureTolerance))
-	deliveries := call(t, f.router, session, http.MethodGet, hooks+"/"+hook.UID+"/deliveries?limit=1", "")
-	require.Equal(t, http.StatusOK, deliveries.Code, deliveries.Body.String())
-	var page struct {
-		Data struct {
-			Items []struct {
-				ID           int64
-				Trigger      string
-				ResponseBody *string
-			}
-			NextCursor int64
-		}
-	}
-	require.NoError(t, json.Unmarshal(deliveries.Body.Bytes(), &page))
-	require.Len(t, page.Data.Items, 1)
-	assert.Equal(t, db.WebhookTriggerAuto, page.Data.Items[0].Trigger)
-	assert.Nil(t, page.Data.Items[0].ResponseBody)
-	assert.NotZero(t, page.Data.NextCursor)
-	retry := call(t, f.router, session, http.MethodPost, fmt.Sprintf("%s/%s/deliveries/%d/retry", hooks, hook.UID, page.Data.Items[0].ID), "")
-	require.Equal(t, http.StatusOK, retry.Code, retry.Body.String())
-	assert.Contains(t, retry.Body.String(), `"trigger":"manual"`)
-	<-received
-	<-bodies
-	assert.Equal(t, http.StatusNotFound, call(t, f.router, session, http.MethodGet, hooks+"/"+hook.UID+"/deliveries/999999", "").Code)
-
-	paused := call(t, f.router, session, http.MethodPut, hooks+"/"+hook.UID, fmt.Sprintf(`{"url":"%s/hook","enabled":false,"botId":%d}`, receiver.URL, f.bot.ID))
-	require.Equal(t, http.StatusOK, paused.Code, paused.Body.String())
-	assert.Contains(t, paused.Body.String(), fmt.Sprintf(`"botId":%d`, f.bot.ID))
-	assert.Contains(t, paused.Body.String(), `"status":"paused"`)
-	assert.Contains(t, paused.Body.String(), `"eventTypes":[]`)
-	resumed := call(t, f.router, session, http.MethodPost, hooks+"/"+hook.UID+"/resume", `{"skipBacklog":true}`)
-	require.Equal(t, http.StatusOK, resumed.Code, resumed.Body.String())
-	assert.Contains(t, resumed.Body.String(), `"status":"active"`)
-	regenerated := call(t, f.router, session, http.MethodPost, hooks+"/"+hook.UID+"/secret", "")
-	require.Equal(t, http.StatusOK, regenerated.Code)
-	assert.NotContains(t, regenerated.Body.String(), created.Data.Secret)
-	assert.Equal(t, http.StatusNoContent, call(t, f.router, session, http.MethodDelete, hooks+"/"+hook.UID, "").Code)
-	assert.Equal(t, http.StatusNotFound, call(t, f.router, session, http.MethodGet, hooks+"/"+hook.UID, "").Code)
 }
