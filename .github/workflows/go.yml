@@ -7,6 +7,8 @@ on:
       - 'frontend/**'
       - 'go.mod'
       - 'go.sum'
+      - '.custom-gcl.yml'
+      - '.golangci.yml'
       - '.github/workflows/go.yml'
   pull_request:
     paths:
@@ -14,6 +16,8 @@ on:
       - 'frontend/**'
       - 'go.mod'
       - 'go.sum'
+      - '.custom-gcl.yml'
+      - '.golangci.yml'
       - '.github/workflows/go.yml'
 permissions:
   contents: read
@@ -32,7 +36,9 @@ jobs:
         with:
           go-version: 1.27.x
           cache: true
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            .custom-gcl.yml
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
@@ -50,7 +56,7 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.14
+          version: v2.14.0
           args: --timeout=10m
       - name: Run govulncheck
         run: |
