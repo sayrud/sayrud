@@ -194,6 +194,8 @@ func TestCommentTriggerRevisionLoadErrors(t *testing.T) {
 		return err
 	}
 
+	// Registering gorm callbacks is not concurrency-safe; wait for the background queries started by creating the record.
+	require.NoError(t, f.hub.WaitBackground(ctx))
 	readFails := true
 	require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register("test:revision_read", func(tx *gorm.DB) {
 		if readFails && tx.Statement.Table == "workflow_revisions" {
