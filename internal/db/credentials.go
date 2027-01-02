@@ -34,19 +34,25 @@ func NewCredentialsStore(db *gorm.DB) CredentialsStore {
 
 // Credential is a project credential referenced by workflow steps, whose fields are defined by the DSL of its type.
 type Credential struct {
+	// Model contains the primary key and the creation, update and deletion times.
 	dbutil.Model
 
 	// UID is the public identifier, "crd" followed by 13 random characters, which step configs reference.
-	UID       string `gorm:"uniqueIndex:idx_credentials_uid, where:deleted_at IS NULL"`
-	ProjectID int64  `gorm:"not null;index"`
-	Type      string `gorm:"type:varchar(32);not null"`
-	Name      string `gorm:"not null;default:''"`
+	UID string `gorm:"uniqueIndex:idx_credentials_uid, where:deleted_at IS NULL"`
+	// ProjectID identifies the project whose workflows can use this credential.
+	ProjectID int64 `gorm:"not null;index"`
+	// Type selects the schema for the credential's data and secrets.
+	Type string `gorm:"type:varchar(32);not null"`
+	// Name is the label shown in the workflow credential picker.
+	Name string `gorm:"not null;default:''"`
 	// Data holds the non-secret fields, which may be returned to the frontend.
 	Data datatypes.JSON `gorm:"type:jsonb;not null"`
 	// Sealed is the JSON of the secret fields encrypted with auth.secret_key, empty if there are no secrets.
-	Sealed    string `gorm:"not null;default:''"`
-	CreatedBy int64  `gorm:"not null;default:0"`
-	UpdatedBy int64  `gorm:"not null;default:0"`
+	Sealed string `gorm:"not null;default:''"`
+	// CreatedBy identifies the user who created the credential.
+	CreatedBy int64 `gorm:"not null;default:0"`
+	// UpdatedBy identifies the user who last edited the credential.
+	UpdatedBy int64 `gorm:"not null;default:0"`
 }
 
 func (c *Credential) BeforeCreate(_ *gorm.DB) error {

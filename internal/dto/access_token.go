@@ -8,25 +8,37 @@ import (
 
 // AccessToken is a personal access token, the plaintext is only returned on creation.
 type AccessToken struct {
-	ID     int64    `json:"id"`
-	Name   string   `json:"name"`
-	Prefix string   `json:"prefix"`
+	// ID identifies the token when managing or revoking it.
+	ID int64 `json:"id"`
+	// Name is the label chosen when the token was created.
+	Name string `json:"name"`
+	// Prefix is the visible part of the token used to distinguish it from other tokens.
+	Prefix string `json:"prefix"`
+	// Scopes are the permissions granted to the token.
 	Scopes []string `json:"scopes" enums:"read,write,events"`
 	// Projects are the projects the token is restricted to, empty if it follows the memberships of the user.
 	Projects []*AccessTokenProject `json:"projects"`
 	// ExpiresAt is nil if the token never expires.
-	ExpiresAt  *time.Time `json:"expiresAt"`
-	Expired    bool       `json:"expired"`
+	ExpiresAt *time.Time `json:"expiresAt"`
+	// Expired reports whether the token has reached its expiration time.
+	Expired bool `json:"expired"`
+	// LastUsedAt is the time of the token's most recent use, or nil for an unused token.
 	LastUsedAt *time.Time `json:"lastUsedAt"`
-	LastUsedIP string     `json:"lastUsedIP"`
-	CreatedAt  time.Time  `json:"createdAt"`
+	// LastUsedIP is the client IP address recorded on the most recent use.
+	LastUsedIP string `json:"lastUsedIP"`
+	// CreatedAt records when the token was issued.
+	CreatedAt time.Time `json:"createdAt"`
 } // @name AccessToken
 
 // AccessTokenProject is a project an access token is restricted to.
 type AccessTokenProject struct {
-	UID   string `json:"uid"`
-	Name  string `json:"name"`
-	Icon  string `json:"icon"`
+	// UID is the public identifier of the project.
+	UID string `json:"uid"`
+	// Name is the project's display name.
+	Name string `json:"name"`
+	// Icon identifies the icon displayed beside the project name.
+	Icon string `json:"icon"`
+	// Color is the optional palette color of the project icon.
 	Color string `json:"color"`
 	// Deleted reports whether the project has been deleted, the token can no longer access it.
 	Deleted bool `json:"deleted"`
@@ -62,6 +74,7 @@ func ToAccessToken(t *db.AccessToken, projects map[int64]*db.Project, now time.T
 
 // CreateAccessTokenResp returns the new token and its plaintext.
 type CreateAccessTokenResp struct {
+	// Token contains the newly issued token's metadata and access restrictions.
 	Token *AccessToken `json:"token"`
 	// Secret is the plaintext of the token, it can not be retrieved again.
 	Secret string `json:"secret"`

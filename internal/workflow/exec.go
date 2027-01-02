@@ -28,16 +28,22 @@ const (
 
 // TraceStep is the execution result of a single step.
 type TraceStep struct {
-	StepID     string `json:"stepID"`
-	Type       string `json:"type"`
-	Name       string `json:"name,omitempty"`
-	Status     string `json:"status" enums:"succeeded,failed,skipped,planned"`
-	DurationMs int64  `json:"durationMs"`
+	// StepID identifies the step in the workflow definition.
+	StepID string `json:"stepID"`
+	// Type is the module type of the traced step.
+	Type string `json:"type"`
+	// Name is the step's display name at execution time.
+	Name string `json:"name,omitempty"`
+	// Status records whether the step succeeded, failed, was skipped, or was planned.
+	Status string `json:"status" enums:"succeeded,failed,skipped,planned"`
+	// DurationMs is the elapsed time for the step in milliseconds.
+	DurationMs int64 `json:"durationMs"`
 	// Branch is the branch a branching node entered, then or else.
 	Branch string `json:"branch,omitempty"`
 	// Output is the truncated step output.
 	Output json.RawMessage `json:"output,omitempty" swaggertype:"object"`
-	Error  string          `json:"error,omitempty"`
+	// Error describes the step failure, if any.
+	Error string `json:"error,omitempty"`
 	// Logs are the lines printed by a plugin node.
 	Logs []string `json:"logs,omitempty"`
 	// Reused means an async retry reused the output of the previous successful attempt.
@@ -53,10 +59,14 @@ type Response struct {
 
 // StepError is a step execution failure; Status is the response code for sync requests.
 type StepError struct {
+	// StepID identifies the step that failed.
 	StepID string
-	Code   string
+	// Code classifies the failure for callers and run diagnostics.
+	Code string
+	// Status is the HTTP status returned for a synchronous failure.
 	Status int
-	Err    error
+	// Err holds the underlying cause of the step failure.
+	Err error
 	// Transient means the async job may be retried.
 	Transient bool
 	// Uncertain means the outcome of an external action is unknown, so it is not retried automatically.
@@ -106,13 +116,20 @@ type Actions interface {
 
 // execution is the state of a single flow execution.
 type execution struct {
-	ctx     context.Context
-	db      *gorm.DB
-	hub     *collab.Hub
+	// ctx carries cancellation and deadlines through the flow.
+	ctx context.Context
+	// db provides database access for the flow's steps.
+	db *gorm.DB
+	// hub coordinates record writes with other collaborators.
+	hub *collab.Hub
+	// project scopes the flow's table and credential lookups to the owning project.
 	project *db.Project
-	scope   Scope
-	trace   []TraceStep
-	tables  map[string]*tableInfo
+	// scope holds the variables available to expressions in the current step.
+	scope Scope
+	// trace collects step results in execution order.
+	trace []TraceStep
+	// tables maps table UIDs to metadata loaded during this execution.
+	tables map[string]*tableInfo
 
 	// batch is the shared transaction of a sync flow with its tables locked in advance; it is nil for background flows, where each write step opens its own transaction.
 	batch *collab.Batch
@@ -127,6 +144,7 @@ type execution struct {
 	// persist saves an async step's output after it succeeds; when tx is non-nil, it must save within that transaction.
 	persist func(tx *gorm.DB, stepID string, output interface{}) error
 
+	// response holds the API response produced by a response step.
 	response *Response
 	// logs are the lines printed by the running plugin step, moved into its trace.
 	logs []string

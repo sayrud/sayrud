@@ -6,7 +6,9 @@ import (
 )
 
 type SignUp struct {
-	Email    string `json:"email" valid:"required;email;maxlen:254"`
+	// Email is the address the new member will use to sign in.
+	Email string `json:"email" valid:"required;email;maxlen:254"`
+	// UserName is the display name shown to other members.
 	UserName string `json:"userName" valid:"required;maxlen:32"`
 	// Password is limited to 64 characters since bcrypt only uses the first 72 bytes.
 	Password string `json:"password" valid:"required;minlen:8;maxlen:64"`
@@ -43,6 +45,7 @@ type LDAPSignIn struct {
 } // @name LDAPSignIn
 
 type CreateAccessToken struct {
+	// Name labels the token so the owner can identify it later.
 	Name string `json:"name" valid:"required;maxlen:64"`
 	// Scopes are granted to the token, at least one.
 	Scopes []string `json:"scopes" enums:"read,write,events"`

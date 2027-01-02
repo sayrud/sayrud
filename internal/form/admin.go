@@ -10,6 +10,7 @@ type AdminCreateUser struct {
 } // @name AdminCreateUser
 
 type CreateBot struct {
+	// UserName is the display name collaborators will see for the bot.
 	UserName string `json:"userName" valid:"required;maxlen:32"`
 	// OwnerID is the member owning the bot, only taken from admins and defaults to the admin.
 	OwnerID int64 `json:"ownerId,omitempty"`
@@ -63,13 +64,18 @@ type AdminTransferProject struct {
 } // @name AdminTransferProject
 
 type UpdateSystemSettings struct {
-	SiteName          string `json:"siteName" valid:"required"`
-	AllowSignUp       bool   `json:"allowSignUp"`
-	PasswordMinLength int    `json:"passwordMinLength"`
-	SessionTTLDays    int    `json:"sessionTTLDays"`
+	// SiteName sets the public name of this Sayrud instance.
+	SiteName string `json:"siteName" valid:"required"`
+	// AllowSignUp controls whether visitors can register their own accounts.
+	AllowSignUp bool `json:"allowSignUp"`
+	// PasswordMinLength sets the minimum number of characters in a new password.
+	PasswordMinLength int `json:"passwordMinLength"`
+	// SessionTTLDays is the lifetime of new sessions in days.
+	SessionTTLDays int `json:"sessionTTLDays"`
 	// ExternalURL is the external URL of the site, empty if not set.
-	ExternalURL         string `json:"externalURL"`
-	AllowPasswordSignIn bool   `json:"allowPasswordSignIn"`
+	ExternalURL string `json:"externalURL"`
+	// AllowPasswordSignIn allows non-admin users to sign in with an email address and password.
+	AllowPasswordSignIn bool `json:"allowPasswordSignIn"`
 	// LoginNotice is the plain text shown above the sign-in form, empty if hidden.
 	LoginNotice string `json:"loginNotice"`
 	// NetworkAllowlist permits shortcut fetches to these otherwise blocked IP addresses or CIDRs.

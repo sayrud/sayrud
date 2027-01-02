@@ -19,9 +19,12 @@ import (
 
 // tableInfo is a table and its fields cached during a run.
 type tableInfo struct {
-	table  *db.SLTable
+	// table holds the table metadata for this run.
+	table *db.SLTable
+	// fields are the field definitions used to interpret record values.
 	fields []*db.SLField
-	byUID  map[string]*db.SLField
+	// byUID indexes those field definitions by their public identifiers.
+	byUID map[string]*db.SLField
 	// directory resolves the members of the member and writer fields, nil if the table has none of them.
 	directory *routeutil.Directory
 }

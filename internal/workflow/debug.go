@@ -112,11 +112,16 @@ func (e *Engine) SampleTrigger(ctx context.Context, project *db.Project, spec *S
 
 // DebugInput is the input for debugging a workflow that is not triggered by an API.
 type DebugInput struct {
-	Project  *db.Project
+	// Project provides the project context for the debug run.
+	Project *db.Project
+	// Workflow identifies the workflow being debugged.
 	Workflow *db.Workflow
-	Spec     *Spec
-	Trigger  map[string]interface{}
-	UserID   int64
+	// Spec is the workflow definition to run, including any unsaved edits.
+	Spec *Spec
+	// Trigger supplies sample values for the trigger variable.
+	Trigger map[string]interface{}
+	// UserID identifies the member who requested the debug run.
+	UserID int64
 	// DryRun runs the main flow in a rolled-back transaction and only previews external actions; otherwise a real background run is enqueued.
 	DryRun bool
 }

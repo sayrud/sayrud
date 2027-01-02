@@ -63,16 +63,26 @@ type remotePresence struct {
 }
 
 type cluster struct {
-	hub     *Hub
-	client  *redis.Client
-	id      string
-	ctx     context.Context
-	cancel  context.CancelFunc
-	ready   atomic.Bool
+	// hub routes incoming cluster events to local clients.
+	hub *Hub
+	// client publishes and subscribes to collaboration events through Redis.
+	client *redis.Client
+	// id identifies this server so it can ignore its own broadcasts.
+	id string
+	// ctx controls the lifetime of the cluster workers.
+	ctx context.Context
+	// cancel stops the receive and maintenance loops.
+	cancel context.CancelFunc
+	// ready reports whether the Redis subscription is active.
+	ready atomic.Bool
+	// version orders presence updates published by this server.
 	version atomic.Uint64
-	mu      sync.Mutex
-	sub     *redis.PubSub
-	wg      sync.WaitGroup
+	// mu protects access to the current Redis subscription.
+	mu sync.Mutex
+	// sub receives events from the cluster channel.
+	sub *redis.PubSub
+	// wg tracks the receive and maintenance loops during shutdown.
+	wg sync.WaitGroup
 
 	// Protected by hub.mu; only projects with local subscribers are retained.
 	members map[string]map[string]remotePresence

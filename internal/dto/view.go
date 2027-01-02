@@ -9,13 +9,18 @@ import (
 
 // SLView is the table view returned by the management API.
 type SLView struct {
-	UID      string `json:"uid"`
+	// UID is the public identifier of the view.
+	UID string `json:"uid"`
+	// TableUID identifies the table whose records the view displays.
 	TableUID string `json:"tableUID"`
-	Name     string `json:"name"`
-	Type     string `json:"type" enums:"grid,kanban,gallery,form"`
+	// Name is the view's display name.
+	Name string `json:"name"`
+	// Type selects the layout used to render the view.
+	Type string `json:"type" enums:"grid,kanban,gallery,form"`
 	// Config is maintained by the frontend, e.g. filter, sort, group, hidden fields and field widths.
-	Config   map[string]interface{} `json:"config"`
-	Position int                    `json:"position"`
+	Config map[string]interface{} `json:"config"`
+	// Position determines the view's order within its table.
+	Position int `json:"position"`
 } // @name SLView
 
 func ToView(table *db.SLTable, view *db.SLView) *SLView {
@@ -51,6 +56,7 @@ type TableSnapshot struct {
 
 // ListChangesetsResp is the response of the missing changesets.
 type ListChangesetsResp struct {
+	// Changesets are the missing changesets in revision order.
 	Changesets []*collab.Changeset `json:"changesets"`
 	// HasMore reports there are more changesets after the last one, the client should fetch again from its revision.
 	HasMore bool `json:"hasMore"`

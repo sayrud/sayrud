@@ -85,62 +85,88 @@ func NewWebhooksStore(db *gorm.DB) WebhooksStore {
 
 // Webhook posts the events of a project to a URL in order, signed by its secret.
 type Webhook struct {
-	ID        int64  `gorm:"primarykey"`
-	ProjectID int64  `gorm:"not null;index"`
-	UID       string `gorm:"type:varchar(32);not null;uniqueIndex"`
+	// ID identifies the webhook in delivery records.
+	ID int64 `gorm:"primarykey"`
+	// ProjectID identifies the project whose event stream feeds this webhook.
+	ProjectID int64 `gorm:"not null;index"`
+	// UID is the public identifier used to manage the webhook.
+	UID string `gorm:"type:varchar(32);not null;uniqueIndex"`
 	// Description is the optional note, at most 200 characters.
 	Description string `gorm:"type:varchar(200);not null;default:''"`
-	URL         string `gorm:"type:text;not null"`
+	// URL is the destination for signed HTTP POST requests.
+	URL string `gorm:"type:text;not null"`
 	// EventTypes are the event types delivered, empty for all.
 	EventTypes datatypes.JSONSlice[string] `gorm:"type:jsonb;not null"`
 	// TableIDs are the tables delivered, empty for all.
 	TableIDs datatypes.JSONSlice[int64] `gorm:"type:jsonb;not null"`
-	// SecretSealed is the signing secret encrypted like the credentials, SecretPrefix tells it apart.
+	// SecretSealed is the signing secret encrypted like the credentials.
 	SecretSealed string `gorm:"type:text;not null"`
+	// SecretPrefix is the visible part of the signing secret used to distinguish keys.
 	SecretPrefix string `gorm:"type:varchar(16);not null"`
 	// Lang is the language of the summaries, the interface language of the manager saving it.
-	Lang    string `gorm:"type:varchar(16);not null;default:''"`
-	Enabled bool   `gorm:"not null;default:true"`
+	Lang string `gorm:"type:varchar(16);not null;default:''"`
+	// Enabled allows automatic delivery of matching events.
+	Enabled bool `gorm:"not null;default:true"`
 	// DisabledReason is WebhookDisabledManual or WebhookDisabledFailing when not enabled.
 	DisabledReason string `gorm:"type:varchar(16);not null;default:''"`
-	DisabledAt     *time.Time
+	// DisabledAt records when automatic delivery was disabled.
+	DisabledAt *time.Time
 	// CursorSeq is the last sequence number delivered or skipped.
 	CursorSeq int64 `gorm:"not null;default:0"`
-	// FailureCount is the number of the consecutive failures of the next event, FailingSince is when they started.
+	// FailureCount counts consecutive failures to deliver the next event.
 	FailureCount int `gorm:"not null;default:0"`
+	// FailingSince marks the start of the current streak of delivery failures.
 	FailingSince *time.Time
-	// NextAttemptAt is when the next delivery is due, LockedUntil is the lease of the worker delivering it.
-	NextAttemptAt  time.Time `gorm:"not null;index"`
-	LockedUntil    time.Time `gorm:"not null"`
+	// NextAttemptAt is when the next delivery is due.
+	NextAttemptAt time.Time `gorm:"not null;index"`
+	// LockedUntil is the expiry time of the current delivery worker's lease.
+	LockedUntil time.Time `gorm:"not null"`
+	// LastDeliveryAt records the most recent automatic delivery attempt.
 	LastDeliveryAt *time.Time
-	LastStatusCode int   `gorm:"not null;default:0"`
-	CreatedBy      int64 `gorm:"not null;default:0"`
-	UpdatedBy      int64 `gorm:"not null;default:0"`
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// LastStatusCode is the HTTP status of the last automatic delivery, or zero if no response arrived.
+	LastStatusCode int `gorm:"not null;default:0"`
+	// CreatedBy identifies the user who created the webhook.
+	CreatedBy int64 `gorm:"not null;default:0"`
+	// UpdatedBy identifies the user who last edited the webhook.
+	UpdatedBy int64 `gorm:"not null;default:0"`
+	// CreatedAt records when the webhook was registered.
+	CreatedAt time.Time
+	// UpdatedAt records when the webhook was last updated.
+	UpdatedAt time.Time
 }
 
 // WebhookDelivery is an attempt to deliver an event, a retry or a test of a webhook.
 type WebhookDelivery struct {
-	ID        int64 `gorm:"primarykey;index:idx_webhook_deliveries_webhook,priority:2"`
+	// ID identifies this delivery attempt in the database.
+	ID int64 `gorm:"primarykey;index:idx_webhook_deliveries_webhook,priority:2"`
+	// WebhookID identifies the webhook that made the delivery attempt.
 	WebhookID int64 `gorm:"not null;index:idx_webhook_deliveries_webhook,priority:1"`
+	// ProjectID identifies the project that owns the webhook.
 	ProjectID int64 `gorm:"not null"`
 	// UID is sent as Sayrud-Delivery-Id.
 	UID string `gorm:"type:varchar(36);not null"`
-	// EventSeq, EventID and EventType are the event delivered, ping for a test.
-	EventSeq  int64  `gorm:"not null;default:0"`
-	EventID   string `gorm:"type:varchar(128);not null;default:''"`
+	// EventSeq is the project sequence number of the event, or zero for a test.
+	EventSeq int64 `gorm:"not null;default:0"`
+	// EventID identifies the event across delivery attempts.
+	EventID string `gorm:"type:varchar(128);not null;default:''"`
+	// EventType is the project event type, or ping for a test delivery.
 	EventType string `gorm:"type:varchar(32);not null;default:''"`
-	Trigger   string `gorm:"type:varchar(8);not null"`
+	// Trigger distinguishes automatic attempts, manual retries, and test deliveries.
+	Trigger string `gorm:"type:varchar(8);not null"`
 	// Attempt is the number of the automatic attempt of the event, 0 for the others.
-	Attempt    int    `gorm:"not null;default:0"`
-	Status     string `gorm:"type:varchar(16);not null"`
-	StatusCode int    `gorm:"not null;default:0"`
-	Error      string `gorm:"type:text;not null;default:''"`
-	DurationMS int    `gorm:"not null;default:0"`
+	Attempt int `gorm:"not null;default:0"`
+	// Status indicates whether delivery succeeded, failed, or was skipped.
+	Status string `gorm:"type:varchar(16);not null"`
+	// StatusCode is the HTTP response status, or zero if no response arrived.
+	StatusCode int `gorm:"not null;default:0"`
+	// Error describes why the delivery failed or was skipped.
+	Error string `gorm:"type:text;not null;default:''"`
+	// DurationMS is the elapsed time of the delivery attempt in milliseconds.
+	DurationMS int `gorm:"not null;default:0"`
 	// ResponseBody is the first 4 KiB of the response.
-	ResponseBody string    `gorm:"type:text;not null;default:''"`
-	CreatedAt    time.Time `gorm:"not null;index"`
+	ResponseBody string `gorm:"type:text;not null;default:''"`
+	// CreatedAt records when this delivery attempt was logged.
+	CreatedAt time.Time `gorm:"not null;index"`
 }
 
 type webhooks struct {

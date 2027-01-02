@@ -35,7 +35,9 @@ const (
 
 // waitLimiter counts the waiting long polls of each user on this instance.
 type waitLimiter struct {
-	mu     sync.Mutex
+	// mu protects the per-user long poll counts.
+	mu sync.Mutex
+	// counts maps each user ID to its number of active long polls.
 	counts map[int64]int
 	// Limit is the most waiting long polls of a user.
 	Limit int

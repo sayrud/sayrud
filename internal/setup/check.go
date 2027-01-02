@@ -22,7 +22,8 @@ var ErrDatabaseInUse = errors.New("database already has users")
 type CheckError struct {
 	// Service is either "postgres" or "redis".
 	Service string
-	Err     error
+	// Err holds the underlying error from the service connection test.
+	Err error
 }
 
 func (e *CheckError) Error() string {

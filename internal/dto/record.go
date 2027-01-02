@@ -60,6 +60,7 @@ func ToRecords(table *db.SLTable, records []*db.SLRecord) []*Record {
 
 // ListRecordsResp is the response of the record list and query.
 type ListRecordsResp struct {
+	// Records are the matching records on this page in query order.
 	Records []*Record `json:"records"`
 	// Total is the number of records matching the query, regardless of limit and offset.
 	Total int64 `json:"total"`

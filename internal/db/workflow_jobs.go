@@ -61,6 +61,7 @@ const (
 
 // WorkflowJob is a background flow of a run: an async flow triggered by API, or the main flow of other triggers.
 type WorkflowJob struct {
+	// ID identifies the job across attempts.
 	ID int64 `gorm:"primarykey"`
 	// WorkflowID is the workflow the job belongs to.
 	WorkflowID int64 `gorm:"not null;index"`
@@ -73,11 +74,15 @@ type WorkflowJob struct {
 	// Event is the triggering event: request_received or succeeded for async flows, or the trigger type for the main flow.
 	Event string `gorm:"type:varchar(32);not null"`
 
+	// Status tracks the flow's progress through the job queue.
 	Status WorkflowJobStatus `gorm:"type:varchar(16);not null;index:idx_workflow_jobs_due,priority:1"`
 	// Token is incremented on claiming and reclaiming, so only the current execution can update the job.
-	Token    int64     `gorm:"not null;default:1"`
-	Attempts int       `gorm:"not null;default:0"`
+	Token int64 `gorm:"not null;default:1"`
+	// Attempts is the number of attempts counted toward the retry limit.
+	Attempts int `gorm:"not null;default:0"`
+	// RunAfter is the earliest time a worker may claim the job.
 	RunAfter time.Time `gorm:"not null;index:idx_workflow_jobs_due,priority:2"`
+	// LockedAt records the most recent claim or heartbeat of the current worker.
 	LockedAt *time.Time
 
 	// Payload is the event snapshot read by the flow, such as the input, the triggering record, the step outputs and the response.
@@ -91,8 +96,11 @@ type WorkflowJob struct {
 	// Uncertain indicates the failed external action may have taken effect, e.g. timing out waiting for confirmation after an email was sent.
 	Uncertain bool `gorm:"not null;default:false"`
 
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// CreatedAt records when the flow was queued.
+	CreatedAt time.Time
+	// UpdatedAt records when the job was last updated.
+	UpdatedAt time.Time
+	// FinishedAt records when the job reached a terminal state.
 	FinishedAt *time.Time
 }
 

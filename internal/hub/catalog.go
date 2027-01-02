@@ -28,25 +28,38 @@ type Publisher struct {
 
 // CatalogPackage is a package listed in the catalog, its texts are in the requested language.
 type CatalogPackage struct {
-	Kind        string `json:"kind"`
-	ID          string `json:"id"`
-	Name        string `json:"name"`
+	// Kind distinguishes workflow plugins from field shortcuts.
+	Kind string `json:"kind"`
+	// ID is the plugin or shortcut manifest identifier.
+	ID string `json:"id"`
+	// Name is the package's display name in the requested language.
+	Name string `json:"name"`
+	// Description summarizes the package in the requested language.
 	Description string `json:"description"`
 	// Icon is a Lucide icon name or a data:image URL, empty for the default icon.
-	Icon  string `json:"icon"`
+	Icon string `json:"icon"`
+	// Color is the display color associated with the package icon.
 	Color string `json:"color"`
 	// Category is data, logic or integration of a workflow plugin, empty for a field shortcut.
-	Category  string     `json:"category"`
-	Author    string     `json:"author"`
-	Homepage  string     `json:"homepage"`
-	Tags      []string   `json:"tags"`
-	Official  bool       `json:"official"`
+	Category string `json:"category"`
+	// Author credits the author named in the package manifest.
+	Author string `json:"author"`
+	// Homepage links to the package's project page.
+	Homepage string `json:"homepage"`
+	// Tags are the keywords used to categorize the package.
+	Tags []string `json:"tags"`
+	// Official reports whether the Sayrud team publishes the package.
+	Official bool `json:"official"`
+	// Publisher identifies the Hub account that published the package, if still available.
 	Publisher *Publisher `json:"publisher"`
 	// LatestVersion is the version installed from the catalog, empty if no release is available.
-	LatestVersion string     `json:"latestVersion"`
-	Downloads     int64      `json:"downloads"`
-	PublishedAt   *time.Time `json:"publishedAt"`
-	ReleasedAt    *time.Time `json:"releasedAt"`
+	LatestVersion string `json:"latestVersion"`
+	// Downloads is the total download count across all releases of the package.
+	Downloads int64 `json:"downloads"`
+	// PublishedAt records when the package was published in the catalog.
+	PublishedAt *time.Time `json:"publishedAt"`
+	// ReleasedAt records when the latest release was published.
+	ReleasedAt *time.Time `json:"releasedAt"`
 }
 
 // Catalog is a page of the catalog.
@@ -104,26 +117,39 @@ type ReleasePermissions struct {
 
 // ReleaseDetail is the latest release of a package as described in the catalog.
 type ReleaseDetail struct {
-	Version  string `json:"version"`
+	// Version identifies this release within the package.
+	Version string `json:"version"`
+	// Language identifies the source language of the release.
 	Language string `json:"language"`
-	Size     int64  `json:"size"`
+	// Size is the size of the release source in bytes.
+	Size int64 `json:"size"`
 	// Timeout is the execution limit in seconds.
 	Timeout int `json:"timeout"`
 	// ResultType is the type of the fields a field shortcut can be attached to, empty for a workflow plugin.
-	ResultType    string             `json:"resultType"`
-	Permissions   ReleasePermissions `json:"permissions"`
-	HasPreview    bool               `json:"hasPreview"`
-	MinAppVersion string             `json:"minAppVersion"`
-	Changelog     string             `json:"changelog"`
-	Prerelease    bool               `json:"prerelease"`
-	Yanked        bool               `json:"yanked"`
-	YankReason    string             `json:"yankReason"`
-	Downloads     int64              `json:"downloads"`
-	PublishedAt   *time.Time         `json:"publishedAt"`
+	ResultType string `json:"resultType"`
+	// Permissions specify the network, AI, and credential access requested by the module.
+	Permissions ReleasePermissions `json:"permissions"`
+	// HasPreview reports whether the plugin provides a preview hook for simulated runs.
+	HasPreview bool `json:"hasPreview"`
+	// MinAppVersion is the earliest supported Sayrud version, empty if unspecified.
+	MinAppVersion string `json:"minAppVersion"`
+	// Changelog contains the release notes for this version.
+	Changelog string `json:"changelog"`
+	// Prerelease reports whether this is a prerelease.
+	Prerelease bool `json:"prerelease"`
+	// Yanked reports whether this version has been withdrawn.
+	Yanked bool `json:"yanked"`
+	// YankReason explains why this version was withdrawn.
+	YankReason string `json:"yankReason"`
+	// Downloads is the download count for this release.
+	Downloads int64 `json:"downloads"`
+	// PublishedAt records when the release was published on Sayrud Hub.
+	PublishedAt *time.Time `json:"publishedAt"`
 }
 
 // PackageDetail is a package of the catalog with its readme and latest release.
 type PackageDetail struct {
+	// CatalogPackage contains the package metadata shown in catalog listings.
 	*CatalogPackage
 	// Readme is in Markdown.
 	Readme string `json:"readme"`

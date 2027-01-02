@@ -37,16 +37,22 @@ func NewWorkflowKeysStore(db *gorm.DB) WorkflowKeysStore {
 
 // WorkflowKey is a credential for calling an API workflow, only its hash is stored.
 type WorkflowKey struct {
-	ID         int64  `gorm:"primarykey"`
-	WorkflowID int64  `gorm:"not null;index"`
-	Name       string `gorm:"not null;default:''"`
+	// ID identifies the key in the database.
+	ID int64 `gorm:"primarykey"`
+	// WorkflowID identifies the API workflow this key can invoke.
+	WorkflowID int64 `gorm:"not null;index"`
+	// Name is the label used to distinguish keys for the same workflow.
+	Name string `gorm:"not null;default:''"`
 	// Prefix is the leading part used to tell the keys apart.
 	Prefix string `gorm:"type:varchar(16);not null"`
 	// Hash is the hex-encoded SHA-256 of the key.
-	Hash       string `gorm:"type:varchar(64);not null;uniqueIndex:idx_workflow_keys_hash"`
+	Hash string `gorm:"type:varchar(64);not null;uniqueIndex:idx_workflow_keys_hash"`
+	// LastUsedAt is the time of the key's most recent use, or nil for an unused key.
 	LastUsedAt *time.Time
-	CreatedBy  int64 `gorm:"not null;default:0"`
-	CreatedAt  time.Time
+	// CreatedBy identifies the user who issued the key.
+	CreatedBy int64 `gorm:"not null;default:0"`
+	// CreatedAt records when the key was issued.
+	CreatedAt time.Time
 }
 
 type workflowKeys struct {

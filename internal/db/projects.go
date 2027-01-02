@@ -183,8 +183,9 @@ type UpdateProjectOptions struct {
 	// Name is the new display name of the project.
 	Name *string
 
-	// Icon and Color replace the appearance when provided, empty strings clear it.
-	Icon  *string
+	// Icon sets the project icon when provided. An empty string clears it.
+	Icon *string
+	// Color sets the project color when provided. An empty string clears it.
 	Color *string
 }
 
@@ -230,6 +231,7 @@ func (db *projects) DeleteByID(ctx context.Context, projectID int64) error {
 
 // ListAllProjectsOptions are the options of listing all the projects.
 type ListAllProjectsOptions struct {
+	// Pagination selects the page and number of projects to return.
 	dbutil.Pagination
 	// Keyword matches the name case-insensitively.
 	Keyword string

@@ -54,12 +54,17 @@ func newTestDB(t *testing.T) *gorm.DB {
 }
 
 type fakeActions struct {
-	mu      sync.Mutex
-	mails   []Mail
+	// mu protects the recorded sends and simulated failure counters.
+	mu sync.Mutex
+	// mails are the messages sent successfully, in delivery order.
+	mails []Mail
+	// servers are the SMTP servers used for the corresponding entries in mails.
 	servers []SMTPServer
-	fail    int
-	// hang simulates a timeout while sending DATA, hangs counts the sends blocked until the context is done.
-	hang  bool
+	// fail counts the remaining sends that should return a transient error.
+	fail int
+	// hang simulates a timeout while sending SMTP DATA.
+	hang bool
+	// hangs is the number of sends that waited for context cancellation.
 	hangs int
 }
 

@@ -8,9 +8,12 @@ import (
 
 // SiteInfo is the public site information readable without signing in.
 type SiteInfo struct {
-	SiteName          string `json:"siteName"`
-	AllowSignUp       bool   `json:"allowSignUp"`
-	PasswordMinLength int    `json:"passwordMinLength"`
+	// SiteName is the public name of this Sayrud instance.
+	SiteName string `json:"siteName"`
+	// AllowSignUp reports whether the site permits self-registration.
+	AllowSignUp bool `json:"allowSignUp"`
+	// PasswordMinLength is the minimum number of characters required in a new password.
+	PasswordMinLength int `json:"passwordMinLength"`
 	// AllowPasswordSignIn being false shows only the third-party sign-in on the sign-in page, admins can still use a password.
 	AllowPasswordSignIn bool `json:"allowPasswordSignIn"`
 	// LoginNotice is the plain text shown above the sign-in form, empty if hidden.
@@ -40,10 +43,15 @@ func ToSiteInfo(s *db.SystemSettings, providers []*db.AuthProvider) *SiteInfo {
 
 // UserSession is a signed-in device of the user.
 type UserSession struct {
-	ID        int64     `json:"id"`
-	UserAgent string    `json:"userAgent"`
-	IP        string    `json:"ip"`
+	// ID identifies the session for revocation.
+	ID int64 `json:"id"`
+	// UserAgent is the User-Agent header recorded for the signed-in device.
+	UserAgent string `json:"userAgent"`
+	// IP is the client IP address recorded for this session.
+	IP string `json:"ip"`
+	// CreatedAt records when the session started.
 	CreatedAt time.Time `json:"createdAt"`
+	// ExpiresAt is the time at which the session ceases to be valid.
 	ExpiresAt time.Time `json:"expiresAt"`
 	// Current reports whether it is the session of the current request.
 	Current bool `json:"current"`

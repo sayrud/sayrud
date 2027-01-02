@@ -99,9 +99,12 @@ type ProjectMember struct {
 	// Model contains the primary key and the creation, update and deletion times.
 	dbutil.Model
 
-	ProjectID int64       `gorm:"uniqueIndex:idx_project_members_project_user, where:deleted_at IS NULL"`
-	UserID    int64       `gorm:"uniqueIndex:idx_project_members_project_user, where:deleted_at IS NULL;index"`
-	Role      ProjectRole `gorm:"type:varchar(16)"`
+	// ProjectID identifies the project to which the membership grants access.
+	ProjectID int64 `gorm:"uniqueIndex:idx_project_members_project_user, where:deleted_at IS NULL"`
+	// UserID identifies the collaborator who holds this membership.
+	UserID int64 `gorm:"uniqueIndex:idx_project_members_project_user, where:deleted_at IS NULL;index"`
+	// Role determines the collaborator's permissions within the project.
+	Role ProjectRole `gorm:"type:varchar(16)"`
 }
 
 type projectMembers struct {

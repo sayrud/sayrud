@@ -56,13 +56,18 @@ type Options struct {
 
 // Wizard tracks the installation progress shared by the setup routes.
 type Wizard struct {
-	token   *Token
-	hooks   Hooks
+	// token verifies the setup token supplied by the client.
+	token *Token
+	// hooks connect the setup steps to server configuration and startup.
+	hooks Hooks
+	// limiter limits failed token checks per client.
 	limiter *limiter
 
+	// stage holds the current installation stage for concurrent readers.
 	stage atomic.Value
 	// busy serializes the steps changing the stage, the concurrent ones fail with ErrBusy instead of waiting.
-	busy   sync.Mutex
+	busy sync.Mutex
+	// finish ensures that the server switches from setup to the application only once.
 	finish sync.Once
 }
 

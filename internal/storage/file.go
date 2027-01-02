@@ -42,13 +42,15 @@ const NameMaxLength = 255
 
 // UploadOptions are the options of uploading a file, the size limit and type validation are up to the business code.
 type UploadOptions struct {
+	// Category selects the storage path prefix for the file's intended use.
 	Category Category
 	// UserID is the uploader.
 	UserID int64
 	// ProjectID scopes attachments to a project; avatars leave it at zero.
 	ProjectID int64
 	// Name is the original file name, only its last element is kept and the control characters are removed.
-	Name   string
+	Name string
+	// Reader supplies the bytes to store and hash.
 	Reader io.Reader
 	// Size is the number of bytes, -1 if unknown.
 	Size int64

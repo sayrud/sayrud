@@ -18,23 +18,35 @@ type FieldDef struct {
 	// Key is the property name in the config object, empty for display-only widgets such as branches.
 	Key string `json:"key,omitempty"`
 	// Widget is value, number, select, text, email, password, credential, table, filters, sort, fieldMapping, conditions, headers, body, status or branches.
-	Widget      string `json:"widget"`
-	Label       string `json:"label,omitempty"`
-	Help        string `json:"help,omitempty"`
+	Widget string `json:"widget"`
+	// Label is the caption shown alongside the input.
+	Label string `json:"label,omitempty"`
+	// Help provides guidance for configuring the field.
+	Help string `json:"help,omitempty"`
+	// Placeholder is the hint shown while the input is empty.
 	Placeholder string `json:"placeholder,omitempty"`
-	Prefix      string `json:"prefix,omitempty"`
-	Suffix      string `json:"suffix,omitempty"`
+	// Prefix is the text displayed before the input value.
+	Prefix string `json:"prefix,omitempty"`
+	// Suffix is the text displayed after the input value.
+	Suffix string `json:"suffix,omitempty"`
 	// Display is the presentation of the widget, e.g. radio for select, response / optional for body.
-	Display  string `json:"display,omitempty"`
-	Required bool   `json:"required,omitempty"`
+	Display string `json:"display,omitempty"`
+	// Required marks a field that must have a value for the configuration to be valid.
+	Required bool `json:"required,omitempty"`
 	// ShowIf is another field of the same config; this field is hidden while that one is empty.
-	ShowIf    string          `json:"showIf,omitempty"`
-	Min       *float64        `json:"min,omitempty"`
-	Max       *float64        `json:"max,omitempty"`
-	MaxLength int             `json:"maxLength,omitempty"`
-	Multiline bool            `json:"multiline,omitempty"`
-	Default   json.RawMessage `json:"default,omitempty" swaggertype:"object"`
-	Options   []OptionDef     `json:"options,omitempty"`
+	ShowIf string `json:"showIf,omitempty"`
+	// Min sets the inclusive lower bound for a numeric input.
+	Min *float64 `json:"min,omitempty"`
+	// Max sets the inclusive upper bound for a numeric input.
+	Max *float64 `json:"max,omitempty"`
+	// MaxLength limits the number of characters in a text input.
+	MaxLength int `json:"maxLength,omitempty"`
+	// Multiline allows the editor to display a text input across multiple lines.
+	Multiline bool `json:"multiline,omitempty"`
+	// Default is the initial JSON value for the field.
+	Default json.RawMessage `json:"default,omitempty" swaggertype:"object"`
+	// Options are the choices offered by a select widget.
+	Options []OptionDef `json:"options,omitempty"`
 	// Resets are the fields cleared when this field changes, e.g. the filters when the table changes.
 	Resets []string `json:"resets,omitempty"`
 	// CredentialType is the credential type a credential widget selects.
@@ -52,21 +64,27 @@ type OptionDef struct {
 
 // SectionDef is a group of a configuration form.
 type SectionDef struct {
-	Title       string `json:"title,omitempty"`
+	// Title is the heading above the group of fields.
+	Title string `json:"title,omitempty"`
+	// Description explains the purpose of the section in the editor.
 	Description string `json:"description,omitempty"`
-	ShowIf      string `json:"showIf,omitempty"`
+	// ShowIf names the configuration field that controls this section's visibility.
+	ShowIf string `json:"showIf,omitempty"`
 
 	// ShowIfValue limits a credential section to this value of ShowIf.
 	ShowIfValue string `json:"showIfValue,omitempty"`
 
 	// Extra is a compact field shown on the right of the section title.
-	Extra  *FieldDef  `json:"extra,omitempty"`
+	Extra *FieldDef `json:"extra,omitempty"`
+	// Fields are the inputs in the order they appear in the section.
 	Fields []FieldDef `json:"fields"`
 } // @name WorkflowSectionDef
 
 // OutputDef is an output of a step, referenced as steps.<id>.<key>.
 type OutputDef struct {
-	Key   string `json:"key"`
+	// Key identifies the output in expressions such as steps.<id>.<key>.
+	Key string `json:"key"`
+	// Label is the display name shown when selecting this output as a variable.
 	Label string `json:"label"`
 	// Kind is string, number, boolean, object, array or record; record expands the fields of the table given by TableKey.
 	Kind string `json:"kind"`
@@ -78,25 +96,36 @@ type OutputDef struct {
 // Template and Args form an i18n message with args such as table:tableUID (the table name) and count:filters (the array length);
 // otherwise Parts are joined, each like raw:method (as is), value:url (the value description) or i18n:<key>.
 type SummaryDef struct {
-	Template  string            `json:"template,omitempty"`
-	Args      map[string]string `json:"args,omitempty"`
-	Parts     []string          `json:"parts,omitempty"`
-	Separator string            `json:"separator,omitempty"`
-	// Fallback is shown while the Requires field is empty.
+	// Template is the translation key for a summary built from named arguments.
+	Template string `json:"template,omitempty"`
+	// Args pairs template argument names with expressions resolved from the step configuration.
+	Args map[string]string `json:"args,omitempty"`
+	// Parts are the expressions to join when no template is specified.
+	Parts []string `json:"parts,omitempty"`
+	// Separator joins nonempty summary parts, defaulting to a space.
+	Separator string `json:"separator,omitempty"`
+	// Requires names the configuration field needed to render the summary.
 	Requires string `json:"requires,omitempty"`
+	// Fallback is shown when the required field is missing or the summary is empty.
 	Fallback string `json:"fallback,omitempty"`
 } // @name WorkflowSummaryDef
 
 // ModuleDef is the JSON DSL of a step module: the node appearance, allowed flows, default config, outputs and configuration form.
 type ModuleDef struct {
-	Type  string `json:"type"`
-	Order int    `json:"order"`
+	// Type identifies the module used to decode and execute a step.
+	Type string `json:"type"`
+	// Order determines the module's position in the node picker.
+	Order int `json:"order"`
 	// Category groups the module in the node picker, one of ModuleCategories.
-	Category    string `json:"category" enums:"data,logic,integration"`
-	Label       string `json:"label"`
+	Category string `json:"category" enums:"data,logic,integration"`
+	// Label is the default display name for nodes of this type.
+	Label string `json:"label"`
+	// Description explains what the module does in the node picker.
 	Description string `json:"description"`
-	Icon        string `json:"icon"`
-	Color       string `json:"color"`
+	// Icon identifies the image shown on the node.
+	Icon string `json:"icon"`
+	// Color sets the node's accent color.
+	Color string `json:"color"`
 	// IDBase is the prefix of new step IDs, e.g. query, query2.
 	IDBase string `json:"idBase"`
 	// Flows are the allowed flows: sync (the API sync flow), async (API async flows) and background (the main flow of other triggers).
@@ -110,20 +139,28 @@ type ModuleDef struct {
 	// Terminal marks modules that return the response and end the sync flow.
 	Terminal bool `json:"terminal,omitempty"`
 	// TableKey is the config field referencing a table.
-	TableKey string          `json:"tableKey,omitempty"`
+	TableKey string `json:"tableKey,omitempty"`
+	// Defaults is the initial JSON configuration for a new step.
 	Defaults json.RawMessage `json:"defaults" swaggertype:"object"`
-	Outputs  []OutputDef     `json:"outputs"`
-	Summary  *SummaryDef     `json:"summary,omitempty"`
-	Sections []SectionDef    `json:"sections"`
+	// Outputs describe the values that later steps can reference.
+	Outputs []OutputDef `json:"outputs"`
+	// Summary defines the text shown on the node card for the current configuration.
+	Summary *SummaryDef `json:"summary,omitempty"`
+	// Sections group the step's configuration fields into form sections.
+	Sections []SectionDef `json:"sections"`
 	// Plugin is the installed plugin implementing the module, nil for built-in modules; texts of plugin modules are plain text rather than i18n keys.
 	Plugin *ModulePlugin `json:"plugin,omitempty"`
 } // @name WorkflowModuleDef
 
 // ModulePlugin describes the installed plugin of a module.
 type ModulePlugin struct {
-	ID       string `json:"id"`
-	Version  string `json:"version"`
-	Author   string `json:"author,omitempty"`
+	// ID is the manifest identifier used in the plugin's step type.
+	ID string `json:"id"`
+	// Version is the installed version of the plugin.
+	Version string `json:"version"`
+	// Author credits the plugin author named in the manifest.
+	Author string `json:"author,omitempty"`
+	// Homepage links to the plugin's project or support page.
 	Homepage string `json:"homepage,omitempty"`
 	// Enabled is false when the admin disabled the plugin: its steps are kept but can not be added, published or executed.
 	Enabled bool `json:"enabled"`
@@ -139,14 +176,20 @@ type CredentialTestDef struct {
 
 // CredentialTypeDef is the JSON DSL of a credential type.
 type CredentialTypeDef struct {
-	Type        string `json:"type"`
-	Label       string `json:"label"`
+	// Type identifies the credential schema referenced by a step's credential field.
+	Type string `json:"type"`
+	// Label is the display name of this credential type.
+	Label string `json:"label"`
+	// Description explains when to use this type of credential.
 	Description string `json:"description,omitempty"`
-	Icon        string `json:"icon"`
+	// Icon identifies the image shown beside the credential type.
+	Icon string `json:"icon"`
 	// Summary are the non-secret fields that tell credentials apart in lists.
-	Summary  []string           `json:"summary"`
-	Sections []SectionDef       `json:"sections"`
-	Test     *CredentialTestDef `json:"test,omitempty"`
+	Summary []string `json:"summary"`
+	// Sections group the credential fields in the order shown in the editor.
+	Sections []SectionDef `json:"sections"`
+	// Test describes the optional test action and its additional inputs.
+	Test *CredentialTestDef `json:"test,omitempty"`
 } // @name WorkflowCredentialTypeDef
 
 // Fields returns the fields of all sections in order.
@@ -260,10 +303,14 @@ func CredentialType(t string) *CredentialTypeDef {
 
 // moduleImpl is the backend implementation of a module; generic field checks come from the DSL, check only covers what the DSL can not express.
 type moduleImpl struct {
+	// newConfig allocates the typed configuration for decoding a step's JSON.
 	newConfig func() interface{}
-	check     func(c *checker, step *Step, scope *flowScope, target string) error
-	exec      func(x *execution, step *Step) (interface{}, error)
-	preview   func(x *execution, step *Step) (interface{}, error)
+	// check validates module-specific rules beyond the field definitions.
+	check func(c *checker, step *Step, scope *flowScope, target string) error
+	// exec runs the step and returns its output.
+	exec func(x *execution, step *Step) (interface{}, error)
+	// preview computes the simulated result of an action without performing it.
+	preview func(x *execution, step *Step) (interface{}, error)
 	// ownTx means exec opens its own transaction and saves the output in background flows.
 	ownTx bool
 }
@@ -312,21 +359,26 @@ var moduleImpls = map[string]moduleImpl{
 
 // QueryConfig is the config of a query step.
 type QueryConfig struct {
-	TableUID string   `json:"tableUID"`
-	Filters  []Filter `json:"filters,omitempty"`
+	// TableUID identifies the table to query.
+	TableUID string `json:"tableUID"`
+	// Filters are the conditions evaluated against each record.
+	Filters []Filter `json:"filters,omitempty"`
 	// Match combines the filters, all or any; empty is equivalent to all.
 	Match string `json:"match,omitempty" enums:"all,any"`
-	Sort  []Sort `json:"sort,omitempty"`
+	// Sort lists the sort keys in order of precedence.
+	Sort []Sort `json:"sort,omitempty"`
 	// Limit is the maximum number of records, 1–100; 0 means the default.
 	Limit int `json:"limit,omitempty"`
 }
 
 // WriteConfig is the config of create and update steps.
 type WriteConfig struct {
+	// TableUID identifies the table in which to create or update a record.
 	TableUID string `json:"tableUID"`
 	// RecordUID is the record to update, only used by update.
-	RecordUID *Value       `json:"recordUID,omitempty"`
-	Fields    []FieldValue `json:"fields,omitempty"`
+	RecordUID *Value `json:"recordUID,omitempty"`
+	// Fields pair destination fields with the values to resolve for the write.
+	Fields []FieldValue `json:"fields,omitempty"`
 }
 
 // ConditionConfig is the config of a condition step.
@@ -345,10 +397,14 @@ type ResponseConfig struct {
 type EmailConfig struct {
 	// Credential is the UID of an smtp credential of the project.
 	Credential string `json:"credential"`
-	To         *Value `json:"to,omitempty"`
-	CC         *Value `json:"cc,omitempty"`
-	Subject    *Value `json:"subject,omitempty"`
-	Content    *Value `json:"content,omitempty"`
+	// To resolves to the primary recipients' email addresses.
+	To *Value `json:"to,omitempty"`
+	// CC resolves to the addresses that receive a copy of the email.
+	CC *Value `json:"cc,omitempty"`
+	// Subject resolves to the email's subject line.
+	Subject *Value `json:"subject,omitempty"`
+	// Content resolves to the plain-text message body.
+	Content *Value `json:"content,omitempty"`
 }
 
 // HTTPConfig is the config of an http step; Timeout is in seconds, 1–30.

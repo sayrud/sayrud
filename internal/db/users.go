@@ -459,10 +459,12 @@ const (
 
 // ListUsersOptions are the options of listing users.
 type ListUsersOptions struct {
+	// Pagination selects the page and number of accounts to return.
 	dbutil.Pagination
 	// Keyword matches the user name or email case-insensitively.
 	Keyword string
-	Status  UserStatus
+	// Status filters for active, disabled, or administrator accounts. An empty value includes all accounts.
+	Status UserStatus
 	// Kind filters the account type, all if empty.
 	Kind UserKind
 	// OwnerID restricts the list to the bots of this member if not 0.

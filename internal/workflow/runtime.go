@@ -142,24 +142,36 @@ func NewSnapshot(method, path, ip string, query map[string][]string, header http
 
 // RunInput is the input of a run.
 type RunInput struct {
-	Project    *db.Project
-	Workflow   *db.Workflow
+	// Project scopes the run's access to tables and credentials.
+	Project *db.Project
+	// Workflow identifies the workflow being invoked.
+	Workflow *db.Workflow
+	// RevisionID identifies the published revision to execute, or is zero for a draft.
 	RevisionID int64
-	Version    int
-	Spec       *Spec
-	Snapshot   RequestSnapshot
-	Raw        RawInput
-	Trigger    db.WorkflowRunTrigger
-	UserID     int64
+	// Version is the workflow version recorded in the run history.
+	Version int
+	// Spec is the workflow definition selected for this invocation.
+	Spec *Spec
+	// Snapshot holds the bounded request data exposed to the flow and saved in the run.
+	Snapshot RequestSnapshot
+	// Raw provides the original query, headers, and body for parameter validation.
+	Raw RawInput
+	// Trigger distinguishes API requests from debug invocations.
+	Trigger db.WorkflowRunTrigger
+	// UserID identifies the member who started a debug run, or is zero for API calls.
+	UserID int64
 	// DryRun previews external actions and rolls back writes without saving the run or creating async jobs.
 	DryRun bool
 }
 
 // PlannedJob is an async flow triggered by a run.
 type PlannedJob struct {
+	// FlowID identifies the async flow in the workflow definition.
 	FlowID string `json:"flowID"`
-	Name   string `json:"name"`
-	Event  string `json:"event"`
+	// Name is the display name of the planned flow.
+	Name string `json:"name"`
+	// Event identifies the request event that triggered the flow.
+	Event string `json:"event"`
 	// Queued is false for a dry run, which only lists the flows that would be triggered.
 	Queued bool `json:"queued"`
 } // @name WorkflowPlannedJob
@@ -187,10 +199,12 @@ func ErrorBody(code, message string, details interface{}) map[string]interface{}
 
 // jobPayload is the event snapshot saved with a background job.
 type jobPayload struct {
+	// ProjectID identifies the project in which the worker should execute the flow.
 	ProjectID int64 `json:"projectID"`
 	// Flow is the flow when debugging a draft; when empty, it is read from the job's revision.
-	Flow  *AsyncFlow `json:"flow,omitempty"`
-	Scope Scope      `json:"scope"`
+	Flow *AsyncFlow `json:"flow,omitempty"`
+	// Scope captures the variables available to the flow when the job is queued.
+	Scope Scope `json:"scope"`
 	// Depth is the trigger depth of the run; writes made by the flow trigger other workflows with it.
 	Depth int `json:"depth"`
 }

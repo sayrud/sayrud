@@ -17,7 +17,9 @@ import (
 
 // RawInput is the raw request input to be validated.
 type RawInput struct {
-	Query  url.Values
+	// Query holds the request's query parameters, including repeated values.
+	Query url.Values
+	// Header provides the request headers for parameters whose source is header.
 	Header http.Header
 	// Body holds the properties of the JSON request body, or nil if no body was provided.
 	Body map[string]json.RawMessage

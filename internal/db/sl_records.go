@@ -215,7 +215,8 @@ type QuerySLRecordsGroup struct {
 // QuerySLRecordsOptions are the options of querying the records.
 type QuerySLRecordsOptions struct {
 	// Filter are the conditions the records must all match, or match any of them if MatchAny is true.
-	Filter   []QuerySLRecordsFilter
+	Filter []QuerySLRecordsFilter
+	// MatchAny combines the filters with OR instead of the default AND.
 	MatchAny bool
 	// Order are the sort keys applied in order, the newest records come first for ties.
 	Order []QuerySLRecordsSort

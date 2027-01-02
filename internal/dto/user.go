@@ -9,10 +9,15 @@ import (
 
 // Profile is the profile of the signed-in user.
 type Profile struct {
-	ID        int64  `json:"id"`
-	Email     string `json:"email"`
-	EmailMd5  string `json:"emailMd5"`
-	UserName  string `json:"userName"`
+	// ID identifies the user account.
+	ID int64 `json:"id"`
+	// Email is the account's lowercase email address.
+	Email string `json:"email"`
+	// EmailMd5 is the MD5 digest of the lowercase email address used for Gravatar.
+	EmailMd5 string `json:"emailMd5"`
+	// UserName is the display name shown to collaborators.
+	UserName string `json:"userName"`
+	// AvatarURL points to the uploaded avatar, or is empty for the default avatar.
 	AvatarURL string `json:"avatarUrl"`
 	// Color is the avatar color of the user.
 	Color string `json:"color"`
@@ -23,8 +28,9 @@ type Profile struct {
 	// OwnerID is the member owning the bot, 0 for the humans.
 	OwnerID int64 `json:"ownerId"`
 	// HasPassword reports whether the user has a password, the users created by third-party sign-in have none.
-	HasPassword bool      `json:"hasPassword"`
-	CreatedAt   time.Time `json:"createdAt"`
+	HasPassword bool `json:"hasPassword"`
+	// CreatedAt records when the account was created.
+	CreatedAt time.Time `json:"createdAt"`
 } // @name Profile
 
 func ToProfile(user *db.User) *Profile {
@@ -45,12 +51,18 @@ func ToProfile(user *db.User) *Profile {
 
 // UserBrief is the public information of a user shown to the collaborators.
 type UserBrief struct {
-	ID        int64  `json:"id"`
-	Email     string `json:"email"`
-	EmailMd5  string `json:"emailMd5"`
-	UserName  string `json:"userName"`
+	// ID identifies the user account.
+	ID int64 `json:"id"`
+	// Email is the account's lowercase email address.
+	Email string `json:"email"`
+	// EmailMd5 is the MD5 digest of the lowercase email address used for Gravatar.
+	EmailMd5 string `json:"emailMd5"`
+	// UserName is the display name shown to collaborators.
+	UserName string `json:"userName"`
+	// AvatarURL points to the uploaded avatar, or is empty for the default avatar.
 	AvatarURL string `json:"avatarUrl"`
-	Color     string `json:"color"`
+	// Color is the stable avatar color assigned to the user.
+	Color string `json:"color"`
 	// IsBot reports whether the user is a bot calling the API with access tokens.
 	IsBot bool `json:"isBot"`
 	// OwnerID is the member owning the bot, 0 for the humans.

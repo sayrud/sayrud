@@ -299,9 +299,12 @@ func (schemalessRoute) Timeline(ctx context.Context, project *db.Project, table 
 
 // timelineReader reads the timeline of a record for the API and the MCP tools.
 type timelineReader struct {
+	// Project provides the project context for resolving timeline entries.
 	Project *db.Project
-	Table   *db.SLTable
-	Record  *db.SLRecord
+	// Table provides the schema for interpreting record changes.
+	Table *db.SLTable
+	// Record identifies the record whose changes and comments form the timeline.
+	Record *db.SLRecord
 	// Tr translates the summaries.
 	Tr func(key string, args ...interface{}) string
 }

@@ -230,6 +230,7 @@ func (db *fieldShortcuts) List(ctx context.Context) ([]*CustomFieldShortcut, err
 
 // ListFieldShortcutsOptions are the options of listing shortcuts in the admin console.
 type ListFieldShortcutsOptions struct {
+	// Pagination selects the page and number of shortcuts to return.
 	dbutil.Pagination
 	// Keyword matches a translation of the name or description case-insensitively.
 	Keyword string

@@ -41,20 +41,31 @@ type Waker interface {
 
 // Dispatcher delivers the events of the projects to the webhooks.
 type Dispatcher struct {
-	db      *gorm.DB
-	store   db.WebhooksStore
-	events  db.ProjectEventsStore
-	waker   Waker
+	// db loads the project and related data needed to render events.
+	db *gorm.DB
+	// store leases webhooks, updates their cursors, and records delivery attempts.
+	store db.WebhooksStore
+	// events is the store for reading events that match each webhook's filters.
+	events db.ProjectEventsStore
+	// waker notifies idle workers when new events are available.
+	waker Waker
+	// workers is the number of concurrent delivery workers.
 	workers int
-	// Now and Jitter are replaced in tests; Jitter returns a value in [-1, 1].
-	Now    func() time.Time
+	// Now supplies the clock used for delivery leases and retries.
+	Now func() time.Time
+	// Jitter samples a value in [-1, 1] to vary the retry delay.
 	Jitter func() float64
+	// Sender signs and sends each delivery to the webhook endpoint.
 	Sender *Sender
 
-	mu     sync.Mutex
+	// mu protects the cancellation function and serializes closing the stop channel.
+	mu sync.Mutex
+	// cancel interrupts in-flight deliveries when the shutdown grace period expires.
 	cancel context.CancelFunc
-	stop   chan struct{}
-	wg     sync.WaitGroup
+	// stop signals workers to stop claiming new deliveries.
+	stop chan struct{}
+	// wg tracks delivery workers until they exit.
+	wg sync.WaitGroup
 }
 
 // NewDispatcher returns the dispatcher of the database, waker may be nil.

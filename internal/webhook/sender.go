@@ -44,11 +44,17 @@ func ValidateURL(raw string) error {
 
 // Request is a delivery to send.
 type Request struct {
-	URL        string
-	Secret     string
-	Body       []byte
-	EventID    string
-	EventType  string
+	// URL is the destination of the HTTP POST request.
+	URL string
+	// Secret is the key used to sign the timestamp and payload.
+	Secret string
+	// Body contains the exact bytes signed and sent to the receiver.
+	Body []byte
+	// EventID identifies the event across retries and manual redeliveries.
+	EventID string
+	// EventType is the event name sent to the receiver, or ping for a test.
+	EventType string
+	// DeliveryID uniquely identifies this attempt in the Sayrud-Delivery-Id header.
 	DeliveryID string
 	// SentAt is the signed time.
 	SentAt time.Time
@@ -56,10 +62,15 @@ type Request struct {
 
 // Result is the outcome of a delivery.
 type Result struct {
-	OK           bool
-	StatusCode   int
-	Error        string
-	Duration     time.Duration
+	// OK reports whether the receiver returned a 2xx response.
+	OK bool
+	// StatusCode is the HTTP response status, or zero if no response arrived.
+	StatusCode int
+	// Error describes the transport failure or unsuccessful response.
+	Error string
+	// Duration measures the elapsed time of the delivery attempt.
+	Duration time.Duration
+	// ResponseBody contains up to the first 4 KiB of the response, converted to valid UTF-8.
 	ResponseBody string
 	// Canceled reports the delivery was interrupted by the caller, e.g. shutting down, and is not a failure of the receiver.
 	Canceled bool

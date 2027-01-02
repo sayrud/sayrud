@@ -22,12 +22,17 @@ const (
 
 // Sweeper deletes the events and the webhook deliveries older than the retention.
 type Sweeper struct {
-	Events    db.ProjectEventsStore
-	Webhooks  db.WebhooksStore
+	// Events is the store used to find streams and prune expired events.
+	Events db.ProjectEventsStore
+	// Webhooks is the store used to delete expired delivery records.
+	Webhooks db.WebhooksStore
+	// Retention sets how long to keep events and delivery records.
 	Retention time.Duration
-	Now       func() time.Time
-	// Batch and MaxBatches bound a round, replaced in tests.
-	Batch      int
+	// Now supplies the time used to compute the retention cutoff.
+	Now func() time.Time
+	// Batch limits the number of records deleted in one operation.
+	Batch int
+	// MaxBatches caps the batches per sweep separately for events and deliveries.
 	MaxBatches int
 }
 

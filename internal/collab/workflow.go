@@ -18,6 +18,7 @@ const (
 
 // RecordEvent is the creation, update or deletion of a record in a write transaction.
 type RecordEvent struct {
+	// Kind distinguishes record creation, update, and deletion.
 	Kind string
 	// Record is the record after the write, or the record before the deletion when deleted.
 	Record *db.SLRecord

@@ -75,10 +75,14 @@ var mcpSchemaCache = mcp.NewSchemaCache()
 type mcpCaller struct {
 	// ctx is the context of the HTTP request, except for the writes, see once. The one the SDK passes to the tools is not canceled
 	// with the request in the older protocols.
-	ctx   stdcontext.Context
-	hub   *collab.Hub
-	db    *gorm.DB
-	user  *db.User
+	ctx stdcontext.Context
+	// hub applies record and comment changes made through write tools.
+	hub *collab.Hub
+	// db loads related data when rendering project events for tools.
+	db *gorm.DB
+	// user is the authenticated user or bot on whose behalf the tools run.
+	user *db.User
+	// token restricts the tools and projects available to the caller.
 	token *db.AccessToken
 	// tr translates the messages in the language of the request.
 	tr func(key string, args ...interface{}) string
@@ -282,8 +286,9 @@ type mcpWrite func(ctx stdcontext.Context) (interface{}, error)
 
 // mcpWriteResult is the output of a write tool.
 type mcpWriteResult struct {
+	// Result holds the JSON result of the original write, including on replay.
 	Result json.RawMessage `json:"result"`
-	// Replayed reports the write had been done by an earlier call with the same key, Result is the result of that call.
+	// Replayed reports whether an earlier call completed the write with the same key.
 	Replayed bool `json:"replayed"`
 }
 
@@ -328,7 +333,9 @@ func (c *mcpCaller) once(tool string, in mcpWriteInput, write mcpWrite) (*mcpWri
 
 // mcpTool is a tool offered to the tokens with the scope.
 type mcpTool struct {
-	name  string
+	// name identifies the tool in MCP discovery and calls.
+	name string
+	// scope is the token permission required to list and call this tool.
 	scope db.AccessTokenScope
 	// register adds the tool to the server of the request of the caller.
 	register func(s *mcp.Server, c *mcpCaller)

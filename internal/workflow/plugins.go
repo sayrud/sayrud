@@ -22,12 +22,17 @@ const pluginSyncInterval = 5 * time.Second
 
 // installedPlugin is an installed plugin; it is immutable and replaced as a whole when the plugin changes.
 type installedPlugin struct {
+	// manifest holds the plugin metadata and schema used to build localized definitions.
 	manifest *PluginManifest
+	// checksum is the hex-encoded SHA-256 digest of the installed source.
 	checksum string
-	enabled  bool
-	order    int
+	// enabled controls whether workflows can add and execute the plugin.
+	enabled bool
+	// order sets the plugin's position among the available modules.
+	order int
 	// base is the module DSL in English, used for checking and executing.
 	base *ModuleDef
+	// code caches the plugin program or compilation error on first use.
 	code *pluginCode
 }
 

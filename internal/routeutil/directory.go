@@ -19,8 +19,11 @@ var memberSeparator = regexp.MustCompile(`[,，、;；\n]`)
 // Directory resolves the users of the member and writer values of a project, it is used within a single request or transaction.
 // A nil Directory resolves nothing.
 type Directory struct {
-	ctx       context.Context
-	tx        *gorm.DB
+	// ctx carries the request deadline and cancellation into directory lookups.
+	ctx context.Context
+	// tx loads users and workflows within the caller's database context.
+	tx *gorm.DB
+	// projectID scopes membership and workflow lookups to the current project.
 	projectID int64
 
 	// members are the owner and the collaborators in order, the candidates when matching emails and names.

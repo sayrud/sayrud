@@ -22,8 +22,10 @@ const (
 )
 
 type Error struct {
+	// Category distinguishes request decoding errors from validation failures.
 	Category ErrorCategory
-	Error    error
+	// Error holds the underlying error from decoding or validating the form.
+	Error error
 	// Message is responded to the user in the language of the request.
 	Message string
 }

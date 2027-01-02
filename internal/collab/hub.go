@@ -20,23 +20,34 @@ import (
 // may be missing or reordered even on this instance; clients recover them from
 // the persistent changesets.
 type Hub struct {
+	// backgroundContext controls the lifetime of work that outlives a client request.
 	backgroundContext context.Context
-	cancelBackground  context.CancelFunc
-	db                *gorm.DB
+	// cancelBackground signals background tasks to stop during shutdown.
+	cancelBackground context.CancelFunc
+	// db provides transactions for collaborative edits.
+	db *gorm.DB
 
-	mu       sync.Mutex
+	// mu protects project membership, remote presence, and the drain state.
+	mu sync.Mutex
+	// projects maps each project UID to the clients connected on this server.
 	projects map[string]map[*Client]struct{}
 
+	// shortcuts provides hooks for field shortcut execution and configuration changes.
 	shortcuts ShortcutHooks
+	// workflows provides hooks for workflows triggered by record and comment changes.
 	workflows WorkflowHooks
-	cluster   *cluster
-	draining  bool
+	// cluster relays events between servers when Redis is configured.
+	cluster *cluster
+	// draining prevents new clients from registering during shutdown.
+	draining bool
 	// drained is closed when draining begins.
 	drained chan struct{}
 	// eventWaiters are the requests waiting for new events.
 	eventWaiters eventWaiters
-	connections  sync.WaitGroup
-	background   sync.WaitGroup
+	// connections lets shutdown wait for all registered clients to disconnect.
+	connections sync.WaitGroup
+	// background tracks tasks started by runBackground until they finish.
+	background sync.WaitGroup
 }
 
 // SetShortcutHooks connects the field shortcuts, it must be called before serving.
@@ -171,6 +182,7 @@ func (h *Hub) subscribe(ctx context.Context, c *Client, table *db.SLTable) (int6
 
 // CommitResult is the result of committing a changeset.
 type CommitResult struct {
+	// Rev is the table revision assigned to the changeset, including on a duplicate commit.
 	Rev int64
 	// Duplicate reports the changeset with the same signature has been committed before, e.g. resent after reconnecting.
 	Duplicate bool

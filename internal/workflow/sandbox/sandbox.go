@@ -144,10 +144,14 @@ func (p *Program) Has(hook string) bool {
 
 // FetchRequest is a request made by ctx.fetch.
 type FetchRequest struct {
-	Method  string
-	URL     string
+	// Method is the HTTP verb requested by the plugin.
+	Method string
+	// URL is the destination passed to ctx.fetch.
+	URL string
+	// Headers are the plugin's request headers converted to strings.
 	Headers map[string]string
-	Body    string
+	// Body holds the supplied text or the JSON encoding of a structured body.
+	Body string
 	// JSONBody is set when the body was given as an object and encoded as JSON.
 	JSONBody bool
 }
@@ -163,6 +167,7 @@ type FetchResponse struct {
 
 // Call is a call of a plugin hook.
 type Call struct {
+	// Hook names the exported plugin function to invoke.
 	Hook string
 	// Args are the JSON-compatible arguments before the ctx argument.
 	Args []interface{}

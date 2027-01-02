@@ -8,6 +8,7 @@ import (
 
 // HubOrigin is the Sayrud Hub release a module is installed from, as asserted by its verified signature.
 type HubOrigin struct {
+	// Version identifies the installed release covered by the signature.
 	Version string `json:"version"`
 	// Official reports whether the package is published by the Sayrud team.
 	Official bool `json:"official"`
@@ -28,15 +29,19 @@ func ToHubOrigin(signature string) *HubOrigin {
 
 // HubRelease is a release available on Sayrud Hub.
 type HubRelease struct {
+	// Version identifies this release within the package.
 	Version string `json:"version"`
 	// MinAppVersion is the lowest Sayrud version the release works with, empty if not declared.
-	MinAppVersion string     `json:"minAppVersion"`
-	Prerelease    bool       `json:"prerelease"`
-	PublishedAt   *time.Time `json:"publishedAt,omitempty"`
+	MinAppVersion string `json:"minAppVersion"`
+	// Prerelease reports whether this is a prerelease.
+	Prerelease bool `json:"prerelease"`
+	// PublishedAt records when the release was published on Sayrud Hub.
+	PublishedAt *time.Time `json:"publishedAt,omitempty"`
 } // @name HubRelease
 
 // HubUpdate is the state on Sayrud Hub of an installed package.
 type HubUpdate struct {
+	// Kind distinguishes workflow plugins from field shortcuts.
 	Kind string `json:"kind" enums:"workflow_plugin,field_shortcut"`
 	// ID is the package id, the plugin id or the manifest id of the shortcuts.
 	ID string `json:"id"`
@@ -47,15 +52,18 @@ type HubUpdate struct {
 	// Latest is the newer release compatible with this Sayrud version, omitted if there is none.
 	Latest *HubRelease `json:"latest,omitempty"`
 	// Yanked reports whether the installed version has been withdrawn, it should be updated or uninstalled.
-	Yanked     bool   `json:"yanked"`
+	Yanked bool `json:"yanked"`
+	// YankReason explains why the installed release was withdrawn.
 	YankReason string `json:"yankReason,omitempty"`
 	// Delisted reports whether the package has been removed from the catalog.
-	Delisted     bool   `json:"delisted"`
+	Delisted bool `json:"delisted"`
+	// DelistReason explains why the package was removed from the catalog.
 	DelistReason string `json:"delistReason,omitempty"`
 } // @name HubUpdate
 
 // HubUpdatesResp lists the packages installed from Sayrud Hub that have an update or a notice.
 type HubUpdatesResp struct {
+	// Packages are the installed packages with an available update or a catalog notice.
 	Packages []*HubUpdate `json:"packages"`
 	// CheckedAt is the time the Hub was asked, the result is reused for a while.
 	CheckedAt time.Time `json:"checkedAt"`
@@ -76,26 +84,36 @@ type HubInstalled struct {
 
 // HubPackage is a package of the Sayrud Hub catalog, its texts are in the language of the request.
 type HubPackage struct {
-	Kind        string `json:"kind" enums:"workflow_plugin,field_shortcut"`
-	ID          string `json:"id"`
-	Name        string `json:"name"`
+	// Kind distinguishes workflow plugins from field shortcuts.
+	Kind string `json:"kind" enums:"workflow_plugin,field_shortcut"`
+	// ID is the plugin or shortcut manifest identifier.
+	ID string `json:"id"`
+	// Name is the package's display name in the requested language.
+	Name string `json:"name"`
+	// Description summarizes the package in the requested language.
 	Description string `json:"description"`
 	// Icon is a Lucide icon name or a data:image URL, empty for the default icon.
-	Icon  string `json:"icon"`
+	Icon string `json:"icon"`
+	// Color is the display color associated with the package icon.
 	Color string `json:"color"`
 	// Category is data, logic or integration of a workflow plugin, empty for a field shortcut.
-	Category string   `json:"category"`
-	Author   string   `json:"author"`
-	Homepage string   `json:"homepage"`
-	Tags     []string `json:"tags"`
+	Category string `json:"category"`
+	// Author credits the author named in the package manifest.
+	Author string `json:"author"`
+	// Homepage links to the package's project page.
+	Homepage string `json:"homepage"`
+	// Tags are the keywords used to categorize the package.
+	Tags []string `json:"tags"`
 	// Official reports whether the package is published by the Sayrud team.
 	Official bool `json:"official"`
 	// Publisher is the user name of the Hub account publishing the package, empty if the account is removed.
 	Publisher string `json:"publisher"`
 	// LatestVersion is the version installed from the catalog, empty if no release is available.
-	LatestVersion string     `json:"latestVersion"`
-	Downloads     int64      `json:"downloads"`
-	ReleasedAt    *time.Time `json:"releasedAt,omitempty"`
+	LatestVersion string `json:"latestVersion"`
+	// Downloads is the total download count across all releases of the package.
+	Downloads int64 `json:"downloads"`
+	// ReleasedAt records when the latest release was published.
+	ReleasedAt *time.Time `json:"releasedAt,omitempty"`
 	// URL is the page of the package on Sayrud Hub.
 	URL string `json:"url"`
 	// Installed is omitted if the package is not installed.
@@ -122,8 +140,10 @@ func ToHubPackage(p *hub.CatalogPackage, installed *HubInstalled) *HubPackage {
 
 // HubPackagesResp is a page of the Sayrud Hub catalog.
 type HubPackagesResp struct {
+	// Packages are the catalog entries on the requested page.
 	Packages []*HubPackage `json:"packages"`
-	Total    int64         `json:"total"`
+	// Total counts all packages matching the query before pagination.
+	Total int64 `json:"total"`
 	// URL is the catalog page of Sayrud Hub listing the packages of the kind.
 	URL string `json:"url"`
 } // @name HubPackagesResp
@@ -140,30 +160,39 @@ type HubPermissions struct {
 
 // HubReleaseDetail is the latest release of a package of the catalog.
 type HubReleaseDetail struct {
-	Version  string `json:"version"`
+	// Version identifies this release within the package.
+	Version string `json:"version"`
+	// Language identifies the source language of the release.
 	Language string `json:"language" enums:"javascript,typescript"`
 	// Size is the length of the source in bytes.
 	Size int64 `json:"size"`
 	// Timeout is the execution limit in seconds.
 	Timeout int `json:"timeout"`
 	// ResultType is the type of the fields a field shortcut can be attached to, empty for a workflow plugin.
-	ResultType  string         `json:"resultType,omitempty"`
+	ResultType string `json:"resultType,omitempty"`
+	// Permissions specify the network, AI, and credential access requested by the module.
 	Permissions HubPermissions `json:"permissions"`
 	// HasPreview reports whether a workflow plugin supports the simulated debugging.
 	HasPreview bool `json:"hasPreview"`
 	// MinAppVersion is the lowest Sayrud version the release works with, empty if not declared.
 	MinAppVersion string `json:"minAppVersion"`
 	// Compatible reports whether the release works with this Sayrud version.
-	Compatible  bool       `json:"compatible"`
-	Changelog   string     `json:"changelog"`
-	Prerelease  bool       `json:"prerelease"`
-	Yanked      bool       `json:"yanked"`
-	YankReason  string     `json:"yankReason,omitempty"`
+	Compatible bool `json:"compatible"`
+	// Changelog contains the release notes for this version.
+	Changelog string `json:"changelog"`
+	// Prerelease reports whether this is a prerelease.
+	Prerelease bool `json:"prerelease"`
+	// Yanked reports whether this version has been withdrawn.
+	Yanked bool `json:"yanked"`
+	// YankReason explains why this version was withdrawn.
+	YankReason string `json:"yankReason,omitempty"`
+	// PublishedAt records when the release was published on Sayrud Hub.
 	PublishedAt *time.Time `json:"publishedAt,omitempty"`
 } // @name HubReleaseDetail
 
 // HubPackageDetail is a package of the Sayrud Hub catalog with its readme and latest release.
 type HubPackageDetail struct {
+	// HubPackage contains the package's catalog entry and installation status.
 	HubPackage
 	// Readme is in Markdown.
 	Readme string `json:"readme"`

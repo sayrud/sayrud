@@ -31,6 +31,7 @@ type PreviewFieldShortcut struct {
 
 // SaveFieldShortcut creates or updates a custom field shortcut, the manifest properties are the same as those exported by the source.
 type SaveFieldShortcut struct {
+	// Manifest defines the shortcut's identity, parameters, and permissions.
 	shortcut.Manifest
 	// Code defines `async function execute(params, context)`, with context.ai.complete using the global model when permissions.ai is true.
 	Code string `json:"code"`
@@ -46,6 +47,7 @@ type SaveFieldShortcut struct {
 
 // InspectFieldShortcut checks a single JavaScript or TypeScript module before installing it.
 type InspectFieldShortcut struct {
+	// Source contains the inline shortcut module to inspect before installation.
 	Source string `json:"source,omitempty"`
 	// Language of Source, javascript by default; URL extensions take precedence.
 	Language string `json:"language,omitempty" enums:"javascript,typescript"`
@@ -59,6 +61,7 @@ type InspectFieldShortcut struct {
 
 // InstallFieldShortcut installs the exact source reviewed by the admin.
 type InstallFieldShortcut struct {
+	// Source contains the reviewed shortcut module to install.
 	Source string `json:"source"`
 	// Language of Source, javascript by default.
 	Language string `json:"language,omitempty" enums:"javascript,typescript"`

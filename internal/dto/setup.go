@@ -12,6 +12,7 @@ type SetupStatus struct {
 
 // SetupServiceCheck is the connection test result of a service.
 type SetupServiceCheck struct {
+	// OK reports whether the setup wizard connected to the service successfully.
 	OK bool `json:"ok"`
 	// Version is the server version, it can be empty even if connected.
 	Version string `json:"version"`

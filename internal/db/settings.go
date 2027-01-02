@@ -49,11 +49,15 @@ const SystemSettingsUserID int64 = 0
 
 // Setting is a setting of the system or a user, one row for each key.
 type Setting struct {
+	// ID identifies the setting in the database.
 	ID int64 `gorm:"primarykey"`
 	// UserID is the owner of the setting, SystemSettingsUserID for the system settings.
-	UserID    int64          `gorm:"not null;default:0;uniqueIndex:idx_settings_user_key"`
-	Key       string         `gorm:"type:varchar(64);not null;uniqueIndex:idx_settings_user_key"`
-	Value     datatypes.JSON `gorm:"type:jsonb;not null"`
+	UserID int64 `gorm:"not null;default:0;uniqueIndex:idx_settings_user_key"`
+	// Key names the setting within the owner's preferences.
+	Key string `gorm:"type:varchar(64);not null;uniqueIndex:idx_settings_user_key"`
+	// Value holds the JSON value stored for this key.
+	Value datatypes.JSON `gorm:"type:jsonb;not null"`
+	// UpdatedAt records when the setting was last changed.
 	UpdatedAt time.Time
 }
 

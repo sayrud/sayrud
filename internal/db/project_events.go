@@ -85,36 +85,46 @@ func NewProjectEventsStore(db *gorm.DB) ProjectEventsStore {
 
 // ProjectEventStream is the counter of the events of a project.
 type ProjectEventStream struct {
+	// ProjectID identifies the project whose events use this sequence.
 	ProjectID int64 `gorm:"primaryKey;autoIncrement:false"`
 	// LastSeq is the largest sequence number assigned.
 	LastSeq int64 `gorm:"not null;default:0"`
 	// PrunedSeq is the largest sequence number deleted, the events up to it no longer exist.
 	PrunedSeq int64 `gorm:"not null;default:0"`
+	// CreatedAt records when the project stream was initialized.
 	CreatedAt time.Time
+	// UpdatedAt records when the stream counters last changed.
 	UpdatedAt time.Time
 }
 
 // ProjectEvent is an event of the project stream.
 type ProjectEvent struct {
+	// ProjectID identifies the project stream containing the event.
 	ProjectID int64 `gorm:"primaryKey;autoIncrement:false"`
 	// Seq is the sequence number in the project, starting from 1 in commit order without gaps.
-	Seq  int64  `gorm:"primaryKey;autoIncrement:false"`
+	Seq int64 `gorm:"primaryKey;autoIncrement:false"`
+	// Type identifies the change and determines how to decode Data.
 	Type string `gorm:"type:varchar(32);not null"`
-	// TableID and TableUID are the table of the event, kept after the table is deleted.
-	TableID  int64  `gorm:"not null;default:0"`
+	// TableID is the internal table identifier retained after deletion.
+	TableID int64 `gorm:"not null;default:0"`
+	// TableUID is the public table identifier retained after deletion.
 	TableUID string `gorm:"type:varchar(32);not null;default:''"`
 	// RecordUID is the record of the event, empty for table.deleted.
 	RecordUID string `gorm:"type:varchar(32);not null;default:''"`
 	// CommentID is the comment of a comment event.
-	CommentID       int64          `gorm:"not null;default:0"`
-	ActorKind       EventActorKind `gorm:"type:varchar(16);not null"`
-	ActorUserID     int64          `gorm:"not null;default:0"`
-	ActorWorkflowID int64          `gorm:"not null;default:0"`
+	CommentID int64 `gorm:"not null;default:0"`
+	// ActorKind distinguishes human, bot, workflow, and system changes.
+	ActorKind EventActorKind `gorm:"type:varchar(16);not null"`
+	// ActorUserID identifies the human or bot that made the change.
+	ActorUserID int64 `gorm:"not null;default:0"`
+	// ActorWorkflowID identifies the workflow that made the change.
+	ActorWorkflowID int64 `gorm:"not null;default:0"`
 	// Addressed are the bots explicitly requested by the event.
 	Addressed datatypes.JSONSlice[int64] `gorm:"type:jsonb;not null"`
 	// Data is the content of the event by type, see ProjectEventData.
-	Data      datatypes.JSON `gorm:"type:jsonb;not null"`
-	CreatedAt time.Time      `gorm:"not null"`
+	Data datatypes.JSON `gorm:"type:jsonb;not null"`
+	// CreatedAt records when the event was written to the stream.
+	CreatedAt time.Time `gorm:"not null"`
 }
 
 // ProjectEventData is the content of an event: the changes of a record event, the structure of a comment event, or the name of a deleted table.
@@ -137,8 +147,9 @@ type ProjectEventChange struct {
 
 // ListProjectEventsOptions are the options of listing the events.
 type ListProjectEventsOptions struct {
-	// After and Until are the range of the sequence numbers, After is excluded and Until is included.
+	// After is the exclusive lower bound on event sequence numbers.
 	After int64
+	// Until is the inclusive upper bound on event sequence numbers.
 	Until int64
 	// Types are the event types to match, empty for all.
 	Types []string

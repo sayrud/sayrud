@@ -8,14 +8,21 @@ import (
 
 // Project is the project returned by the management API.
 type Project struct {
-	UID       string    `json:"uid"`
-	Name      string    `json:"name"`
-	Icon      string    `json:"icon"`
-	Color     string    `json:"color"`
+	// UID is the public identifier of the project.
+	UID string `json:"uid"`
+	// Name is the project's display name.
+	Name string `json:"name"`
+	// Icon identifies the icon displayed beside the project name.
+	Icon string `json:"icon"`
+	// Color is the optional palette color of the project icon.
+	Color string `json:"color"`
+	// CreatedAt records when the project was created.
 	CreatedAt time.Time `json:"createdAt"`
+	// UpdatedAt records when the project was last updated.
 	UpdatedAt time.Time `json:"updatedAt"`
 	// Role is the permission of the signed-in user on the project.
-	Role  string     `json:"role" enums:"owner,manager,editor,viewer"`
+	Role string `json:"role" enums:"owner,manager,editor,viewer"`
+	// Owner identifies the member who owns the project.
 	Owner *UserBrief `json:"owner"`
 	// AdminAccess reports whether the role is raised by the system admin, it is only returned when getting a single project.
 	AdminAccess bool `json:"adminAccess,omitempty"`
@@ -65,6 +72,7 @@ type ResolvedMembers struct {
 
 // ResolvedUser is a user referenced by the member and system fields.
 type ResolvedUser struct {
+	// User contains the account details for the referenced user.
 	User *UserBrief `json:"user"`
 	// Left reports whether the user was a collaborator and has been removed from the project.
 	Left bool `json:"left"`

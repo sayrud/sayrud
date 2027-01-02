@@ -7,6 +7,7 @@ import (
 
 // Spec is the complete configuration of a workflow; the draft and every published revision each store a Spec.
 type Spec struct {
+	// Trigger defines the event and conditions that start the workflow.
 	Trigger Trigger `json:"trigger"`
 	// Steps is the main flow: executed synchronously to build the response for API triggers, and in the background for other triggers.
 	Steps []Step `json:"steps"`
@@ -66,25 +67,31 @@ type APITrigger struct {
 	// Method is GET, POST, PUT, PATCH or DELETE.
 	Method string `json:"method"`
 	// Path is a static path relative to the project, e.g. /leads.
-	Path      string    `json:"path"`
-	Auth      Auth      `json:"auth"`
+	Path string `json:"path"`
+	// Auth specifies whether callers must present an API key.
+	Auth Auth `json:"auth"`
+	// RateLimit configures the request limit per client IP address.
 	RateLimit RateLimit `json:"rateLimit"`
-	Params    []Param   `json:"params"`
+	// Params declare how to read and validate request values exposed through input.
+	Params []Param `json:"params"`
 	// ParamErrorResponse overrides the response returned when parameter validation fails; string values in its body may contain placeholders of error, errors and run.id.
 	ParamErrorResponse *ErrorResponse `json:"paramErrorResponse,omitempty"`
 } // @name WorkflowAPITrigger
 
 // RecordTrigger is the table and conditions of a record trigger.
 type RecordTrigger struct {
+	// TableUID identifies the table watched by the trigger.
 	TableUID string `json:"tableUID"`
 	// Fields are the field UIDs watched by record_updated; empty means any field.
 	Fields []string `json:"fields,omitempty"`
-	// Filters are the conditions a record must satisfy and may only use constant values; record_matched requires at least one condition, and Match is all or any.
+	// Filters are constant conditions on the record. The record_matched trigger requires at least one.
 	Filters []Filter `json:"filters,omitempty"`
-	Match   string   `json:"match,omitempty" enums:"all,any"`
-	// DateFieldUID is the date field for date_reached, and Offset is the offset in minutes from the field's time; negative means earlier.
+	// Match determines whether all filters or any one filter must match.
+	Match string `json:"match,omitempty" enums:"all,any"`
+	// DateFieldUID identifies the date field that determines when date_reached fires.
 	DateFieldUID string `json:"dateFieldUID,omitempty"`
-	Offset       int    `json:"offset,omitempty"`
+	// Offset shifts the trigger time in minutes relative to the date field. Negative values fire earlier.
+	Offset int `json:"offset,omitempty"`
 } // @name WorkflowRecordTrigger
 
 // Comment author kinds of comment_created triggers.
@@ -115,9 +122,11 @@ const (
 // ScheduleTrigger runs from Start and repeats per Repeat, with times interpreted in Timezone.
 type ScheduleTrigger struct {
 	// Start is the local time of the first run, formatted as 2006-01-02T15:04.
-	Start    string `json:"start"`
+	Start string `json:"start"`
+	// Timezone is the time zone used to interpret the local start time and subsequent runs.
 	Timezone string `json:"timezone"`
-	Repeat   string `json:"repeat" enums:"none,minutes,hours,daily,workdays,weekly,monthly"`
+	// Repeat selects the recurrence rule, or none for a single run.
+	Repeat string `json:"repeat" enums:"none,minutes,hours,daily,workdays,weekly,monthly"`
 	// Interval is the interval for minutes and hours; a minute interval is at least 5.
 	Interval int `json:"interval,omitempty"`
 	// Weekdays are the days of the week for weekly runs; 0 is Sunday.
@@ -140,6 +149,7 @@ type Auth struct {
 
 // RateLimit limits requests per client IP within a fixed window.
 type RateLimit struct {
+	// Enabled turns on the per-IP request limit for the API trigger.
 	Enabled bool `json:"enabled"`
 	// Limit is the maximum number of requests allowed per window.
 	Limit int `json:"limit"`
@@ -151,6 +161,7 @@ type RateLimit struct {
 
 // ErrorResponse is a JSON response returned before the workflow starts.
 type ErrorResponse struct {
+	// Status is the HTTP status code returned with the error body.
 	Status int `json:"status"`
 	// Body keeps JSON as text so incomplete edits can still be saved in drafts.
 	Body string `json:"body"`
@@ -191,24 +202,34 @@ type Param struct {
 	// ID is the stable identifier of the parameter; renaming the parameter does not change it.
 	ID string `json:"id"`
 	// Key is the parameter's name in its source, e.g. a JSON property name or a query parameter name.
-	Key    string `json:"key"`
+	Key string `json:"key"`
+	// Source selects the query string, HTTP headers, or JSON body as the input location.
 	Source string `json:"source" enums:"query,header,body"`
-	Type   string `json:"type" enums:"string,number,integer,boolean,date,datetime,enum,array"`
+	// Type determines how to decode and validate the supplied value.
+	Type string `json:"type" enums:"string,number,integer,boolean,date,datetime,enum,array"`
 	// ItemType is the array element type, string or number.
-	ItemType    string `json:"itemType,omitempty" enums:"string,number"`
-	Required    bool   `json:"required"`
+	ItemType string `json:"itemType,omitempty" enums:"string,number"`
+	// Required rejects a missing or null value and disallows empty strings.
+	Required bool `json:"required"`
+	// Description explains the parameter's purpose to API callers.
 	Description string `json:"description,omitempty"`
 	// Default is filled in only when the parameter is missing and must match the type.
 	Default json.RawMessage `json:"default,omitempty" swaggertype:"object"`
 
-	MinLength *int     `json:"minLength,omitempty"`
-	MaxLength *int     `json:"maxLength,omitempty"`
-	Min       *float64 `json:"min,omitempty"`
-	Max       *float64 `json:"max,omitempty"`
-	MaxItems  *int     `json:"maxItems,omitempty"`
+	// MinLength sets the minimum number of characters in a string.
+	MinLength *int `json:"minLength,omitempty"`
+	// MaxLength sets the maximum number of characters in a string.
+	MaxLength *int `json:"maxLength,omitempty"`
+	// Min sets the inclusive lower bound for a numeric value.
+	Min *float64 `json:"min,omitempty"`
+	// Max sets the inclusive upper bound for a numeric value.
+	Max *float64 `json:"max,omitempty"`
+	// MaxItems limits the number of elements in an array.
+	MaxItems *int `json:"maxItems,omitempty"`
 	// Pattern is the regular expression a string must match.
 	Pattern string `json:"pattern,omitempty"`
-	Format  string `json:"format,omitempty" enums:"email,url,phone"`
+	// Format applies an additional email, URL, or phone number check to a string.
+	Format string `json:"format,omitempty" enums:"email,url,phone"`
 	// Options are the allowed enum values; when non-empty, they also constrain the elements of string arrays.
 	Options []string `json:"options,omitempty"`
 	// Message replaces the default message of any error of the parameter.
@@ -304,14 +325,16 @@ const (
 
 // Body is a node of a structured JSON body; numbers, booleans and arrays keep their original types.
 type Body struct {
+	// Type selects how to build this part of the body from an object, a value, or an array mapping.
 	Type string `json:"type" enums:"object,value,map"`
 	// Fields are the properties of an object.
 	Fields []BodyField `json:"fields,omitempty"`
 	// Value is the value of a value node.
 	Value *Value `json:"value,omitempty"`
-	// Source is the array a map node iterates over, and Item builds each element using the variable item.
+	// Source is the array a map node iterates over.
 	Source *Value `json:"source,omitempty"`
-	Item   *Body  `json:"item,omitempty"`
+	// Item defines how to transform each source element using the variable item.
+	Item *Body `json:"item,omitempty"`
 } // @name WorkflowBody
 
 // BodyField is a property of an object body.
