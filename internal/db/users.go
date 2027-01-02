@@ -658,6 +658,9 @@ func (db *users) Delete(ctx context.Context, id, transferTo int64) error {
 		if err := tx.Where("user_id IN ?", ids).Delete(&Setting{}).Error; err != nil {
 			return errors.Wrap(err, "delete settings")
 		}
+		if err := tx.Where("user_id IN ?", ids).Delete(&Notification{}).Error; err != nil {
+			return errors.Wrap(err, "delete notifications")
+		}
 		if err := tx.Where("user_id IN ?", ids).Delete(&UserIdentity{}).Error; err != nil {
 			return errors.Wrap(err, "delete identities")
 		}

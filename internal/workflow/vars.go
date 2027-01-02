@@ -18,7 +18,7 @@ type Scope map[string]interface{}
 
 // Child returns a child scope with the item variable.
 func (s Scope) Child(item interface{}) Scope {
-	child := make(Scope, len(s)+1)
+	child := make(Scope, len(s))
 	for k, v := range s {
 		child[k] = v
 	}
@@ -103,10 +103,14 @@ var TemplatePattern = regexp.MustCompile(`\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}`)
 
 // Render replaces the variables in a template with text; missing variables become empty strings.
 func (s Scope) Render(template string) string {
+	return s.render(template, Text)
+}
+
+func (s Scope) render(template string, text func(v interface{}) string) string {
 	return TemplatePattern.ReplaceAllStringFunc(template, func(match string) string {
 		path := TemplatePattern.FindStringSubmatch(match)[1]
 		v, _ := s.Lookup(path)
-		return Text(v)
+		return text(v)
 	})
 }
 

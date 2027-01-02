@@ -6,8 +6,11 @@ import ts from 'typescript'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 
-import type { SLField, SLRecord, UserBrief } from '../src/types/bitable.ts'
+import type { SLField, SLRecord, SLView, UserBrief } from '../src/types/bitable.ts'
 import * as directory from '../src/utils/directory.ts'
+import * as engine from '../src/utils/engine.ts'
+import * as format from '../src/utils/format.ts'
+import * as writers from '../src/utils/writers.ts'
 
 function setup<T>(t: TestContext, path: string, props: object, overrides: Record<string, unknown>) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -21,6 +24,7 @@ function setup<T>(t: TestContext, path: string, props: object, overrides: Record
     vue: { ...vue, useModel: () => vue.ref(), onMounted: (callback: () => Promise<void>) => { mount = callback }, onBeforeUnmount: (callback: () => void) => { unmount = callback } },
     'vue-i18n': { useI18n: () => ({ t: (key: string) => key }) },
     '@/utils/directory': directory,
+    '@/utils/writers': writers,
     '@/utils/fieldTypes': { isKanbanGroupField: (f: SLField) => f.type === 'member', isUserField: (f: SLField) => f.type === 'member' },
     ...overrides,
   }
@@ -82,6 +86,46 @@ test('historical member columns keep their cards but reject creation and incomin
   await state.addCard(current)
   await state.addCard(state.columns.value[0]!)
   assert.deepEqual(creations, [{ member: [1] }, {}], 'current members and unassigned columns accept new cards')
+})
+
+test('moving a card of a field written by others only asks for it, and the new ones start in its default column', async (t) => {
+  const options = ['queued', 'done', 'gone'].map((uid) => ({ uid, name: uid }))
+  const stage = { uid: 'stage', type: 'single_select', writers: ['bot'], metadata: { options, default: 'queued' } } as unknown as SLField
+  const record = { uid: 'record', data: { stage: 'queued' } } as unknown as SLRecord
+  const updates: unknown[][] = []
+  const creations: unknown[] = []
+  const requests: unknown[][] = []
+  const store = {
+    canEdit: true, fields: [stage], recordMap: new Map([[record.uid, record]]), ctx: new engine.TableContext([stage]),
+    updateCell: (...args: unknown[]) => updates.push(args),
+    requestRecord: async (...args: unknown[]) => { requests.push(args) },
+    createRecord: async (data: unknown) => { creations.push(data) },
+  }
+  const { state } = setup<{
+    columns: vue.ComputedRef<Column[]>
+    dragRecord: vue.Ref<string | null>
+    addCard: (col: Column) => Promise<void>
+    onColumnDrop: (col: Column) => void
+  }>(t, '../src/components/kanban/KanbanView.vue', { view: { config: { kanbanFieldUID: stage.uid, conjunction: 'and', filter: [{ fieldUID: stage.uid, operation: 'neq', value: 'gone' }] } } }, {
+    '@/stores/base': { useBaseStore: () => store },
+    '@/composables/useViewData': { conditionsOf: (view: SLView) => view.config, useViewData: () => ({ visibleFields: vue.ref([stage]), searchedRows: vue.ref([record]) }) },
+    '@/utils/fieldTypes': { isKanbanGroupField: () => true, isUserField: () => false },
+    '@/utils/format': format,
+    '@/utils/engine': engine,
+  })
+  assert.deepEqual(state.columns.value.map((col) => col.key), ['queued', 'done'], 'the column filtered out of the view and the empty one are left out')
+  for (const col of state.columns.value) {
+    state.dragRecord.value = record.uid
+    state.onColumnDrop(col)
+    await state.addCard(col)
+  }
+  assert.deepEqual(updates, [])
+  assert.deepEqual(requests, [[record.uid, { fieldUID: stage.uid, value: 'done' }]], 'the column of the card needs no request')
+  assert.deepEqual(creations, [{}], 'only the default column accepts new cards')
+  store.canEdit = false
+  state.dragRecord.value = record.uid
+  state.onColumnDrop(state.columns.value[1]!)
+  assert.equal(requests.length, 1)
 })
 
 test('a late member response from the previous project cannot replace the current directory', async (t) => {

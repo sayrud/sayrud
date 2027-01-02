@@ -14,8 +14,9 @@ type CreateWorkflow struct {
 	// TriggerType is the trigger type, an empty value creates a blank workflow without a trigger type chosen yet.
 	TriggerType string `json:"triggerType" enums:",api,record_created,record_updated,record_matched,record_deleted,date_reached,schedule,comment_created"`
 	// Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID.
-	Template string `json:"template" enums:"blank,create,query"`
-	// TableUID is the table used by the API template, or the table watched by the record and date triggers.
+	// The date_reached trigger has the templates task_stalled and task_waiting, which remind of the agent tasks without progress and of the ones waiting for a person.
+	Template string `json:"template" enums:"blank,create,query,task_stalled,task_waiting"`
+	// TableUID is the table used by the template, or the table watched by the record and date triggers.
 	TableUID string `json:"tableUID,omitempty"`
 	// Timezone is the creator's time zone, e.g. Asia/Shanghai, used by the formulas and the schedule trigger.
 	Timezone string `json:"timezone,omitempty"`
@@ -92,3 +93,19 @@ type TestCredential struct {
 	// Input holds the values of test.fields in the credential type DSL, e.g. the recipient of the test email.
 	Input map[string]string `json:"input"`
 } // @name TestCredential
+
+// SendCredentialRequest is an HTTP request to send with a credential.
+type SendCredentialRequest struct {
+	// TableUID identifies the table containing the task.
+	TableUID string `json:"tableUID"`
+	// RecordUID identifies the task for which the bot is making the request.
+	RecordUID string `json:"recordUID"`
+	// Method is GET by default.
+	Method string `json:"method,omitempty"`
+	// URL is the full destination address of the request.
+	URL string `json:"url"`
+	// Headers are the headers besides the credential.
+	Headers map[string]string `json:"headers,omitempty"`
+	// Body is the text of the request, at most 1 MiB.
+	Body string `json:"body,omitempty"`
+} // @name SendCredentialRequest

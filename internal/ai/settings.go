@@ -1,8 +1,7 @@
+// Package ai calls the global AI model configured by the admins.
 package ai
 
 import (
-	"github.com/wuhan005/sayrud/internal/ai/openai"
-	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/sso"
 )
 
@@ -24,9 +23,4 @@ func OpenAPIKey(sealed string) (string, error) {
 		return "", err
 	}
 	return string(raw), nil
-}
-
-// NewAIClient returns the client of the model with the plaintext API key.
-func NewAIClient(s *db.AISettings, apiKey string) *openai.Client {
-	return openai.NewClient(s.BaseURL, apiKey, s.Model, s.Timeout())
 }

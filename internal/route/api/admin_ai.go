@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"net/http"
 	"strings"
 	"time"
@@ -10,7 +11,6 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/wuhan005/sayrud/internal/ai"
-	"github.com/wuhan005/sayrud/internal/ai/openai"
 	"github.com/wuhan005/sayrud/internal/context"
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/dto"
@@ -22,6 +22,7 @@ func toAdminAISettings(s *db.AISettings) *dto.AdminAISettings {
 	apiKey, err := ai.OpenAPIKey(s.SealedAPIKey)
 	return &dto.AdminAISettings{
 		Enabled:        s.Enabled,
+		APIFormat:      string(s.APIFormat),
 		BaseURL:        s.BaseURL,
 		Model:          s.Model,
 		TimeoutSeconds: s.TimeoutSeconds,
@@ -34,6 +35,7 @@ func toAdminAISettings(s *db.AISettings) *dto.AdminAISettings {
 func buildAISettings(f form.UpdateAISettings, requireModel bool) (*db.AISettings, error) {
 	s := &db.AISettings{
 		Enabled:        f.Enabled,
+		APIFormat:      cmp.Or(db.AIFormat(f.APIFormat), db.AIFormatChatCompletions),
 		BaseURL:        f.BaseURL,
 		Model:          strings.TrimSpace(f.Model),
 		TimeoutSeconds: f.TimeoutSeconds,
@@ -48,12 +50,17 @@ func buildAISettings(f form.UpdateAISettings, requireModel bool) (*db.AISettings
 	return s, nil
 }
 
-// formAPIKey returns the plaintext API key of the form: the new one if given, empty if cleared, otherwise the saved one if readable.
-func formAPIKey(saved *db.AISettings, f form.UpdateAISettings) string {
+// keepsAPIKey reports whether the saved API key is kept with the new settings. It is never sent to another address than the one it was given for.
+func keepsAPIKey(saved, s *db.AISettings, f form.UpdateAISettings) bool {
+	return !f.ClearAPIKey && s.BaseURL == saved.BaseURL
+}
+
+// formAPIKey returns the plaintext API key of the form: the new one if given, otherwise the saved one if it is kept and readable.
+func formAPIKey(saved, s *db.AISettings, f form.UpdateAISettings) string {
 	if apiKey := strings.TrimSpace(f.APIKey); apiKey != "" {
 		return apiKey
 	}
-	if f.ClearAPIKey {
+	if !keepsAPIKey(saved, s, f) {
 		return ""
 	}
 	apiKey, _ := ai.OpenAPIKey(saved.SealedAPIKey)
@@ -82,7 +89,7 @@ func (adminRoute) GetAISettings(ctx context.Context) error {
 // UpdateAISettings
 // @Summary Update the AI model settings
 // @Tags Admin - AI
-// @Description Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one. It updates the global AI model configuration immediately.
+// @Description Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one unless the API URL changes. It updates the global AI model configuration immediately.
 // @Accept json
 // @Produce json
 // @Param data body form.UpdateAISettings true "AI model settings"
@@ -113,7 +120,7 @@ func (adminRoute) UpdateAISettings(ctx context.Context, f form.UpdateAISettings)
 			logrus.WithContext(c).WithError(err).Error("Failed to seal the API key")
 			return ctx.ApiServerError()
 		}
-	case !f.ClearAPIKey:
+	case keepsAPIKey(saved, s, f):
 		s.SealedAPIKey = saved.SealedAPIKey
 	}
 
@@ -127,7 +134,7 @@ func (adminRoute) UpdateAISettings(ctx context.Context, f form.UpdateAISettings)
 // TestAISettings
 // @Summary Test the AI model settings
 // @Tags Admin - AI
-// @Description Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given.
+// @Description Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given and the API URL is the saved one.
 // @Accept json
 // @Produce json
 // @Param data body form.UpdateAISettings true "AI model settings to test"
@@ -150,13 +157,10 @@ func (adminRoute) TestAISettings(ctx context.Context, f form.UpdateAISettings) e
 	}
 
 	start := time.Now()
-	reply, err := ai.NewAIClient(s, formAPIKey(saved, f)).Complete(c, []openai.Message{
-		{Role: "system", Content: "This is a connectivity test. Reply with OK only."},
-		{Role: "user", Content: "ping"},
-	})
+	reply, err := ai.NewClient(s, formAPIKey(saved, s, f)).Complete(c, "This is a connectivity test. Reply with OK only.", "ping")
 	if err != nil {
 		msg := errors.Cause(err).Error()
-		var statusErr *openai.StatusError
+		var statusErr *ai.StatusError
 		if errors.As(err, &statusErr) {
 			msg = statusErr.Error()
 		}

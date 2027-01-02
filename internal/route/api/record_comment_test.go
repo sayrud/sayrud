@@ -59,7 +59,7 @@ func commentTestDB(t *testing.T) *gorm.DB {
 		}
 	})
 	require.NoError(t, gormDB.AutoMigrate(&db.User{}, &db.Project{}, &db.ProjectMember{}, &db.SLTable{}, &db.SLField{}, &db.SLRecord{},
-		&db.SLRecordChange{}, &db.SLRecordComment{}, &db.SLView{}, &db.SLChangeset{}, &db.SLShortcutJob{}, &db.Workflow{}, &db.IdempotencyKey{}, &db.ProjectEventStream{}, &db.ProjectEvent{}))
+		&db.SLRecordChange{}, &db.SLRecordComment{}, &db.SLView{}, &db.SLChangeset{}, &db.SLShortcutJob{}, &db.Workflow{}, &db.IdempotencyKey{}, &db.ProjectEventStream{}, &db.ProjectEvent{}, &db.Notification{}, &db.Setting{}))
 	users, projects, members, tables, fields := db.Users, db.Projects, db.ProjectMembers, db.SLTables, db.SLFields
 	records, changes, comments, changesets, workflows := db.SLRecords, db.SLRecordChanges, db.SLRecordComments, db.SLChangesets, db.Workflows
 	idempotencyKeys := db.IdempotencyKeys
@@ -213,7 +213,7 @@ func TestRESTWritesRecordHistory(t *testing.T) {
 
 	var created struct{ Data dto.Record }
 	require.NoError(t, json.Unmarshal(send("POST", "/records", map[string]interface{}{"data": map[string]interface{}{f.field.UID: "a"}}), &created))
-	record, err := db.SLRecords.GetByUID(ctx, created.Data.UID)
+	record, err := db.SLRecords.GetByUID(ctx, f.table.ID, created.Data.UID)
 	require.NoError(t, err)
 	send("PUT", "/records/"+record.UID, map[string]interface{}{"data": map[string]interface{}{f.field.UID: "b"}})
 	assert.Equal(t, []db.SLRecordChangeKind{db.SLRecordChangeCreated, db.SLRecordChangeUpdated}, kinds(record.ID))
@@ -223,7 +223,7 @@ func TestRESTWritesRecordHistory(t *testing.T) {
 	var batch struct{ Data []dto.Record }
 	require.NoError(t, json.Unmarshal(send("POST", "/records/batch", map[string]interface{}{"data": []map[string]interface{}{{f.field.UID: "x"}, {f.field.UID: "y"}}}), &batch))
 	for _, item := range batch.Data {
-		r, err := db.SLRecords.GetByUID(ctx, item.UID)
+		r, err := db.SLRecords.GetByUID(ctx, f.table.ID, item.UID)
 		require.NoError(t, err)
 		assert.Equal(t, []db.SLRecordChangeKind{db.SLRecordChangeCreated}, kinds(r.ID), "a batch creation records only the creation")
 	}
@@ -255,7 +255,10 @@ func TestRecordCommentPermissions(t *testing.T) {
 	assert.Equal(t, root.ID, botReply.RootID)
 
 	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": mention("outsider")}, nil))
-	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": "x", "kind": "report"}, nil), "the reserved kinds are rejected")
+	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": "x", "kind": "attention"}, nil), "the reserved kinds are rejected")
+	report := map[string]interface{}{"body": "x", "kind": "report", "report": map[string]interface{}{"status": "ready"}}
+	assert.Equal(t, 403, f.do("viewer", "POST", "/comments", report, nil), "a report changes the record")
+	assert.Equal(t, 403, f.do("editor", "POST", "/comments", report, nil), "only the bots report")
 	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": strings.Repeat("a", collab.MaxCommentLength+1)}, nil))
 	assert.Equal(t, 400, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": "   "}, nil))
 	assert.Equal(t, 404, f.do("viewer", "POST", "/comments", map[string]interface{}{"body": "x", "replyToId": 99999}, nil))

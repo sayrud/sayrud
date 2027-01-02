@@ -35,11 +35,11 @@ type ImportSheet struct {
 // ImportColumnSchema is the inferred schema of a column, with or without treating the first row as the header.
 type ImportColumnSchema struct {
 	// Type is inferred from the rows after the first row.
-	Type db.SLFieldType `json:"type" enums:"text,single_select,multi_select,datetime,number,checkbox"`
+	Type db.SLFieldType `json:"type" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,url"`
 	// Empty reports whether the rows after the first row are all empty.
 	Empty bool `json:"empty"`
 	// TypeWithoutHeader is inferred from all the rows.
-	TypeWithoutHeader db.SLFieldType `json:"typeWithoutHeader" enums:"text,single_select,multi_select,datetime,number,checkbox"`
+	TypeWithoutHeader db.SLFieldType `json:"typeWithoutHeader" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,url"`
 	// EmptyWithoutHeader reports whether all the rows are empty.
 	EmptyWithoutHeader bool `json:"emptyWithoutHeader"`
 } // @name ImportColumnSchema

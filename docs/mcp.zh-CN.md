@@ -24,8 +24,8 @@ Bot 的权限不会超过它的归属人。如果想让 Agent 以你自己的身
 
 | 权限范围 | 工具 |
 | --- | --- |
-| 读取 `read` | `list_projects`、`list_tables`、`list_members`、`get_table_schema`、`query_records`、`get_record`、`get_record_timeline`、`get_timeline_item` |
-| 写入 `write` | `create_record`、`update_record`、`add_comment` |
+| 读取 `read` | `list_projects`、`list_tables`、`list_members`、`get_table_schema`、`query_records`、`get_record`、`get_record_timeline`、`get_timeline_item`、`get_reference`，Bot 另有 `list_credentials` |
+| 写入 `write` | `create_record`、`update_record`、`add_comment`，Bot 另有 `write_report`、`ask_question`、`close_question`、`send_http_request` |
 | 事件 `events` | `read_events`、`get_event` |
 
 各范围互不包含，多数 Agent 需要 `read` 和 `write`。
@@ -123,16 +123,92 @@ curl https://sayrud.example.com/_/mcp \
 | --- | --- |
 | `list_projects`、`list_tables`、`list_members` | 查项目和数据表的 UID、用户的 ID。 |
 | `get_table_schema` | 数据表的字段、类型和选项。记录数据按字段 UID 作键，单选和多选的值是选项 UID。 |
-| `query_records` | 筛选、排序、分页查询记录。筛选值 `@me` 表示令牌的用户。 |
+| `query_records` | 筛选、排序、分页查询记录。筛选值 `@me` 表示令牌的用户，条件可以用 `or` 带上备选条件。 |
 | `get_record` | 单条记录，值完整返回。 |
 | `get_record_timeline` | 一条记录的评论和字段修改，合并在一条时间线里。 |
 | `get_timeline_item` | 一条评论的全文，或一次修改的完整新旧值。 |
-| `read_events`、`get_event` | 项目在某个游标之后发生的事。不会等待新事件，需要长轮询时用 `GET /_/projects/{projectUID}/events`。 |
-| `create_record`、`update_record` | 写记录。更新只改传入的字段，`null` 清空字段。 |
+| `get_reference` | 用引用链接查询其他多维表格里一条记录的标题和阶段，见[与 Agent 协作](agents.zh-CN.md#依赖别的多维表格的任务)。 |
+| `read_events`、`get_event` | 项目在某个游标之后发生的事，`mine` 表示只看与令牌的 Bot 有关的。不会等待新事件，需要长轮询时用 `GET /_/projects/{projectUID}/events`。 |
+| `create_record`、`update_record` | 写记录。新建时没有传的字段取默认值；更新只改传入的字段，`null` 清空字段；限定由其他写入者填写的字段不能修改。 |
 | `add_comment` | 在记录下评论或回复，`<@ID>` 提及成员。 |
+| `write_report` | 汇报任务，仅供 Bot 使用，见 [Agent 任务](#agent-任务)。 |
+| `ask_question`、`close_question` | 向人提出带选项的问题，仅供 Bot 使用，见 [提问](#提问)。 |
+| `list_credentials`、`send_http_request` | 用自己看不到的凭据发送 HTTP 请求，仅供 Bot 使用，见 [用凭据发请求](#用凭据发请求)。 |
 
 写入与网页和 REST API 走同一条路径：以令牌的用户记入修改历史和事件流，立即推送到打开的网页，并触发工作流和字段捷径。
 工具不提供删除、修改字段和上传文件，需要时用 REST API。
+
+### Agent 任务
+
+在网页的新建菜单里用模板 **Agent 任务** 建一张表，就可以把工作交给 Agent：人新建任务并指派给 Bot，Bot 用 `write_report` 汇报：
+
+| `status` | 什么时候用 | 任务的阶段 |
+| --- | --- | --- |
+| `progress` | Agent 还在继续做 | 工作中 |
+| `waiting` | 要等别的事情发生，例如 CI 跑完 | 等待触发 |
+| `ready` | 结果可以交给人看了 | 等待评审 |
+| `blocked`、`failed` | 没有人介入就做不下去 | 受阻、失败 |
+| `ended` | 任务结束，带 `outcome`：`completed`（默认）、`merged`、`closed`、`stopped`、`dropped` | 已结束 |
+
+Report 是一条评论，同时更新任务的阶段、最新 Report、结局和结束时间。这些字段对人是锁定的，人在评论里答复。阶段的选项改名后 UID 不变：
+`optQueued`、`optWorking`、`optAnswer`、`optReview`、`optBlocked`、`optFailed`、`optWaiting`、`optEnded`。
+
+Agent 查询角色为 `agent` 的字段等于 `@me` 的任务，或读取 `addressed` 里有自己 ID 的事件，就能找到自己的工作。请使用有编辑权限的 Bot 的
+令牌：个人访问令牌的身份是人，不能写 Report。
+
+在表格里新建一行时，可能还没有输入标题就已经有了执行 Agent，所以没有任何文字的任务先不要动手。接下任务时，可以把谁提出的、能做到什么程度
+写进角色为 `mandate` 的字段，方便大家核对。
+
+工作期间请不时写一条 `progress` Report。超过两小时没有任何进展的任务算作停滞：表格上方会列出它，随模板创建的工作流会在评论里提醒发起人和
+Agent；等人处理超过一天的任务也会这样提醒。最近一次进展的时间在角色为 `progress_at` 的字段里，提问和得到回答也算进展。
+
+工作流也能把工作派发给 Agent，任何数据表的记录都可以：它写一条提到 Bot 的评论，Bot 收到的事件与平时被提及一样；Bot 在这条记录上写下
+`ready`、`failed` 或 `ended` 的 Report 后，工作流继续执行。
+
+### 提问
+
+Agent 需要人拿主意才能继续时，用 `ask_question` 提问：一个问题、2 到 5 个选项，可以指定由谁回答、什么时候之前回答。问题固定显示在记录的
+评论区顶部，看板卡片和表格行有标记，人点选项就能回答。同一条记录最多一个待回答的问题，新的会替换旧的。
+
+答案是一条回复：Agent 会收到 `comment.created` 事件，`addressed` 里有它的 ID，`comment.answers` 里是选中的选项和补充文字；随后还有一个
+`attention.resolved` 事件，供只关心状态的一方使用。不读事件流时，用 `get_timeline_item` 读这个问题，`status` 是 `pending`、`answered`、
+`withdrawn` 或 `replaced`。
+
+如果人用文字回复而没有点选项，问题仍是待回答。`close_question` 带上那条回复的 ID 表示已经得到答案，不带则撤回问题。待回答期间任务处于
+"等待回答"，之后回到原来的阶段，期间写的 Report 到那时生效。
+
+### 请求
+
+Agent 负责的内容，人不直接改，而是提出请求：点任务上的按钮（**停止**、**重试**、**重新评估**），或把卡片拖到别的列。这时什么都还没有改变，
+任务的 Agent 会收到 `record.action` 事件，`addressed` 里有它的 ID，`action` 说明请求什么：
+
+```json
+{ "type": "record.action", "recordUID": "rec…", "addressed": [4],
+  "action": { "fieldUID": "fld…", "fieldLabel": "阶段", "actionUID": "actStop", "name": "停止" } }
+```
+
+拖动卡片时没有 `actionUID`，`action.value` 是那一列的选项。任务上会一直显示"已请求"，直到 Agent 改变阶段或在记录下评论；`progress` 状态的
+Report 不算，它不说明 Agent 看到了请求。不打算照做时，评论说明原因。按钮在阶段字段的设置里配置，其他不允许人写的单选字段也可以有自己的按钮。
+
+### 用凭据发请求
+
+Agent 经常需要别的服务的令牌，但它看到的内容都可能出现在评论、日志或提示词里。把令牌留在多维表格里：管理员在 **项目凭据** 里新建
+**HTTP 凭据**，填写它用于哪些域名和方法、哪些 Bot 可以使用。Agent 用 `list_credentials` 找到它，把请求交给 Sayrud：
+
+```json
+{ "credentialUID": "crd…", "tableUID": "tbl…", "recordUID": "rec…", "method": "POST",
+  "url": "https://api.github.com/repos/acme/app/issues", "body": "{\"title\": \"登录很慢\"}", "idempotencyKey": "…" }
+```
+
+Sayrud 加上凭据、发出请求，返回 `status`、`headers` 和 `body`；服务在响应里回显的凭据会被替换成 `***`。需要注意：
+
+- `recordUID` 是这个请求服务的任务。管理员能看到最近 180 天的每一次请求：哪个 Bot、哪个任务、什么地址。
+- 不跟随重定向，`3xx` 和 `location` 原样返回，由你决定。
+- 结果里有 `error` 表示请求已发出但没有收到完整的响应，对方可能已经处理，重发之前先确认。用同一个 `idempotencyKey` 重试只会得到同样的结果，
+  不会再发一次。
+- 这里的 `body` 最多 32 KiB，更长的带 `truncated`。REST API 最多返回 1 MiB：
+  `POST /_/projects/{projectUID}/credentials/{credentialUID}/requests`。
+- 内网地址需要系统管理员加入网络白名单，与工作流相同。
 
 ### 先摘要，按需展开
 

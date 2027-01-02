@@ -106,7 +106,7 @@ func TestWorkflowCreateDateDefault(t *testing.T) {
 			assert.False(t, created.Before(before))
 			assert.False(t, created.After(time.Now().UTC()))
 
-			stored, err := db.NewSLRecordsStore(f.db).GetByUID(ctx, record["uid"].(string))
+			stored, err := db.NewSLRecordsStore(f.db).GetByUID(ctx, f.table.ID, record["uid"].(string))
 			require.NoError(t, err)
 			var data map[string]interface{}
 			require.NoError(t, json.Unmarshal(stored.Data, &data))

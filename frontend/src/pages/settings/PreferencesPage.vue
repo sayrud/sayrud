@@ -2,6 +2,7 @@
 import { Check } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 
+import NotificationSettings from '@/components/console/NotificationSettings.vue'
 import PageHeader from '@/components/console/PageHeader.vue'
 import SettingsSection from '@/components/console/SettingsSection.vue'
 import { type AppLocale, LOCALE_OPTIONS } from '@/i18n'
@@ -54,6 +55,8 @@ const { t } = useI18n()
         </a-select>
       </div>
     </SettingsSection>
+
+    <NotificationSettings />
   </div>
 </template>
 

@@ -6,12 +6,18 @@ import { useI18n } from 'vue-i18n'
 
 import FloatingPanel, { type Anchor } from '@/components/common/FloatingPanel.vue'
 import type { CellValue, RecordData, SelectOption, SLField, SLRecord } from '@/types/bitable'
+import { useBaseStore } from '@/stores/base'
 import { memberIds } from '@/utils/directory'
 import { isSystemField } from '@/utils/fieldTypes'
 import { formatNumber, optionsOf, parseNumber } from '@/utils/format'
+import { linkedRecords, linkedTableOf, relationOf } from '@/utils/linkedTables'
 import CellDisplay from './CellDisplay.vue'
+import LinkEditor from './LinkEditor.vue'
+import LongTextEditor from './LongTextEditor.vue'
 import MemberPanel from './MemberPanel.vue'
 import MemberTag from './MemberTag.vue'
+import RecordTag from './RecordTag.vue'
+import RelationPanel from './RelationPanel.vue'
 import SelectPanel from './SelectPanel.vue'
 import SelectTag from './SelectTag.vue'
 import AttachmentPanel from './AttachmentPanel.vue'
@@ -28,7 +34,7 @@ const props = defineProps<{
   readonly?: boolean
   data?: RecordData
 }>()
-const emit = defineEmits<{ change: [value: CellValue]; busy: [value: boolean] }>()
+const emit = defineEmits<{ change: [value: CellValue]; busy: [value: boolean]; invalid: [value: boolean] }>()
 
 const md = computed(() => props.field.metadata as Record<string, unknown>)
 
@@ -57,6 +63,7 @@ function commitNumber() {
 
 const selectAnchor = ref<Anchor | null>(null)
 function openSelect(e: MouseEvent) {
+  if (props.readonly) return
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
   selectAnchor.value = { x: r.left, y: r.top, width: r.width, height: r.height }
 }
@@ -70,6 +77,13 @@ const selectedOptions = computed(() => {
 const selectedMembers = computed(() => memberIds(props.value))
 function removeMember(id: number) {
   const next = selectedMembers.value.filter((x) => x !== id)
+  emit('change', next.length ? next : null)
+}
+
+const store = useBaseStore()
+const relation = computed(() => (props.field.type === 'relation' ? linkedRecords(props.field, props.value) : []))
+function removeLink(uid: string) {
+  const next = relation.value.map((r) => r.uid).filter((x) => x !== uid)
   emit('change', next.length ? next : null)
 }
 
@@ -89,6 +103,27 @@ const formulaRecord = computed(() => props.record)
 <template>
   <div class="field-editor" :class="`type-${field.type}`">
     <AttachmentPanel v-if="field.type === 'attachment'" :field="field" :value="value" :record-u-i-d="record?.uid" :readonly="readonly" @change="emit('change', $event)" @busy="emit('busy', $event)" />
+
+    <LongTextEditor v-else-if="field.type === 'long_text'" :value="value" :placeholder="placeholder" :readonly="readonly" @change="emit('change', $event)" />
+
+    <div v-else-if="field.type === 'relation'" class="select-box" :class="{ focused: !!selectAnchor, disabled: readonly }" @click="openSelect">
+      <div class="select-tags">
+        <span v-if="relation.length && !linkedTableOf(field)" class="placeholder">{{ t('relation.count', { n: relation.length }, relation.length) }}</span>
+        <template v-else>
+          <RecordTag
+            v-for="r in relation"
+            :key="r.uid"
+            :title="r.title"
+            :closable="!readonly"
+            :clickable="!!record && !!r.record"
+            @close="removeLink(r.uid)"
+            @open="store.openRecord(relationOf(field).tableUID, r.uid)"
+          />
+        </template>
+        <span v-if="!relation.length" class="placeholder">{{ placeholder ?? t('relation.placeholder') }}</span>
+      </div>
+      <ChevronDown v-if="!readonly" :size="14" class="arrow" />
+    </div>
 
     <div v-else-if="(readonly || isSystemField(field)) && record" class="readonly readonly-value">
       <CellDisplay :field="field" :record="record" :lines="8" wrap />
@@ -113,6 +148,8 @@ const formulaRecord = computed(() => props.record)
       @blur="commitNumber"
       @press-enter="commitNumber"
     />
+
+    <LinkEditor v-else-if="field.type === 'url'" :value="value" :placeholder="placeholder" :readonly="readonly" @change="emit('change', $event)" @invalid="emit('invalid', $event)" />
 
     <div
       v-else-if="field.type === 'single_select' || field.type === 'multi_select'"
@@ -177,6 +214,7 @@ const formulaRecord = computed(() => props.record)
       @close="selectAnchor = null"
     >
       <MemberPanel v-if="field.type === 'member'" :field="field" :value="value" @change="(v) => emit('change', v)" @close="selectAnchor = null" />
+      <RelationPanel v-else-if="field.type === 'relation'" :field="field" :value="value" @change="(v) => emit('change', v)" @close="selectAnchor = null" />
       <SelectPanel v-else :field="field" :value="value" :data="data ?? record?.data" @change="(v) => emit('change', v)" @close="selectAnchor = null" />
     </FloatingPanel>
   </div>
@@ -203,6 +241,11 @@ const formulaRecord = computed(() => props.record)
 .select-box:hover,
 .select-box.focused {
   border-color: var(--color-primary);
+}
+.select-box.disabled {
+  border-color: transparent;
+  background: var(--bg-base);
+  cursor: default;
 }
 .select-tags {
   display: flex;

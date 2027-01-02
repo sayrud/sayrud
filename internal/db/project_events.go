@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -27,18 +28,11 @@ const (
 	EventRecordAction      = "record.action"
 )
 
-// ProjectEventTypes are all the defined event types, attention.resolved (W9) and record.action (W11) are reserved and never produced yet.
+// ProjectEventTypes are all the event types.
 var ProjectEventTypes = []string{
 	EventRecordCreated, EventRecordUpdated, EventRecordDeleted,
 	EventCommentCreated, EventCommentUpdated, EventCommentDeleted,
 	EventTableDeleted, EventAttentionResolved, EventRecordAction,
-}
-
-// ProducedProjectEventTypes are the event types produced by the writes.
-var ProducedProjectEventTypes = []string{
-	EventRecordCreated, EventRecordUpdated, EventRecordDeleted,
-	EventCommentCreated, EventCommentUpdated, EventCommentDeleted,
-	EventTableDeleted,
 }
 
 // EventActorKind is the kind of the writer of an event.
@@ -129,11 +123,37 @@ type ProjectEvent struct {
 
 // ProjectEventData is the content of an event: the changes of a record event, the structure of a comment event, or the name of a deleted table.
 type ProjectEventData struct {
-	Changes   []*ProjectEventChange `json:"changes,omitempty"`
-	RootID    int64                 `json:"rootId,omitempty"`
-	ReplyToID int64                 `json:"replyToId,omitempty"`
-	Kind      string                `json:"kind,omitempty"`
-	TableName string                `json:"tableName,omitempty"`
+	// Agents are the bots in the agent field of the record, an update counts the ones before and after it.
+	Agents []int64 `json:"agents,omitempty"`
+	// Changes are the field values affected by a record event.
+	Changes []*ProjectEventChange `json:"changes,omitempty"`
+	// RootID identifies the root of a comment thread, or is zero for a root comment.
+	RootID int64 `json:"rootId,omitempty"`
+	// ReplyToID identifies the comment being replied to, if any.
+	ReplyToID int64 `json:"replyToId,omitempty"`
+	// Kind distinguishes ordinary comments, reports, and questions.
+	Kind string `json:"kind,omitempty"`
+	// TableName preserves the name of a deleted table.
+	TableName string `json:"tableName,omitempty"`
+	// Attention is the end of the question in attention.resolved.
+	Attention *ProjectEventAttention `json:"attention,omitempty"`
+	// Action is what is asked for in record.action.
+	Action *ProjectEventAction `json:"action,omitempty"`
+}
+
+// ProjectEventAction is the action or the value of a field asked for, with the names when asked.
+type ProjectEventAction struct {
+	FieldUID   string      `json:"fieldUID"`
+	FieldLabel string      `json:"fieldLabel"`
+	ActionUID  string      `json:"actionUID,omitempty"`
+	Name       string      `json:"name"`
+	Value      interface{} `json:"value,omitempty"`
+}
+
+// ProjectEventAttention is how a question ended, with the reply answering it.
+type ProjectEventAttention struct {
+	Status   AttentionStatus `json:"status"`
+	AnswerID int64           `json:"answerId,omitempty"`
 }
 
 // ProjectEventChange is the change of a field in a record event, with the label and the type of the field when written.
@@ -155,6 +175,8 @@ type ListProjectEventsOptions struct {
 	Types []string
 	// TableIDs are the tables to match, empty for all.
 	TableIDs []int64
+	// BotID matches the events addressed to the bot or about its tasks, 0 for all.
+	BotID int64
 	// ExcludeUserID excludes the events written by the user if not 0.
 	ExcludeUserID int64
 	// Limit is the maximum number of the events.
@@ -240,6 +262,10 @@ func (db *projectEvents) List(ctx context.Context, projectID int64, opts ListPro
 	}
 	if len(opts.TableIDs) > 0 {
 		q = q.Where("table_id IN ?", opts.TableIDs)
+	}
+	if opts.BotID != 0 {
+		bot := fmt.Sprintf("[%d]", opts.BotID)
+		q = q.Where("(addressed @> ? OR data -> 'agents' @> ?)", bot, bot)
 	}
 	if opts.ExcludeUserID != 0 {
 		q = q.Where("actor_user_id <> ?", opts.ExcludeUserID)

@@ -63,8 +63,8 @@ func TestReferencedMemberIDs(t *testing.T) {
 	assert.Empty(t, workflows)
 }
 
-// memberFilterFixture is shared with the frontend engine tests, so both implementations of the filters are checked against the same cases.
-type memberFilterFixture struct {
+// filterFixture is shared with the frontend engine tests, so both implementations of the filters are checked against the same cases.
+type filterFixture struct {
 	CurrentUserID int64 `json:"currentUserId"`
 	Fields        []struct {
 		UID      string                 `json:"uid"`
@@ -78,25 +78,38 @@ type memberFilterFixture struct {
 		UpdatedBy SLRecordWriter  `json:"updatedBy"`
 	} `json:"records"`
 	Cases []struct {
-		Name          string `json:"name"`
-		CurrentUserID *int64 `json:"currentUserId"`
-		MatchAny      bool   `json:"matchAny"`
-		Filter        []struct {
-			FieldUID  string `json:"fieldUID"`
-			Operation string `json:"operation"`
-			Value     string `json:"value"`
-		} `json:"filter"`
-		Sort   []QuerySLRecordsSort `json:"sort"`
-		Expect []string             `json:"expect"`
+		Name          string               `json:"name"`
+		CurrentUserID *int64               `json:"currentUserId"`
+		MatchAny      bool                 `json:"matchAny"`
+		Filter        []fixtureFilter      `json:"filter"`
+		Sort          []QuerySLRecordsSort `json:"sort"`
+		Expect        []string             `json:"expect"`
 	} `json:"cases"`
 }
 
-func TestQueryMemberAndWriterFields(t *testing.T) {
+type fixtureFilter struct {
+	FieldUID  string          `json:"fieldUID"`
+	Operation string          `json:"operation"`
+	Value     string          `json:"value"`
+	Or        []fixtureFilter `json:"or"`
+}
+
+func (f fixtureFilter) query() QuerySLRecordsFilter {
+	return QuerySLRecordsFilter{
+		FieldUID:  f.FieldUID,
+		Operation: FilterOperation(f.Operation),
+		Value:     f.Value,
+		Or:        lo.Map(f.Or, func(or fixtureFilter, _ int) QuerySLRecordsFilter { return or.query() }),
+	}
+}
+
+// testFilterFixture runs the cases of the fixture on a new database, and returns its records store and the ID of the table.
+func testFilterFixture(t *testing.T, name string) (SLRecordsStore, int64) {
 	ctx := context.Background()
 	gormDB := newTestDB(t, &SLField{}, &SLRecord{}, &SLRecordChange{}, &SLRecordComment{})
-	raw, err := os.ReadFile("testdata/member_filters.json")
+	raw, err := os.ReadFile("testdata/" + name)
 	require.NoError(t, err)
-	var fixture memberFilterFixture
+	var fixture filterFixture
 	require.NoError(t, json.Unmarshal(raw, &fixture))
 
 	const tableID = 1
@@ -120,7 +133,7 @@ func TestQueryMemberAndWriterFields(t *testing.T) {
 				options.CurrentUserID = *c.CurrentUserID
 			}
 			for _, f := range c.Filter {
-				options.Filter = append(options.Filter, QuerySLRecordsFilter{FieldUID: f.FieldUID, Operation: FilterOperation(f.Operation), Value: f.Value})
+				options.Filter = append(options.Filter, f.query())
 			}
 			got, total, err := records.Query(ctx, tableID, options)
 			require.NoError(t, err)
@@ -133,6 +146,49 @@ func TestQueryMemberAndWriterFields(t *testing.T) {
 			assert.Equal(t, int64(len(c.Expect)), total)
 		})
 	}
+	return records, tableID
+}
+
+func TestQueryTextFields(t *testing.T) {
+	ctx := context.Background()
+	records, tableID := testFilterFixture(t, "text_filters.json")
+
+	t.Run("links have no order of magnitude", func(t *testing.T) {
+		_, _, err := records.Query(ctx, tableID, QuerySLRecordsOptions{Filter: []QuerySLRecordsFilter{{FieldUID: "fldLink0001", Operation: FilterOperationGreaterThan, Value: "a"}}})
+		assert.ErrorIs(t, err, ErrUnsupportedFilterOperation)
+	})
+	t.Run("the trigger conditions match the texts and the links", func(t *testing.T) {
+		keys, err := records.MatchData(ctx, tableID, []QuerySLRecordsFilter{
+			{FieldUID: "fldNotes001", Operation: FilterOperationLike, Value: "plan"},
+			{FieldUID: "fldLink0001", Operation: FilterOperationLike, Value: "docs"},
+		}, false, map[string]json.RawMessage{
+			"a": json.RawMessage(`{"fldNotes001":"# Plan","fldLink0001":{"url":"https://example.com","title":"Docs"}}`),
+			"b": json.RawMessage(`{"fldNotes001":"# Plan","fldLink0001":{"url":"https://example.com"}}`),
+			"c": json.RawMessage(`{"fldLink0001":{"url":"https://example.com/docs"}}`),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"a"}, keys)
+	})
+}
+
+func TestQueryRelationFields(t *testing.T) {
+	ctx := context.Background()
+	records, tableID := testFilterFixture(t, "relation_filters.json")
+
+	linking, err := records.ListLinking(ctx, tableID, "fldPeople01", []string{"recAnn00000000", "recCid00000000"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"recAAAAAAAAAAA", "recDDDDDDDDDDD"}, lo.Map(linking, func(r *SLRecord, _ int) string { return r.UID }))
+	linking, err = records.ListLinking(ctx, tableID, "fldOther001", []string{"recAnn00000000"})
+	require.NoError(t, err)
+	assert.Empty(t, linking)
+	sorted, _, err := records.Query(ctx, tableID, QuerySLRecordsOptions{Group: []QuerySLRecordsGroup{{FieldUID: "fldPeople01"}}})
+	require.NoError(t, err)
+	assert.Equal(t, "recCCCCCCCCCCC", sorted[3].UID, "the empty values come last")
+}
+
+func TestQueryMemberAndWriterFields(t *testing.T) {
+	ctx := context.Background()
+	records, tableID := testFilterFixture(t, "member_filters.json")
 
 	t.Run("invalid user IDs are rejected", func(t *testing.T) {
 		_, _, err := records.Query(ctx, tableID, QuerySLRecordsOptions{Filter: []QuerySLRecordsFilter{{FieldUID: "fldTeam0001", Operation: FilterOperationIn, Value: `["ann"]`}}})
@@ -231,4 +287,36 @@ func TestWriterUserIDs(t *testing.T) {
 	ids, err := records.WriterUserIDs(ctx, project.ID, []int64{7, 8, 9, 10, 11, 12})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []int64{7, 8, 11, 12}, ids, "only the writers of the records of the project are returned")
+}
+
+// The UIDs of the fields and the records are chosen by the clients, so another table can have the same ones.
+func TestGetByUIDInTable(t *testing.T) {
+	tx := newTestDB(t, &Project{}, &SLTable{}, &SLField{}, &SLRecord{}, &SLRecordChange{}, &SLRecordComment{}, &Workflow{})
+	ctx := context.Background()
+	fields, records := NewSLFieldsStore(tx), NewSLRecordsStore(tx)
+	fieldIDs, recordIDs := map[int64]int64{}, map[int64]int64{}
+	for _, name := range []string{"first", "second"} {
+		project := &Project{UID: "prj" + name, Name: name}
+		require.NoError(t, tx.Create(project).Error)
+		table, err := NewSLTablesStore(tx).Create(ctx, project.ID, CreateSLTableOptions{Name: "Twin"})
+		require.NoError(t, err)
+		field, err := fields.Create(ctx, CreateSLFieldOptions{SLTableID: table.ID, UID: "fldTwin000", Label: "Title", Type: TextFieldType})
+		require.NoError(t, err)
+		record, err := records.Create(ctx, table.ID, []byte(`{}`), SLRecordWriter{})
+		require.NoError(t, err)
+		require.NoError(t, tx.Model(record).Update("uid", "recTwin0000000").Error)
+		fieldIDs[table.ID], recordIDs[table.ID] = field.ID, record.ID
+	}
+	for tableID := range fieldIDs {
+		field, err := fields.GetByUID(ctx, tableID, "fldTwin000")
+		require.NoError(t, err)
+		assert.Equal(t, fieldIDs[tableID], field.ID)
+		record, err := records.GetByUID(ctx, tableID, "recTwin0000000")
+		require.NoError(t, err)
+		assert.Equal(t, recordIDs[tableID], record.ID)
+	}
+	_, err := fields.GetByUID(ctx, 99, "fldTwin000")
+	assert.ErrorIs(t, err, ErrSLFieldNotFound)
+	_, err = records.GetByUID(ctx, 99, "recTwin0000000")
+	assert.ErrorIs(t, err, ErrSLRecordNotFound)
 }

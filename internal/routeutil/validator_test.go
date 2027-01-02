@@ -49,12 +49,12 @@ func TestDirectory(t *testing.T) {
 	}
 	d := NewDirectory(users, []int64{1, 2}, map[int64]string{7: "Nightly sync"})
 
-	id, ok := d.Match("OTHER@example.com")
+	id, ok := d.Match("OTHER@example.com", false)
 	assert.True(t, ok)
 	assert.Equal(t, int64(2), id)
-	id, _ = d.Match("Ann")
+	id, _ = d.Match("Ann", false)
 	assert.Equal(t, int64(1), id, "names match the first member")
-	_, ok = d.Match("Left")
+	_, ok = d.Match("Left", false)
 	assert.False(t, ok, "only the members are matched")
 
 	for _, v := range []interface{}{1.0, "1", "ann@example.com"} {
@@ -68,7 +68,42 @@ func TestDirectory(t *testing.T) {
 	assert.Equal(t, "Ann, Left", d.MemberNames([]interface{}{1.0, 3.0, 99.0}))
 	assert.Equal(t, "Nightly sync", d.WriterName(db.SLRecordWriter{WorkflowID: 7}))
 	assert.Equal(t, "", d.WriterName(db.SLRecordWriter{}))
+	bots := NewDirectory(append(users, &db.User{Model: dbutil.Model{ID: 4}, UserName: "Ann", Email: "bot@example.com", Kind: db.UserKindBot}), []int64{1, 2, 4}, nil)
+	assert.Equal(t, []interface{}{1.0}, bots.ParseMembers("Ann, bot@example.com", db.MemberMetadata{}))
+	assert.Equal(t, []interface{}{4.0}, bots.ParseMembers("ann@example.com, Ann", db.MemberMetadata{Multiple: true, BotsOnly: true}), "a field for the bots only matches them")
+
 	var none *Directory
 	assert.Equal(t, "", none.MemberNames([]interface{}{1.0}))
-	assert.Nil(t, none.ParseMembers("Ann", true))
+	assert.Nil(t, none.ParseMembers("Ann", db.MemberMetadata{Multiple: true}))
+}
+
+func TestDefaultValue(t *testing.T) {
+	users := []*db.User{
+		{Model: dbutil.Model{ID: 1}, UserName: "Ann"},
+		{Model: dbutil.Model{ID: 2}, UserName: "Left"},
+		{Model: dbutil.Model{ID: 3}, UserName: "Agent", Kind: db.UserKindBot},
+	}
+	directory := NewDirectory(users, []int64{1, 3}, nil)
+	of := func(typ db.SLFieldType, metadata map[string]interface{}) interface{} {
+		return DefaultValue(&db.SLField{Type: typ, Metadata: datatypes.NewJSONType[db.SLFieldMetadata](metadata)}, directory, 1)
+	}
+	members := func(ids ...interface{}) map[string]interface{} {
+		return map[string]interface{}{"multiple": true, "default": ids}
+	}
+	assert.Equal(t, "todo", of(db.TextFieldType, map[string]interface{}{"default": "todo"}))
+	assert.Nil(t, of(db.TextFieldType, map[string]interface{}{"default": ""}))
+	assert.Nil(t, of(db.CheckboxFieldType, map[string]interface{}{"default": true}))
+	assert.Nil(t, of(db.SingleSelectFieldType, map[string]interface{}{"default": "optGone"}), "the option is deleted")
+	assert.Nil(t, of(db.DateTimeFieldType, map[string]interface{}{"default": ""}))
+	assert.NotNil(t, of(db.DateTimeFieldType, map[string]interface{}{"default": "now"}))
+
+	assert.Equal(t, []interface{}{3.0, 1.0}, of(db.MemberFieldType, members(3.0, "@me", 1.0)))
+	assert.Nil(t, of(db.MemberFieldType, members(2.0, 9.0, "ann")), "only the members of the project")
+	botsOnly := members("@me", 3.0)
+	botsOnly["botsOnly"] = true
+	assert.Equal(t, []interface{}{3.0}, of(db.MemberFieldType, botsOnly))
+	assert.Nil(t, of(db.MemberFieldType, map[string]interface{}{"multiple": false, "default": []interface{}{1.0, 3.0}}), "too many for the field")
+	field := &db.SLField{Type: db.MemberFieldType, Metadata: datatypes.NewJSONType[db.SLFieldMetadata](members("@me"))}
+	assert.Nil(t, DefaultValue(field, directory, 0), "a workflow is not a member")
+	assert.Nil(t, DefaultValue(field, nil, 1))
 }

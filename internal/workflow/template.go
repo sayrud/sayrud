@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/cockroachdb/errors"
+	"github.com/samber/lo"
 	"github.com/thanhpk/randstr"
 
 	"github.com/wuhan005/sayrud/internal/db"
@@ -18,6 +20,16 @@ const (
 	TemplateCreate = "create"
 	TemplateQuery  = "query"
 )
+
+// Templates for new date workflows on a table of agent tasks.
+const (
+	// TemplateTaskStalled reminds of the tasks the agent makes no progress on, and TemplateTaskWaiting of the ones waiting for a person.
+	TemplateTaskStalled = "task_stalled"
+	TemplateTaskWaiting = "task_waiting"
+)
+
+// ErrTemplateFields means the table does not have the fields of the template.
+var ErrTemplateFields = errors.New("the table does not have the fields of the template")
 
 // NewID returns a random identifier for a parameter or flow.
 func NewID(prefix string) string {
@@ -92,11 +104,60 @@ func TriggerSpec(triggerType string, table *db.SLTable, fields []*db.SLField, ti
 	return spec
 }
 
+// TaskSpec generates the draft reminding of the agent tasks of the table by a comment, which mentions who is responsible and the agent of a stalled task.
+// tr translates the texts. It returns ErrTemplateFields if the table lacks the stage or the time of the progress.
+func TaskSpec(template string, table *db.SLTable, fields db.SLFieldList, tr func(key string, args ...interface{}) string) (*Spec, error) {
+	stage, progressAt := fields.ByRole(db.FieldRoleStage), fields.ByRole(db.FieldRoleProgressAt)
+	if stage == nil || progressAt == nil {
+		return nil, ErrTemplateFields
+	}
+	variable := func(path string) string { return "{{trigger.record." + path + "}}" }
+	trigger := &RecordTrigger{TableUID: table.UID, DateFieldUID: progressAt.UID, Match: "all"}
+	body := variable("responsible") + " "
+	var stages []db.TaskStage
+	switch template {
+	case TemplateTaskStalled:
+		trigger.Offset = 2 * 60
+		stages = []db.TaskStage{db.TaskStageQueued, db.TaskStageWorking}
+		if agent := fields.ByRole(db.FieldRoleAgent); agent != nil {
+			trigger.Filters = append(trigger.Filters, Filter{FieldUID: agent.UID, Op: "not_empty"})
+			body += variable("fields."+agent.UID) + " "
+		}
+		if stalled := fields.ByRole(db.FieldRoleStalled); stalled != nil {
+			body += tr("workflow::task_stalled_hours", variable("fields."+stalled.UID))
+		} else {
+			body += tr("workflow::task_stalled")
+		}
+	case TemplateTaskWaiting:
+		trigger.Offset = 24 * 60
+		stages = db.PersonStages
+		body += tr("workflow::task_waiting")
+	default:
+		return nil, errors.Errorf("unknown template %q", template)
+	}
+
+	options := lo.FilterMap(stages, func(s db.TaskStage, _ int) (string, bool) {
+		_, ok := optionUID(stage, string(s))
+		return string(s), ok
+	})
+	if len(options) == 0 {
+		return nil, ErrTemplateFields
+	}
+	trigger.Filters = append([]Filter{{FieldUID: stage.UID, Op: "in", Value: &Value{Kind: ValueConst, Const: marshalJSON(options)}}}, trigger.Filters...)
+	return &Spec{
+		Trigger: Trigger{Type: TriggerDateReached, Record: trigger},
+		Steps: []Step{{ID: "comment", Type: StepComment, Config: &CommentConfig{
+			TableUID: table.UID, RecordUID: varValue("trigger.record.uid"), Body: &Value{Kind: ValueTemplate, Template: body},
+		}}},
+		Async: []AsyncFlow{},
+	}, nil
+}
+
 // paramForField returns a parameter matching the field's type.
 func paramForField(field *db.SLField, key, source string) (Param, bool) {
 	p := Param{ID: NewID("p"), Key: key, Source: source, Description: field.Label}
 	switch field.Type {
-	case db.TextFieldType:
+	case db.TextFieldType, db.LongTextFieldType, db.URLFieldType:
 		p.Type = TypeString
 	case db.NumberFieldType:
 		p.Type = TypeNumber
@@ -120,7 +181,13 @@ func paramForField(field *db.SLField, key, source string) (Param, bool) {
 	case db.MemberFieldType:
 		// The members are written by their emails or IDs.
 		p.Type = TypeString
-		if db.MemberMultiple(field) {
+		if db.MemberOf(field).Multiple {
+			p.Type, p.ItemType = TypeArray, TypeString
+		}
+	case db.RelationFieldType:
+		// The records are written by their UIDs.
+		p.Type = TypeString
+		if db.RelationOf(field).Multiple {
 			p.Type, p.ItemType = TypeArray, TypeString
 		}
 	default:

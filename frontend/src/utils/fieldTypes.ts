@@ -1,8 +1,9 @@
 import type { Component } from 'vue'
-import { Calendar, CalendarClock, CalendarPlus, CircleChevronDown, Hash, ListChecks, Paperclip, Sigma, SquareCheck, Type, UserRound, UserRoundPen, UserRoundPlus } from '@lucide/vue'
+import { Calendar, CalendarClock, CalendarPlus, CircleChevronDown, Hash, Link, ListChecks, Paperclip, Sigma, SquareCheck, TextAlignStart, Type, UserRound, UserRoundPen, UserRoundPlus, Waypoints } from '@lucide/vue'
 
-import { t } from '@/i18n'
 import type { FieldMetadataMap, FieldType, SLField, SystemFieldType } from '@/types/bitable'
+import { t } from '../i18n/translate.ts'
+import { isLockedField } from './writers.ts'
 
 export interface FieldTypeInfo {
   type: FieldType
@@ -21,6 +22,16 @@ export const FIELD_TYPES: FieldTypeInfo[] = [
     },
     get description() {
       return t('fieldType.textDescription')
+    },
+  },
+  {
+    type: 'long_text',
+    icon: TextAlignStart,
+    get label() {
+      return t('fieldType.longText')
+    },
+    get description() {
+      return t('fieldType.longTextDescription')
     },
   },
   {
@@ -81,6 +92,26 @@ export const FIELD_TYPES: FieldTypeInfo[] = [
     },
     get description() {
       return t('fieldType.memberDescription')
+    },
+  },
+  {
+    type: 'url',
+    icon: Link,
+    get label() {
+      return t('fieldType.url')
+    },
+    get description() {
+      return t('fieldType.urlDescription')
+    },
+  },
+  {
+    type: 'relation',
+    icon: Waypoints,
+    get label() {
+      return t('fieldType.relation')
+    },
+    get description() {
+      return t('fieldType.relationDescription')
     },
   },
   {
@@ -154,12 +185,15 @@ export function fieldTypeInfo(type: FieldType): FieldTypeInfo {
 export function defaultMetadata<T extends FieldType>(type: T): FieldMetadataMap[T] {
   const map: FieldMetadataMap = {
     text: { default: '' },
+    long_text: { default: '' },
     single_select: { options: [], default: '' },
     multi_select: { options: [], default: [] },
     datetime: { format: 'YYYY/MM/DD', with_time: false, default: '' },
     number: { format: '0', default: null },
     checkbox: {},
     member: { multiple: false },
+    url: {},
+    relation: { tableUID: '', multiple: true },
     attachment: {},
     formula: { exp: '' },
     created_by: {},
@@ -180,6 +214,11 @@ export function isSystemField(field: Pick<SLField, 'type'>): field is SLField<Sy
 /** Values of formula and system fields can not be edited. */
 export function isReadOnlyField(field: Pick<SLField, 'type'>): boolean {
   return field.type === 'formula' || isSystemField(field)
+}
+
+/** Whether the values can be edited in the app. */
+export function isEditableField(field: Pick<SLField, 'type' | 'writers'>): boolean {
+  return !isReadOnlyField(field) && !isLockedField(field)
 }
 
 /** Fields whose values are dates, including the creation and update times. */

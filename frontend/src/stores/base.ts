@@ -1,10 +1,11 @@
-import { Button, Message, Modal, Notification } from '@arco-design/web-vue'
+import { Message, Modal } from '@arco-design/web-vue'
 import { defineStore } from 'pinia'
-import { computed, h, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 
-import { createSyncApi, importsApi, membersApi, projectsApi, syncApi, tablesApi, type ImportState } from '@/api/bitable'
+import type { RequestRecord } from '@/api/api'
+import { createSyncApi, importsApi, membersApi, projectsApi, recordsApi, syncApi, tablesApi, type ImportState } from '@/api/bitable'
 import { ApiError } from '@/api/client'
-import { commentsApi, type MentionedMessage } from '@/api/comments'
+import { commentsApi } from '@/api/comments'
 import { sharesApi } from '@/api/share'
 import {
   shortcutsApi,
@@ -18,15 +19,19 @@ import { ProjectSocket } from '@/collab/socket'
 import { TableSync } from '@/collab/tableSync'
 import type { Action, Member, Operation } from '@/collab/types'
 import { useAuthStore } from '@/stores/auth'
+import { useInboxStore } from '@/stores/inbox'
 import { useProjectWorkflowsStore } from '@/stores/projectWorkflows'
 import type {
   CellValue,
   FieldMetadata,
   FieldShortcut,
+  FieldRole,
   FieldType,
+  FormulaMetadata,
   Project,
   ProjectRole,
   RecordData,
+  RecordRequest,
   SelectOption,
   SLField,
   SLRecord,
@@ -34,13 +39,20 @@ import type {
   SLView,
   ViewConfig,
   ViewType,
+  WriterKind,
 } from '@/types/bitable'
-import { mentionedIds, plainText, type CommentChange } from '@/utils/comments'
-import { addResolved, directory, resetDirectory, setMembers, unresolvedIds, userName, workflowName } from '@/utils/directory'
-import { TableContext } from '@/utils/engine'
+import type { CommentChange } from '@/utils/comments'
+import { addResolved, directory, resetDirectory, setMembers, unresolvedIds } from '@/utils/directory'
+import { filterConditions, joinConditions, queryRecords, TableContext } from '@/utils/engine'
 import { defaultMetadata, isKanbanGroupField, isReadOnlyField } from '@/utils/fieldTypes'
 import { defaultValueOf, isEmptyValue } from '@/utils/format'
-import { newFieldUID, newOptionUID, newRecordUID, newViewUID } from '@/utils/id'
+import { compileFormula } from '@/utils/formula'
+import { newFieldUID, newOptionUID, newRecordUID, newViewUID, uuid } from '@/utils/id'
+import { linkedTables, newLinkedTable, recordUIDs, relationOf } from '@/utils/linkedTables'
+import { recordTitle } from '@/utils/recordTitle'
+import { blankTable, type TableContent } from '@/utils/tableTemplates'
+import { taskProblems as problemsOf, type TaskProblemKey } from '@/utils/taskHealth'
+import { isLockedField, lockedHint } from '@/utils/writers'
 import { ROLE_LABELS, roleAtLeast } from '@/utils/role'
 import type { Appearance } from '@/utils/appearance'
 import { defaultViewConfig, viewTypeInfo } from '@/utils/view'
@@ -50,6 +62,9 @@ export interface CreateFieldInput {
   type: FieldType
   metadata: FieldMetadata
   shortcut?: FieldShortcut
+  /** Kinds of the writers who can change the values, undefined for everyone. */
+  writers?: WriterKind[]
+  role?: FieldRole
 }
 
 export interface UpdateFieldInput {
@@ -61,6 +76,8 @@ export interface UpdateFieldInput {
   metadata?: FieldMetadata
   /** Undefined keeps the shortcut, null removes it. */
   shortcut?: FieldShortcut | null
+  /** New kinds of the writers, all of them remove the restriction, undefined keeps them. */
+  writers?: WriterKind[]
 }
 
 /** An import running on the server, polled until it finishes. */
@@ -112,7 +129,8 @@ const op = (command: string, actions: Action[]): Operation => ({ command, action
 function cleanViewConfig(config: ViewConfig, fieldUID: string, mode: 'delete' | FieldType): ViewConfig | null {
   const c: ViewConfig = JSON.parse(JSON.stringify(config))
   const drop = <T extends { fieldUID: string }>(list: T[]) => list.filter((x) => x.fieldUID !== fieldUID)
-  c.filter = drop(c.filter)
+  // The alternatives of a dropped condition stay.
+  c.filter = c.filter.flatMap((f) => joinConditions(drop(filterConditions(f))) ?? [])
   delete c.summary[fieldUID]
   if (mode === 'delete' || mode === 'formula' || mode === 'attachment') {
     c.sort = drop(c.sort)
@@ -129,6 +147,7 @@ function cleanViewConfig(config: ViewConfig, fieldUID: string, mode: 'delete' | 
 
 export const useBaseStore = defineStore('base', () => {
   const auth = useAuthStore()
+  const inbox = useInboxStore()
   const identity = computed(() => auth.identity)
   const project = ref<Project | null>(null)
   const shareToken = ref('')
@@ -154,9 +173,10 @@ export const useBaseStore = defineStore('base', () => {
   const undoStack = ref<HistoryEntry[]>([])
   const redoStack = ref<HistoryEntry[]>([])
 
-  const expandedRecord = ref<{ uid: string; list: string[] } | null>(null)
+  /** The record shown in full, with the comments in front if asked. */
+  const expandedRecord = ref<{ uid: string; list: string[]; comments?: boolean } | null>(null)
   /** A record to open in another table, the page switches to the table and the record is expanded once the table is loaded. */
-  const recordRequest = ref<{ tableUID: string; recordUID: string } | null>(null)
+  const recordRequest = ref<{ tableUID: string; recordUID: string; comments?: boolean } | null>(null)
   const fieldEditor = ref<FieldEditorState | null>(null)
   /** Records checked by the checkboxes in the grid view. */
   const selectedRecords = ref<string[]>([])
@@ -194,6 +214,11 @@ export const useBaseStore = defineStore('base', () => {
   let deniedToastAt = 0
   let localConfigTipShown = false
 
+  /** Tells the user who fills the locked field. */
+  function tellLocked(field: SLField) {
+    Message.info({ id: 'field-locked', content: lockedHint(field), duration: 2000 })
+  }
+
   /** Returns whether the user can edit, and tells the user otherwise. */
   function ensureEditable(): boolean {
     if (canEdit.value) return true
@@ -218,10 +243,85 @@ export const useBaseStore = defineStore('base', () => {
   const loadingTable = computed(() => switchingTable.value || !!activeSync.value?.loading.value)
   const activeTable = computed(() => tableList.value.find((t) => t.uid === activeTableUID.value) ?? null)
   const activeView = computed(() => views.value.find((v) => v.uid === activeViewUID.value) ?? null)
-  // The formulas and texts read the names of the directory, so the context is recreated when it changes.
-  const ctx = computed(() => new TableContext(fields.value, directory.value.currentUserId))
+  /** Increases every minute while a formula of the table reads the current time. */
+  const clock = ref(0)
+  watch(
+    () => fields.value.some((f) => f.type === 'formula' && compileFormula((f.metadata as FormulaMetadata).exp).readsClock),
+    (reads, _previous, onCleanup) => {
+      if (!reads) return
+      const timer = setInterval(() => clock.value++, 60_000)
+      onCleanup(() => clearInterval(timer))
+    },
+    { immediate: true },
+  )
+  // The formulas and texts read the names of the directory, the linked records and the time, so the context is recreated when they change.
+  const ctx = computed(() => (void linkedTables.value, void clock.value, new TableContext(fields.value, directory.value.currentUserId)))
   const primaryField = computed(() => fields.value[0] ?? null)
   const recordMap = computed(() => new Map(records.value.map((r) => [r.uid, r])))
+
+  // ---- Task health ----
+
+  /** What is wrong with the agent tasks of the table along with the numbers of the tasks, empty if all is well. */
+  const taskProblems = computed(() =>
+    (hasTasks.value ? problemsOf(fields.value) : [])
+      .map((problem) => ({ ...problem, count: queryRecords(ctx.value, records.value, { filter: problem.filter }).length }))
+      .filter((problem) => problem.count),
+  )
+  /** Whether the records of the table are agent tasks. */
+  const hasTasks = computed(() => !isPublic.value && problemsOf(fields.value).length > 0)
+  const focusedKey = ref<TaskProblemKey | null>(null)
+  /** The problem whose tasks are shown instead of the ones which the view filters. The view stays as it is, so the others do not see it. */
+  const focusedProblem = computed(() => taskProblems.value.find((problem) => problem.key === focusedKey.value) ?? null)
+
+  function focusProblem(key: TaskProblemKey | null) {
+    focusedKey.value = key
+  }
+  watch([activeTableUID, activeViewUID], () => focusProblem(null))
+
+  // ---- Linked tables ----
+
+  /** Tables linked by the relation fields of the current table, the ones out of the share are not accessible. */
+  const linkedTableUIDs = computed(() =>
+    [...new Set(fields.value.filter((f) => f.type === 'relation').map((f) => relationOf(f).tableUID))].filter((uid) => tableList.value.some((table) => table.uid === uid)),
+  )
+  /** Syncs of the linked tables, they are kept along with the current one, which may be linked by itself. */
+  const linkedSyncs = shallowRef(new Map<string, TableSync>())
+
+  watch(linkedTableUIDs, async (uids, previous) => {
+    if (uids.join() === previous.join()) return
+    linkedSyncs.value = new Map([...linkedSyncs.value].filter(([uid]) => uids.includes(uid)))
+    for (const uid of previous) if (!uids.includes(uid)) releaseSync(uid)
+    await Promise.all(
+      uids.filter((uid) => !linkedSyncs.value.has(uid)).map(async (uid) => {
+        try {
+          const sync = await ensureSync(uid)
+          if (syncs.get(uid) === sync && linkedTableUIDs.value.includes(uid)) linkedSyncs.value = new Map(linkedSyncs.value).set(uid, sync)
+          else releaseSync(uid)
+        } catch {
+          // The links are shown without titles, e.g. the table has just been deleted.
+        }
+      }),
+    )
+  })
+
+  watch(
+    () => ({
+      directory: directory.value,
+      tables: [...linkedSyncs.value].map(([uid, sync]) => ({ uid, fields: sync.fields.value, records: sync.records.value })),
+    }),
+    (next, previous) => {
+      const current = linkedTables.value
+      linkedTables.value = new Map(next.tables.map(({ uid, fields, records }) => {
+        const known = current.get(uid)
+        // The titles may be the names of the members.
+        if (known?.fields === fields && known.records === records && next.directory === previous.directory) return [uid, known]
+        const context = new TableContext(fields, next.directory.currentUserId)
+        return [uid, newLinkedTable(uid, fields, records, (record) => recordTitle(context, record))]
+      }))
+    },
+    // The cells read the linked records in the same tick as the values linking to them.
+    { flush: 'sync' },
+  )
 
   // ---- Collaboration ----
 
@@ -277,15 +377,17 @@ export const useBaseStore = defineStore('base', () => {
 
   // ---- Directory ----
 
-  /** Loads the members of the project, the candidates of the member fields. */
+  /** Loads the members of the project, the candidates of the member fields, and returns them with their roles. */
   async function loadMembers() {
-    if (!project.value || isPublic.value) return
+    if (!project.value || isPublic.value) return []
     const projectUID = pid()
     try {
       const list = await membersApi.list(projectUID)
       if (project.value?.uid === projectUID) setMembers(list.map((m) => m.user))
+      return list
     } catch {
       // The names are resolved from the values on demand.
+      return []
     }
   }
 
@@ -337,53 +439,37 @@ export const useBaseStore = defineStore('base', () => {
   }
 
   function onCommentChanged(change: CommentChange) {
-    syncs.get(change.tableUID)?.setCommentCount(change.recordUID, change.commentCount)
+    syncs.get(change.tableUID)?.setComments(change.recordUID, { count: change.commentCount, attention: change.attention })
     for (const listener of commentListeners) listener(change)
   }
 
-  /** Reads again the comment counts of the table after resubscribing, as the changes missed while offline are not replayed. */
-  async function reloadCommentCounts(tableUID: string) {
+  /** Reads again the comment counts, the pending questions and the requests of the table after resubscribing, as the changes missed while offline are not replayed. */
+  async function reloadMarks(tableUID: string) {
     const sync = syncs.get(tableUID)
     if (!sync || !project.value) return
     const projectUID = pid()
     try {
-      await sync.reloadCommentCounts(() => commentsApi.counts(projectUID, tableUID))
+      await sync.reloadMarks(() => commentsApi.counts(projectUID, tableUID))
     } catch {
-      // The counts are read again after the next reconnection.
+      // They are read again after the next reconnection.
+    }
+  }
+
+  /** Asks the writer of the field for an action, or for another value. The record itself is not changed, it shows the request once the server announces it. */
+  async function requestRecord(recordUID: string, request: RequestRecord) {
+    try {
+      await recordsApi.request(pid(), activeTableUID.value, recordUID, request, uuid())
+    } catch (e) {
+      toastError(e)
     }
   }
 
   /** Expands the record, switching to its table first if needed. */
-  function openRecord(tableUID: string, recordUID: string) {
+  function openRecord(tableUID: string, recordUID: string, comments = false) {
     if (tableUID === activeTableUID.value) {
       recordRequest.value = null
-      expandRecord(recordUID, [recordUID])
-    } else recordRequest.value = { tableUID, recordUID }
-  }
-
-  /** Tells the user it is mentioned, before the inbox of the notifications exists. */
-  async function onMentioned(data: MentionedMessage) {
-    if (data.projectUID !== project.value?.uid) return
-    const author = data.author
-    await resolveWriters([author.userId ?? 0, ...mentionedIds(data.excerpt)], [author.workflowId ?? 0])
-    if (data.projectUID !== project.value?.uid) return
-    const name = author.workflowId ? workflowName(author.workflowId) || t('member.deletedWorkflow') : userName(author.userId ?? 0) || t('member.unknown')
-    const id = `mention-${data.commentId}`
-    Notification.info({
-      id,
-      title: t('comments.mentionedYou', { name }),
-      content: plainText(data.excerpt, userName),
-      closable: true,
-      duration: 8000,
-      footer: () => h(Button, {
-        type: 'primary',
-        size: 'mini',
-        onClick: () => {
-          Notification.remove(id)
-          if (data.projectUID === project.value?.uid) openRecord(data.tableUID, data.recordUID)
-        },
-      }, () => t('comments.view')),
-    })
+      expandRecord(recordUID, [recordUID], comments)
+    } else recordRequest.value = { tableUID, recordUID, comments }
   }
 
   // ---- Projects / tables ----
@@ -420,6 +506,7 @@ export const useBaseStore = defineStore('base', () => {
     projectOffs = []
     for (const sync of syncs.values()) sync.dispose()
     syncs.clear()
+    linkedSyncs.value = new Map()
     activeSync.value = null
     socket.value?.close()
     socket.value = null
@@ -429,6 +516,7 @@ export const useBaseStore = defineStore('base', () => {
     shortcutCatalog.value = []
     shortcutJobsVersion++
     shortcutJobs.value = new Map()
+    expandedRecord.value = null
     recordRequest.value = null
     imports.value = {}
     localViewConfigs.value = {}
@@ -492,7 +580,7 @@ export const useBaseStore = defineStore('base', () => {
       s.on('PONG', () => void loadShortcutJobs()),
       s.on<ShortcutJobsMessage>('SHORTCUT_JOBS', onShortcutJobs),
       s.on<CommentChange>('COMMENT_CHANGED', onCommentChanged),
-      s.on<MentionedMessage>('MENTIONED', (data) => void onMentioned(data)),
+      s.on<{ tableUID: string; recordUID: string; request?: RecordRequest }>('REQUEST_CHANGED', (data) => syncs.get(data.tableUID)?.setRequest(data.recordUID, data.request)),
       s.on('open', () => commentsVersion.value++),
       s.on('TABLES_CHANGED', () => void refreshTables()),
       s.on('NAVIGATION_CHANGED', () => void refreshNavigation()),
@@ -587,7 +675,7 @@ export const useBaseStore = defineStore('base', () => {
     if (project.value?.uid === projectUID) project.value = { ...project.value, ...appearance }
   }
 
-  /** Returns the sync of the table, creating and loading it if absent. */
+  /** Returns the sync of the table once it is loaded, creating it if absent. It is dropped if that fails, for the next call to try again. */
   async function ensureSync(tableUID: string): Promise<TableSync> {
     let sync = syncs.get(tableUID)
     if (!sync) {
@@ -600,30 +688,30 @@ export const useBaseStore = defineStore('base', () => {
           onReadError: onSharedReadError,
         } : {
           // The public shares never show comments.
-          onResubscribed: () => void reloadCommentCounts(tableUID),
+          onResubscribed: () => void reloadMarks(tableUID),
         }),
       }, token ? createSyncApi(token) : undefined)
       syncs.set(tableUID, sync)
+    }
+    try {
       await sync.start()
-    } else if (sync.loading.value) {
-      await new Promise<void>((resolve) => {
-        const stop = watch(sync!.loading, (loading) => {
-          if (!loading) {
-            stop()
-            resolve()
-          }
-        })
-      })
+    } catch (e) {
+      if (syncs.get(tableUID) === sync) {
+        syncs.delete(tableUID)
+        sync.dispose()
+      }
+      throw e
     }
     return sync
   }
 
-  /** Disposes the sync of a non-current table after all its local changes are acknowledged. */
+  /** Disposes the sync of a table neither current nor linked by the current one, after all its local changes are acknowledged. */
   function releaseSync(tableUID: string) {
     const sync = syncs.get(tableUID)
-    if (!sync || tableUID === activeTableUID.value) return
+    const used = () => tableUID === activeTableUID.value || linkedTableUIDs.value.includes(tableUID)
+    if (!sync || used()) return
     const dispose = () => {
-      if (tableUID === activeTableUID.value || syncs.get(tableUID) !== sync) return
+      if (used() || syncs.get(tableUID) !== sync) return
       sync.dispose()
       syncs.delete(tableUID)
     }
@@ -637,6 +725,11 @@ export const useBaseStore = defineStore('base', () => {
         dispose()
       }
     })
+  }
+
+  /** Resolves once the local changes of the table are acknowledged, e.g. before the server reads the fields of a new table. Rejects like TableSync.saved. */
+  async function tableSaved(tableUID: string) {
+    await syncs.get(tableUID)?.saved()
   }
 
   function submit(operations: Operation[], sync = activeSync.value) {
@@ -670,7 +763,8 @@ export const useBaseStore = defineStore('base', () => {
     }
     activeViewUID.value = views.value.find((v) => v.uid === viewUID)?.uid ?? views.value[0]?.uid ?? ''
     if (recordRequest.value?.tableUID === tableUID) {
-      expandRecord(recordRequest.value.recordUID, [recordRequest.value.recordUID])
+      const { recordUID, comments } = recordRequest.value
+      expandRecord(recordUID, [recordUID], comments)
       recordRequest.value = null
     }
   }
@@ -680,7 +774,7 @@ export const useBaseStore = defineStore('base', () => {
       action: 'field.add',
       fieldUID: uid,
       index,
-      field: { label: field.label, type: field.type, metadata: field.metadata as unknown as Record<string, unknown>, shortcut: field.shortcut },
+      field: { label: field.label, type: field.type, metadata: field.metadata as unknown as Record<string, unknown>, shortcut: field.shortcut, writers: field.writers, role: field.role },
       ...(keepValues && { keepValues }),
     }
   }
@@ -689,7 +783,8 @@ export const useBaseStore = defineStore('base', () => {
     return { action: 'view.add', viewUID: uid, view: { name, type, config: config as unknown as Record<string, unknown> } }
   }
 
-  async function createTable(name: string) {
+  /** Creates a table with the fields and the views of the template, the blank table by default. */
+  async function createTable(name: string, content: TableContent = blankTable()) {
     if (!ensureEditable()) throw new Error(t('base.noEditPermission'))
 
     const table = await tablesApi.create(pid(), name)
@@ -699,21 +794,9 @@ export const useBaseStore = defineStore('base', () => {
     submit(
       [
         op('AddTable', [
-          addFieldAction({ label: t('base.defaultTextField'), type: 'text', metadata: defaultMetadata('text') }),
-          addFieldAction({
-            label: t('base.defaultSelectField'),
-            type: 'single_select',
-            metadata: {
-              options: [
-                { uid: newOptionUID(), name: t('base.defaultOption', { n: 1 }), color: 0 },
-                { uid: newOptionUID(), name: t('base.defaultOption', { n: 2 }), color: 1 },
-              ],
-              default: '',
-            },
-          }),
-          addFieldAction({ label: t('base.defaultDateField'), type: 'datetime', metadata: defaultMetadata('datetime') }),
-          ...Array.from({ length: 5 }, (): Action => ({ action: 'record.add', recordUID: newRecordUID(), values: {} })),
-          addViewAction(viewTypeInfo('grid').defaultName, 'grid', defaultViewConfig()),
+          ...content.fields.map(({ uid, ...field }) => addFieldAction(field, undefined, uid)),
+          ...Array.from({ length: content.records ?? 0 }, (): Action => ({ action: 'record.add', recordUID: newRecordUID(), values: {} })),
+          ...content.views.map((view) => addViewAction(view.name, view.type, view.config)),
         ]),
       ],
       sync,
@@ -739,23 +822,26 @@ export const useBaseStore = defineStore('base', () => {
     tableList.value = tableList.value.filter((t) => t.uid !== tableUID)
     syncs.get(tableUID)?.dispose()
     syncs.delete(tableUID)
+    linkedSyncs.value = new Map([...linkedSyncs.value].filter(([uid]) => uid !== tableUID))
     if (activeTableUID.value === tableUID) {
       activeTableUID.value = ''
       activeSync.value = null
     }
   }
 
-  /** Duplicates the fields, records and views of the table, rewriting the field references in formulas and views. */
+  /** Duplicates the fields, records and views of the table, rewriting the references to them in formulas and views. */
   async function duplicateTable(tableUID: string) {
     const src = tableList.value.find((t) => t.uid === tableUID)
     if (!src || !ensureEditable()) return
 
-    const data = syncs.get(tableUID)?.data ?? (await syncApi.snapshot(pid(), tableUID))
+    // A table which is open or linked may still be loading.
+    const data = syncs.has(tableUID) ? (await ensureSync(tableUID)).data : await syncApi.snapshot(pid(), tableUID)
     const table = await tablesApi.create(pid(), t('base.copyName', { name: src.name }))
 
     tableList.value = [...tableList.value.filter((item) => item.uid !== table.uid), table]
 
     const map = new Map(data.fields.map((f) => [f.uid, newFieldUID()]))
+    const recordMap = new Map(data.records.map((r) => [r.uid, newRecordUID()]))
     const remap = (s: string) => s.replace(/fld[A-Za-z0-9]{7}/g, (m) => map.get(m) ?? m)
     const remapKeys = <T>(obj: Record<string, T>) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [map.get(k) ?? k, v]))
 
@@ -769,15 +855,25 @@ export const useBaseStore = defineStore('base', () => {
         keepValues: true,
       }))
 
+    // The relations of the copy are one-way, so the linked tables get no more fields. The links within the table lead to the copied records.
+    const copyMetadata = (f: SLField): FieldMetadata => {
+      if (f.type === 'formula') return { exp: remap((f.metadata as { exp: string }).exp) }
+      if (f.type !== 'relation') return f.metadata
+      const { tableUID: linked, multiple } = relationOf(f)
+      return { tableUID: linked === tableUID ? table.uid : linked, multiple }
+    }
+    const selfRelations = data.fields.filter((f) => f.type === 'relation' && relationOf(f).tableUID === tableUID)
+    const copyData = (r: SLRecord): RecordData => {
+      const links = selfRelations.filter((f) => r.data[f.uid]).map((f) => [f.uid, recordUIDs(r.data[f.uid]).map((uid) => recordMap.get(uid) ?? uid)])
+      return remapKeys({ ...r.data, ...Object.fromEntries(links) })
+    }
     const actions: Action[] = [
-      ...data.fields.map((f) => {
-        const metadata = f.type === 'formula' ? { exp: remap((f.metadata as { exp: string }).exp) } : f.metadata
-        return addFieldAction({ label: f.label, type: f.type, metadata: metadata as FieldMetadata }, undefined, map.get(f.uid))
-      }),
+      ...data.fields.map((f) => addFieldAction({ label: f.label, type: f.type, metadata: copyMetadata(f), writers: f.writers, role: f.role }, undefined, map.get(f.uid))),
       ...shortcutActions,
-      ...data.records.map((r): Action => ({ action: 'record.add', recordUID: newRecordUID(), values: remapKeys(r.data) })),
+      ...data.records.map((r): Action => ({ action: 'record.add', recordUID: recordMap.get(r.uid), values: copyData(r) })),
       ...data.views.map((v) => {
-        const config = JSON.parse(remap(JSON.stringify(v.config))) as ViewConfig
+        // The filters of the relations within the table name its records.
+        const config = JSON.parse(remap(JSON.stringify(v.config)).replace(/rec[A-Za-z0-9]{11}/g, (m) => recordMap.get(m) ?? m)) as ViewConfig
         config.fieldWidths = remapKeys(v.config.fieldWidths)
         config.summary = remapKeys(v.config.summary)
         return addViewAction(v.name, v.type, config)
@@ -840,10 +936,14 @@ export const useBaseStore = defineStore('base', () => {
         field: { label, metadata: input.metadata as unknown as Record<string, unknown> | undefined },
       })
     }
-    if (input.shortcut !== undefined && JSON.stringify(input.shortcut) !== JSON.stringify(old.shortcut ?? null)) {
-      // The server validates the shortcut against the new type, so it is set after changing the type.
-      actions.push({ action: 'field.setShortcut', fieldUID, ...(input.shortcut && { shortcut: input.shortcut }) })
-    }
+    const writers: Action[] = input.writers ? [{ action: 'field.set', fieldUID, field: { writers: input.writers } }] : []
+    // The server validates the shortcut against the new type, so it is set after changing the type.
+    const shortcut: Action[] =
+      input.shortcut !== undefined && JSON.stringify(input.shortcut) !== JSON.stringify(old.shortcut ?? null)
+        ? [{ action: 'field.setShortcut', fieldUID, ...(input.shortcut && { shortcut: input.shortcut }) }]
+        : []
+    // The people have to be among the writers as long as there is a shortcut.
+    actions.push(...(input.shortcut ? [...writers, ...shortcut] : [...shortcut, ...writers]))
     submit([op(typeChanged ? 'SetFieldType' : 'SetFieldAttr', actions)])
     return fields.value.find((f) => f.uid === fieldUID) ?? null
   }
@@ -951,19 +1051,17 @@ export const useBaseStore = defineStore('base', () => {
 
   // ---- Records ----
 
-  /** The values of the new records, the read-only fields are dropped as the server rejects them. */
-  function writableData(data: RecordData): RecordData {
-    const readOnly = new Set(fields.value.filter(isReadOnlyField).map((f) => f.uid))
-    return Object.fromEntries(Object.entries(cleanData(data)).filter(([uid]) => !readOnly.has(uid)))
+  function defaultsOf(list: SLField[]): RecordData {
+    const defaults = list.map((f) => [f.uid, defaultValueOf(f)] as const)
+    return Object.fromEntries(defaults.filter(([, v]) => !isEmptyValue(v)))
   }
 
-  function defaultsFor(extra: RecordData = {}): RecordData {
-    const data: RecordData = {}
-    for (const f of fields.value) {
-      const v = defaultValueOf(f)
-      if (!isEmptyValue(v)) data[f.uid] = v
-    }
-    return writableData({ ...data, ...extra })
+  /** The values of a new record. The read-only fields are dropped as the server rejects them, and the locked ones only take their defaults. */
+  function newRecordData(data: RecordData, withDefaults: boolean): RecordData {
+    const locked = fields.value.filter(isLockedField)
+    const fixed = new Set([...fields.value.filter(isReadOnlyField), ...locked].map((f) => f.uid))
+    const given = Object.entries(withDefaults ? { ...defaultsOf(fields.value), ...data } : data).filter(([uid]) => !fixed.has(uid))
+    return cleanData({ ...Object.fromEntries(given), ...defaultsOf(locked) })
   }
 
   function pushHistory(entry: HistoryEntry) {
@@ -976,7 +1074,7 @@ export const useBaseStore = defineStore('base', () => {
 
   async function createRecords(dataList: RecordData[], opts: { history?: boolean; withDefaults?: boolean } = {}) {
     if (!ensureEditable()) return []
-    const list = dataList.map((d) => ({ uid: newRecordUID(), data: opts.withDefaults === false ? writableData(d) : defaultsFor(d) }))
+    const list = dataList.map((d) => ({ uid: newRecordUID(), data: newRecordData(d, opts.withDefaults !== false) }))
     if (!list.length) return []
     const redo = [op('AddRecords', addRecordActions(list))]
     submit(redo)
@@ -996,6 +1094,7 @@ export const useBaseStore = defineStore('base', () => {
     if (!ensureEditable()) return
     const before: Action[] = []
     const after: Action[] = []
+    let locked: SLField | undefined
     for (const p of patches) {
       const r = recordMap.value.get(p.uid)
       if (!r) continue
@@ -1006,6 +1105,10 @@ export const useBaseStore = defineStore('base', () => {
         const field = fields.value.find((f) => f.uid === uid)
         if (field && isReadOnlyField(field)) continue
         if (JSON.stringify(r.data[uid] ?? null) === JSON.stringify(next[uid] ?? null)) continue
+        if (field && isLockedField(field)) {
+          locked = field
+          continue
+        }
         prevValues[uid] = r.data[uid] ?? null
         nextValues[uid] = next[uid] ?? null
       }
@@ -1013,6 +1116,7 @@ export const useBaseStore = defineStore('base', () => {
       before.push({ action: 'record.set', recordUID: r.uid, values: prevValues })
       after.push({ action: 'record.set', recordUID: r.uid, values: nextValues })
     }
+    if (locked) tellLocked(locked)
     if (!after.length) return
     const redo = [op('SetRecord', after)]
     submit(redo)
@@ -1207,9 +1311,17 @@ export const useBaseStore = defineStore('base', () => {
     }
   })
 
-  function expandRecord(uid: string, list: string[] = []) {
-    expandedRecord.value = { uid, list }
+  function expandRecord(uid: string, list: string[] = [], comments = false) {
+    expandedRecord.value = { uid, list, comments }
   }
+
+  // Whoever has the record open sees what is new there.
+  watch(
+    () => expandedRecord.value?.uid,
+    (recordUID) => {
+      inbox.viewing = recordUID && !isPublic.value ? { tableUID: activeTableUID.value, recordUID } : null
+    },
+  )
 
   function openFieldEditor(state: FieldEditorState) {
     if (!ensureEditable()) return
@@ -1228,6 +1340,7 @@ export const useBaseStore = defineStore('base', () => {
     canEdit,
     canManage,
     ensureEditable,
+    tellLocked,
     tables: tableList,
     activeTableUID,
     fields,
@@ -1241,6 +1354,7 @@ export const useBaseStore = defineStore('base', () => {
     expandedRecord,
     recordRequest,
     openRecord,
+    requestRecord,
     onCommentChange,
     commentsVersion,
     resolveWriters,
@@ -1251,6 +1365,10 @@ export const useBaseStore = defineStore('base', () => {
     activeTable,
     activeView,
     ctx,
+    hasTasks,
+    taskProblems,
+    focusedProblem,
+    focusProblem,
     primaryField,
     recordMap,
     connection,
@@ -1270,6 +1388,7 @@ export const useBaseStore = defineStore('base', () => {
     setProjectAppearance,
     openTable,
     createTable,
+    tableSaved,
     renameTable,
     deleteTable,
     duplicateTable,

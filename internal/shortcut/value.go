@@ -49,12 +49,16 @@ func optionNames(field *db.SLField) []string {
 	return names
 }
 
-// InputValue converts the cell value to the shortcut input: strings for text and dates, numbers, booleans,
-// the option name for single select and the option names for multiple select. The member and system values are the names and texts of inputData.
+// InputValue converts the cell value to the shortcut input: strings for text, dates and the addresses of links, numbers, booleans,
+// the option name for single select and the option names for multiple select. The member, relation and system values are the names, titles and texts of inputData.
 // It returns nil for empty cells.
 func InputValue(field *db.SLField, value interface{}) interface{} {
 	switch field.Type {
-	case db.TextFieldType, db.DateTimeFieldType, db.CreatedAtFieldType, db.UpdatedAtFieldType, db.CreatedByFieldType, db.UpdatedByFieldType:
+	case db.URLFieldType:
+		if address := routeutil.URLAddress(value); address != "" {
+			return address
+		}
+	case db.TextFieldType, db.LongTextFieldType, db.DateTimeFieldType, db.CreatedAtFieldType, db.UpdatedAtFieldType, db.CreatedByFieldType, db.UpdatedByFieldType:
 		if s, ok := value.(string); ok && s != "" {
 			return s
 		}
@@ -86,7 +90,7 @@ func InputValue(field *db.SLField, value interface{}) interface{} {
 		if len(names) > 0 {
 			return names
 		}
-	case db.MemberFieldType:
+	case db.MemberFieldType, db.RelationFieldType:
 		items, _ := value.([]interface{})
 		names := make([]string, 0, len(items))
 		for _, item := range items {
@@ -101,7 +105,7 @@ func InputValue(field *db.SLField, value interface{}) interface{} {
 	return nil
 }
 
-// inputData returns the record data read by the shortcuts: the member values become the names of the users,
+// inputData returns the record data read by the shortcuts: the member values become the names of the users, the relation values the titles of the records,
 // and the system fields are added as the times in RFC 3339 and the names of the writers.
 func inputData(ctx context.Context, tx *gorm.DB, projectID int64, fields []*db.SLField, record *db.SLRecord) (map[string]interface{}, error) {
 	data := map[string]interface{}{}
@@ -109,7 +113,9 @@ func inputData(ctx context.Context, tx *gorm.DB, projectID int64, fields []*db.S
 		return nil, errors.Wrap(err, "decode record")
 	}
 	var directory *routeutil.Directory
-	if lo.ContainsBy(fields, func(f *db.SLField) bool { return f.Type == db.MemberFieldType || f.Type.IsWriter() }) {
+	if lo.ContainsBy(fields, func(f *db.SLField) bool {
+		return f.Type == db.MemberFieldType || f.Type == db.RelationFieldType || f.Type.IsWriter()
+	}) {
 		var err error
 		directory, err = routeutil.LoadDirectory(ctx, tx, projectID)
 		if err != nil {
@@ -128,6 +134,10 @@ func inputData(ctx context.Context, tx *gorm.DB, projectID int64, fields []*db.S
 					}
 				}
 				data[field.UID] = names
+			}
+		case db.RelationFieldType:
+			if v, ok := data[field.UID]; ok {
+				data[field.UID] = lo.ToAnySlice(directory.RecordTitles(field, v))
 			}
 		case db.CreatedAtFieldType:
 			data[field.UID] = record.CreatedAt.UTC().Format(time.RFC3339)
@@ -188,7 +198,7 @@ func CellValue(field *db.SLField, result interface{}) (interface{}, error) {
 	}
 
 	switch field.Type {
-	case db.TextFieldType:
+	case db.TextFieldType, db.LongTextFieldType:
 		var s string
 		switch v := result.(type) {
 		case string:
@@ -255,6 +265,16 @@ func CellValue(field *db.SLField, result interface{}) (interface{}, error) {
 			return t.Format(time.RFC3339), nil
 		}
 		return nil, invalid("%s is not a date", typeName(result))
+
+	case db.URLFieldType:
+		value := routeutil.NormalizeURL(result)
+		if value == nil {
+			return nil, nil
+		}
+		if !routeutil.CheckValue(field, value) {
+			return nil, invalid("%q is not a web address", truncate(InputText(result), 50))
+		}
+		return value, nil
 
 	case db.SingleSelectFieldType:
 		name, ok := result.(string)

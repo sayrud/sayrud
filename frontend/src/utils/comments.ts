@@ -1,6 +1,7 @@
 import { shallowReactive } from 'vue'
 
 import type { RecordComment } from '@/api/comments'
+import type { RecordAttention } from '@/types/bitable'
 
 /** Matches a mention `<@userID>` of a comment body, the same as collab.MentionPattern of the backend. */
 export const MENTION_PATTERN = /<@(\d{1,16})>/g
@@ -28,7 +29,7 @@ export interface CommentDraft {
   replyTo?: RecordComment
 }
 
-/** The unsent comments keyed by user ID and record UID, kept while the page is open. */
+/** The unsent comments keyed by user ID, table UID and record UID, kept while the page is open. */
 export const commentDrafts = shallowReactive(new Map<string, CommentDraft>())
 
 /** A comment being sent with its Idempotency-Key. */
@@ -131,14 +132,6 @@ export function mentionedIds(body: string): number[] {
   return ids
 }
 
-/** Plain text of a body for the notifications, the mentions shown as `@name`. */
-export function plainText(body: string, nameOf: (id: number) => string): string {
-  return body.replace(MENTION_PATTERN, (token, raw: string) => {
-    const name = nameOf(Number(raw))
-    return name ? `@${name}` : token
-  })
-}
-
 /** Data of the COMMENT_CHANGED WebSocket message, the same as collab.commentChangedData of the backend. */
 export interface CommentChange {
   tableUID: string
@@ -146,6 +139,8 @@ export interface CommentChange {
   action: 'created' | 'updated' | 'deleted'
   comment: RecordComment
   commentCount: number
+  /** The pending question of the record after the change, absent if there is none. */
+  attention?: RecordAttention
 }
 
 /**

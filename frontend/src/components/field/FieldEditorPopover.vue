@@ -7,15 +7,19 @@ import { useI18n } from 'vue-i18n'
 import type { FieldShortcutManifest } from '@/api/shortcut'
 import FloatingPanel from '@/components/common/FloatingPanel.vue'
 import { useBaseStore } from '@/stores/base'
-import type { FieldMetadata, FieldShortcut, FieldType, OptionReference, SelectOption } from '@/types/bitable'
-import { DATE_FORMATS, defaultMetadata, FIELD_TYPES, fieldTypeInfo, isSystemField, NUMBER_FORMATS, type FieldTypeInfo } from '@/utils/fieldTypes'
+import type { FieldAction, FieldMetadata, FieldShortcut, FieldType, MemberMetadata, OptionReference, RelationMetadata, SelectOption, WriterKind } from '@/types/bitable'
+import { ME_FILTER_VALUE, memberChoices } from '@/utils/directory'
+import { DATE_FORMATS, defaultMetadata, FIELD_TYPES, fieldTypeInfo, isReadOnlyField, isSystemField, NUMBER_FORMATS, type FieldTypeInfo } from '@/utils/fieldTypes'
 import { formatNumber } from '@/utils/format'
 import { expToDisplay } from '@/utils/formula'
 import { newOptionUID } from '@/utils/id'
+import { linkedTableOf, linkedTables } from '@/utils/linkedTables'
 import WorkflowPluginIcon from '@/components/admin/WorkflowPluginIcon.vue'
 import { legacyOptionNames, missingInput, newShortcut, shortcutFields } from '@/utils/shortcut'
 import { localText, type LocalText } from '@/utils/localText'
 import { referenceComplete } from '@/utils/optionReference'
+import { isRestricted, WRITER_KINDS, writerKindName } from '@/utils/writers'
+import FieldActionsModal from './FieldActionsModal.vue'
 import FieldTypeIcon from './FieldTypeIcon.vue'
 import FormulaModal from './FormulaModal.vue'
 import SelectOptionsEditor from './SelectOptionsEditor.vue'
@@ -35,9 +39,17 @@ const type = ref<FieldType>('text')
 // The metadata structure varies with the field type, it is edited loosely in the form and narrowed when saving.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Dynamic form metadata is narrowed when saving.
 const md = ref<Record<string, any>>({})
+type MemberDefault = NonNullable<MemberMetadata['default']>
+
 const saving = ref(false)
 const formulaVisible = ref(false)
+const actionsVisible = ref(false)
 const labelInput = ref<{ focus: () => void }>()
+
+/** Kinds of the writers who can change the values. */
+const writers = ref<WriterKind[]>([...WRITER_KINDS])
+/** The managers change the writers of the existing fields, anyone who can edit chooses them for a new one. */
+const writersEditable = computed(() => !editing.value || store.canManage)
 
 /** Shortcut generating the values of the field, null means the values are edited by the users. */
 const shortcut = ref<FieldShortcut | null>(null)
@@ -48,6 +60,7 @@ onMounted(() => {
     label.value = f.label
     type.value = f.type
     md.value = JSON.parse(JSON.stringify(f.metadata))
+    writers.value = [...(f.writers ?? WRITER_KINDS)]
     shortcut.value = f.shortcut ? JSON.parse(JSON.stringify(f.shortcut)) : null
   } else {
     type.value = state.value.type ?? 'text'
@@ -83,7 +96,8 @@ const typeSearch = ref<HTMLInputElement>()
 
 const filteredTypes = computed(() => {
   const k = typeKeyword.value.trim().toLowerCase()
-  return FIELD_TYPES.filter((t) => !k || t.label.toLowerCase().includes(k) || t.type.includes(k))
+  // The records are titled by the primary field, so it can not link to other records.
+  return FIELD_TYPES.filter((t) => (!k || t.label.toLowerCase().includes(k) || t.type.includes(k)) && !(isPrimary.value && t.type === 'relation'))
 })
 
 const filteredShortcuts = computed(() => {
@@ -183,6 +197,15 @@ const options = computed<SelectOption[]>({
 
 const namedOptions = computed(() => options.value.filter((o) => o.name.trim()))
 
+/** The buttons of the records, by which the people ask for what they can not write. */
+const actions = computed<FieldAction[]>({
+  get: () => (md.value.actions as FieldAction[] | undefined) ?? [],
+  set: (v) => {
+    if (v.length) md.value.actions = v
+    else delete md.value.actions
+  },
+})
+
 const optionsReference = computed<OptionReference | undefined>({
   get: () => md.value.optionsReference,
   set: (v) => {
@@ -194,7 +217,33 @@ const optionsReference = computed<OptionReference | undefined>({
 const hasOptionsItem = computed(() => !!manifest.value && shortcutFields(manifest.value).some((item) => item.widget === 'field_options'))
 
 const missingShortcutInput = computed(() => (shortcut.value && manifest.value ? missingInput(manifest.value, shortcut.value.inputs, locale.value) : null))
-const formulaDisplay = computed(() => expToDisplay(String(md.value.exp ?? ''), store.fields))
+const formulaDisplay = computed(() => expToDisplay(String(md.value.exp ?? ''), store.fields, (f) => linkedTableOf(f)?.fields ?? []))
+
+// ---- Relation ----
+
+const relatedTable = computed(() => store.tables.find((table) => table.uid === md.value.tableUID))
+/** The saved relation links to another table, whose links are dropped when saving. */
+const retargeted = computed(() => editing.value?.type === 'relation' && type.value === 'relation' && (editing.value.metadata as RelationMetadata).tableUID !== md.value.tableUID)
+/** The field linking back, absent until it is added by the server. */
+const peerField = computed(() =>
+  md.value.twoWay && md.value.peerFieldUID && !retargeted.value ? linkedTables.value.get(md.value.tableUID)?.fields.find((f) => f.uid === md.value.peerFieldUID) : undefined,
+)
+
+/** The default members, a single value unless the field allows more. */
+const memberDefault = computed({
+  get: () => {
+    const list = (md.value.default ?? []) as MemberDefault
+    return md.value.multiple ? list : list[0]
+  },
+  set: (v) => { md.value.default = [v ?? []].flat() },
+})
+
+/** Leaves out the settings not in use, and the default members who can not be chosen. */
+function memberMetadata({ default: list, botsOnly, ...metadata }: Record<string, unknown>): Record<string, unknown> {
+  const allowed = new Set<string | number>([...(botsOnly ? [] : [ME_FILTER_VALUE]), ...memberChoices({ botsOnly: !!botsOnly }).map((u) => u.id)])
+  const defaults = ((list ?? []) as MemberDefault).filter((v) => allowed.has(v)).slice(0, metadata.multiple ? undefined : 1)
+  return { ...metadata, ...(!!botsOnly && { botsOnly }), ...(defaults.length && { default: defaults }) }
+}
 
 function uniqueLabel(base: string) {
   let n = base
@@ -207,6 +256,11 @@ async function save() {
 
   if (optionsReference.value && !referenceComplete(optionsReference.value)) {
     Message.warning(t('options.referenceRequired'))
+    return
+  }
+
+  if (type.value === 'relation' && !relatedTable.value) {
+    Message.warning(t('fieldEditor.relationTableRequired'))
     return
   }
 
@@ -224,8 +278,16 @@ async function save() {
       return
     }
   }
+  if (!writers.value.length) {
+    Message.warning(t('writers.required'))
+    return
+  }
+  if (shortcut.value && !writers.value.includes('human')) {
+    Message.warning(t('writers.shortcutNeedsHuman'))
+    return
+  }
   const finalLabel = label.value.trim() || uniqueLabel(manifest.value ? text(manifest.value.name) : fieldTypeInfo(type.value).label)
-  const metadata: Record<string, unknown> = type.value === 'attachment' ? {} : { ...md.value }
+  const metadata: Record<string, unknown> = type.value === 'attachment' ? {} : type.value === 'member' ? memberMetadata(md.value) : { ...md.value }
   if (type.value === 'single_select' || type.value === 'multi_select') {
     const names = namedOptions.value.map((o) => o.name.trim())
     if (new Set(names).size !== names.length) {
@@ -244,11 +306,12 @@ async function save() {
         type: type.value !== f.type ? type.value : undefined,
         metadata: metadata as FieldMetadata,
         shortcut: shortcut.value,
+        writers: WRITER_KINDS.some((kind) => writers.value.includes(kind) !== (f.writers ?? WRITER_KINDS).includes(kind)) ? writers.value : undefined,
       })
       if (res) close()
     } else {
       const created = await store.createField(
-        { label: finalLabel, type: type.value, metadata: metadata as FieldMetadata, shortcut: shortcut.value ?? undefined },
+        { label: finalLabel, type: type.value, metadata: metadata as FieldMetadata, shortcut: shortcut.value ?? undefined, writers: isRestricted(writers.value) ? writers.value : undefined },
         state.value.insertIndex,
       )
       if (created) {
@@ -269,7 +332,7 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
 </script>
 
 <template>
-  <FloatingPanel :anchor="state.anchor" :width="optionsReference ? 560 : 340" :close-on-outside="!formulaVisible" :hidden="formulaVisible" @close="close">
+  <FloatingPanel :anchor="state.anchor" :width="optionsReference ? 560 : 340" :close-on-outside="!formulaVisible && !actionsVisible" :hidden="formulaVisible || actionsVisible" @close="close">
     <div class="field-editor" @keydown.enter.ctrl="save" @mousedown="onEditorMouseDown">
       <div class="row">
         <div class="row-label">{{ t('fieldEditor.title') }}</div>
@@ -306,6 +369,13 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
         <div class="row">
           <div class="row-label">{{ t('fieldEditor.default') }}</div>
           <a-input v-model="md.default" :placeholder="t('fieldEditor.defaultPlaceholder')" allow-clear />
+        </div>
+      </template>
+
+      <template v-else-if="type === 'long_text' && !shortcut">
+        <div class="row">
+          <div class="row-label">{{ t('fieldEditor.default') }}</div>
+          <a-textarea v-model="md.default" :placeholder="t('fieldEditor.defaultPlaceholder')" :auto-size="{ minRows: 2, maxRows: 8 }" />
         </div>
       </template>
 
@@ -378,7 +448,39 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
           <span>{{ t('fieldEditor.multipleMembers') }}</span>
           <a-switch v-model="md.multiple" size="small" />
         </div>
-        <div class="hint type-hint">{{ t('fieldEditor.memberHint') }}</div>
+        <div class="row inline">
+          <span>{{ t('fieldEditor.botsOnly') }}</span>
+          <a-switch v-model="md.botsOnly" size="small" />
+        </div>
+        <div v-if="!shortcut" class="row">
+          <div class="row-label">{{ t('fieldEditor.default') }}</div>
+          <a-select v-model="memberDefault" :multiple="!!md.multiple" :placeholder="t('fieldEditor.defaultPlaceholder')" allow-clear allow-search>
+            <a-option v-if="!md.botsOnly" :value="ME_FILTER_VALUE" :label="t('fieldEditor.defaultCreator')">{{ t('fieldEditor.defaultCreator') }}</a-option>
+            <a-option v-for="u in memberChoices(md)" :key="u.id" :value="u.id" :label="u.userName">{{ u.userName }}</a-option>
+          </a-select>
+        </div>
+        <div v-if="!md.botsOnly" class="hint type-hint">{{ t('fieldEditor.memberHint') }}</div>
+      </template>
+
+      <template v-else-if="type === 'relation'">
+        <div class="row">
+          <div class="row-label">{{ t('fieldEditor.relationTable') }}</div>
+          <a-select v-model="md.tableUID" :placeholder="t('fieldEditor.relationTableRequired')" allow-search>
+            <a-option v-for="table in store.tables" :key="table.uid" :value="table.uid" :label="table.name">{{ table.name }}</a-option>
+          </a-select>
+          <div v-if="retargeted" class="warn"><TriangleAlert :size="14" /> {{ t('fieldEditor.relationTableWarning') }}</div>
+        </div>
+        <div class="row inline">
+          <span>{{ t('fieldEditor.multipleRecords') }}</span>
+          <a-switch v-model="md.multiple" size="small" />
+        </div>
+        <div class="row inline">
+          <span>{{ t('fieldEditor.twoWay') }}</span>
+          <a-switch v-model="md.twoWay" size="small" />
+        </div>
+        <div v-if="relatedTable" class="hint type-hint">
+          {{ peerField ? t('fieldEditor.twoWayPeer', { table: relatedTable.name, field: peerField.label }) : t('fieldEditor.twoWayHint', { table: relatedTable.name }) }}
+        </div>
       </template>
 
       <template v-else-if="type === 'created_at' || type === 'updated_at'">
@@ -409,6 +511,24 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
           </div>
         </div>
       </template>
+
+      <div v-if="!isReadOnlyField({ type })" class="row">
+        <div class="row-label">{{ t('writers.title') }}</div>
+        <a-checkbox-group v-model="writers" :disabled="!writersEditable">
+          <a-checkbox v-for="kind in WRITER_KINDS" :key="kind" :value="kind">{{ writerKindName(kind) }}</a-checkbox>
+        </a-checkbox-group>
+        <div v-if="!writersEditable" class="hint">{{ t('writers.managerOnly') }}</div>
+        <div v-else-if="!writers.includes('human')" class="hint">{{ t('writers.lockHint') }}</div>
+      </div>
+
+      <div v-if="type === 'single_select' && (actions.length || !writers.includes('human'))" class="row">
+        <div class="row-label">{{ t('recordAction.title') }}</div>
+        <div class="formula-box" role="button" tabindex="0" @click="actionsVisible = true" @keydown.enter.stop="actionsVisible = true">
+          <span v-if="actions.length" class="formula-text">{{ actions.map((a) => a.name).join(t('writers.separator')) }}</span>
+          <span v-else class="placeholder">{{ t('recordAction.add') }}</span>
+          <Pencil :size="14" class="formula-edit" />
+        </div>
+      </div>
 
       <div v-if="isPrimary" class="hint primary-hint">{{ t('fieldEditor.primaryHint') }}</div>
 
@@ -465,7 +585,8 @@ const numberExample = computed(() => formatNumber(1234.5678, String(md.value.for
       </div>
     </FloatingPanel>
 
-    <FormulaModal
+    <FieldActionsModal v-model:visible="actionsVisible" v-model:actions="actions" :options="namedOptions" />
+  <FormulaModal
       v-model:visible="formulaVisible"
       :exp="String(md.exp ?? '')"
       :field-u-i-d="editing?.uid"

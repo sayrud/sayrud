@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import ts from 'typescript'
 import * as vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
@@ -8,7 +8,7 @@ import { compileScript, parse } from 'vue/compiler-sfc'
 import type { RecordComment } from '../src/api/comments.ts'
 import * as comments from '../src/utils/comments.ts'
 
-const { applyCommentChange, mentionedIds, nextCommentSubmission, plainText, toBody, toEditorText, trackMentions } = comments
+const { applyCommentChange, mentionedIds, nextCommentSubmission, toBody, toEditorText, trackMentions } = comments
 
 const names: Record<number, string> = { 1: 'Ann', 2: 'Ann Lee', 3: 'Bot', 10: 'Sam', 20: 'Sam' }
 const nameOf = (id: number) => names[id] ?? ''
@@ -17,47 +17,57 @@ const comment = (id: number, extra: Partial<RecordComment> = {}): RecordComment 
   id, recordUID: 'rec', author: { userId: 1 }, body: `c${id}`, kind: 'comment', mentions: [], createdAt: '', ...extra,
 })
 
-test('comment saves respect the current editor, draft version and account', async (t) => {
-  const props = vue.reactive({ recordUid: 'rec' })
-  const auth = vue.reactive({ user: { id: 1 } })
+interface Panel {
+  roots: vue.Ref<RecordComment[]>
+  draft: vue.WritableComputedRef<comments.CommentDraft>
+  editing: vue.Ref<{ id: number } | undefined>
+  question: vue.ComputedRef<RecordComment | undefined>
+  startEdit: (c: RecordComment) => void
+  cancel: () => void
+  submit: () => Promise<void>
+  answer: (optionIds: string[], text: string) => Promise<void>
+}
+
+/** Runs the comment panel of the record with a fake server, its messages are collected. */
+function openPanel(t: TestContext, props: object, auth: object, commentsApi: object, store: object = {}) {
   const source = readFileSync(new URL('../src/components/record/CommentPanel.vue', import.meta.url), 'utf8')
   const script = compileScript(parse(source).descriptor, { id: 'comment-panel-test' })
-  const code = ts.transpileModule(script.content, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
-  let finish!: (comment: RecordComment) => void
-  let fail!: (err: Error) => void
-  const pending = () => new Promise<RecordComment>((resolve, reject) => { finish = resolve; fail = reject })
+  const code = ts.transpileModule(script.content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const messages: string[] = []
-  const keys: string[] = []
   let generated = 0
+  const base = { project: { uid: 'project' }, activeTableUID: 'table', recordMap: new Map(), resolveWriters: () => {}, onCommentChange: () => () => {} }
+  // The getters stay, so that the panel follows them.
+  Object.defineProperties(base, Object.getOwnPropertyDescriptors(store))
   const modules: Record<string, unknown> = {
     vue: { ...vue, onBeforeUnmount: () => {} },
     'vue-i18n': { useI18n: () => ({ t: (key: string) => key }) },
     '@arco-design/web-vue': { Message: { error: (message: string) => messages.push(message) } },
-    '@/api/comments': {
-      commentsApi: {
-        create: (...args: unknown[]) => { keys.push(String(args[5])); return pending() },
-        update: pending,
-        list: async () => ({ comments: [], nextCursor: 0 }),
-      },
-    },
+    '@/api/comments': { commentsApi: { list: async () => ({ comments: [], nextCursor: 0 }), ...commentsApi } },
     '@/stores/auth': { useAuthStore: () => auth },
-    '@/stores/base': { useBaseStore: () => ({ project: { uid: 'project' }, activeTableUID: 'table', resolveWriters: () => {}, onCommentChange: () => () => {} }) },
+    '@/stores/base': { useBaseStore: () => base },
     '@/utils/directory': { userName: nameOf },
     '@/utils/comments': comments,
     '@/utils/id': { uuid: () => `key-${++generated}` },
-  }
-  type Panel = {
-    draft: vue.WritableComputedRef<comments.CommentDraft>
-    editing: vue.Ref<{ id: number } | undefined>
-    startEdit: (c: RecordComment) => void
-    cancel: () => void
-    submit: () => Promise<void>
+    '@/utils/reports': { foldProgress: () => [] },
   }
   const module = { exports: {} as { default: { setup: (props: object, context: object) => Panel } } }
   new Function('require', 'module', 'exports', code)((id: string) => modules[id] ?? {}, module, module.exports)
   const scope = vue.effectScope()
   t.after(() => { scope.stop(); comments.commentDrafts.clear(); comments.commentSubmissions.clear() })
-  const panel = scope.run(() => module.exports.default.setup(props, { expose: () => {} }))!
+  return { panel: scope.run(() => module.exports.default.setup(props, { expose: () => {} }))!, messages }
+}
+
+test('comment saves respect the current editor, draft version and account', async (t) => {
+  const props = vue.reactive({ recordUid: 'rec' })
+  const auth = vue.reactive({ user: { id: 1 } })
+  let finish!: (comment: RecordComment) => void
+  let fail!: (err: Error) => void
+  const pending = () => new Promise<RecordComment>((resolve, reject) => { finish = resolve; fail = reject })
+  const keys: string[] = []
+  const { panel, messages } = openPanel(t, props, auth, {
+    create: (...args: unknown[]) => { keys.push(String(args[5])); return pending() },
+    update: pending,
+  })
   const type = (text: string) => { panel.draft.value = { text, mentions: [] } }
 
   type('sent draft')
@@ -114,6 +124,60 @@ test('comment saves respect the current editor, draft version and account', asyn
   assert.equal(comments.commentSubmissions.size, 0, 'the key is forgotten once the comment is created')
 })
 
+test('the panel is about its record, not about one with the same UID in another table', async (t) => {
+  const table = vue.ref('table')
+  let listener!: (change: comments.CommentChange) => void
+  const { panel } = openPanel(t, vue.reactive({ recordUid: 'rec' }), { user: { id: 1 } }, {}, {
+    get activeTableUID() { return table.value },
+    onCommentChange: (fn: typeof listener) => { listener = fn; return () => {} },
+  })
+  await new Promise((resolve) => setTimeout(resolve))
+  for (const [i, tableUID] of ['table', 'linked'].entries()) listener({ tableUID, recordUID: 'rec', action: 'created', comment: comment(i + 1), commentCount: 1 })
+  assert.deepEqual(panel.roots.value.map((c) => c.id), [1])
+
+  panel.draft.value = { text: 'about this record', mentions: [] }
+  table.value = 'linked'
+  assert.equal(panel.draft.value.text, '')
+  table.value = 'table'
+  assert.equal(panel.draft.value.text, 'about this record')
+})
+
+test('the pending question is shown and answered even if it is not among the comments loaded', async (t) => {
+  const records = vue.shallowRef(new Map([['rec', { attention: { commentId: 7, askedUserIds: [] } }]]))
+  const reads: unknown[] = []
+  const sent: [answers: unknown, key: unknown][] = []
+  let fail = true
+  const { panel, messages } = openPanel(t, vue.reactive({ recordUid: 'rec' }), { user: { id: 1 } }, {
+    get: async (...args: unknown[]) => { reads.push(args[3]); return comment(7, { kind: 'attention' }) },
+    answer: async (...args: unknown[]) => {
+      sent.push([args[3], args[4]])
+      if (fail) throw new Error('offline')
+      return comment(8, { rootId: 7 })
+    },
+  }, { get recordMap() { return records.value } })
+  const settle = () => new Promise((resolve) => setTimeout(resolve))
+  await settle()
+  assert.deepEqual(reads, [7])
+  assert.equal(panel.question.value?.id, 7)
+
+  await panel.answer(['a'], '')
+  assert.deepEqual(messages, ['offline'])
+  fail = false
+  await panel.answer(['a'], '')
+  await panel.answer(['b'], 'later')
+  assert.deepEqual(sent, [
+    [{ attentionId: 7, optionIds: ['a'] }, 'key-1'],
+    [{ attentionId: 7, optionIds: ['a'] }, 'key-1'],
+    [{ attentionId: 7, optionIds: ['b'], text: 'later' }, 'key-2'],
+  ], 'a retry reuses the key')
+
+  records.value = new Map([['rec', { attention: undefined as never }]])
+  await settle()
+  assert.equal(panel.question.value, undefined, 'answered')
+  await panel.answer(['a'], '')
+  assert.equal(sent.length, 3)
+})
+
 test('a comment sent again keeps its Idempotency-Key until the body or the comment replied to changes', () => {
   let n = 0
   const newKey = () => `k${++n}`
@@ -167,9 +231,8 @@ test('the text after the cursor tells which of the same mentions is edited', () 
   assert.equal(toBody(stale.text, stale.mentions), '<@10>', 'a cursor not matching the texts is ignored')
 })
 
-test('mentioned users and plain texts', () => {
+test('mentioned users', () => {
   assert.deepEqual(mentionedIds('<@3> <@1> <@3> <@x>'), [3, 1])
-  assert.equal(plainText('ping <@3> <@9>', nameOf), 'ping @Bot <@9>')
 })
 
 test('comment changes apply by ID to the roots and their replies', () => {

@@ -79,6 +79,17 @@ func TestRecordChanges(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), latest.UpdatedByID, "a zero writer keeps the modifier")
 
+	// The fields copied from the latest report are in the comments already.
+	for _, role := range []FieldRole{FieldRoleReport, FieldRoleEndedAt, FieldRoleStage} {
+		field, err := fields.Create(ctx, CreateSLFieldOptions{SLTableID: 1, UID: "fld" + string(role), Label: string(role), Type: fieldRoleTypes[role], Role: role})
+		require.NoError(t, err)
+		require.NoError(t, records.Update(ctx, record.ID, json.RawMessage(`{"`+score.UID+`":2,"`+field.UID+`":"x"}`), user))
+	}
+	list, err = changes.ListByRecord(ctx, record.ID, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, list, 4)
+	assert.Equal(t, "fldstage", list[0].FieldUID)
+
 	imported, err := records.Import(ctx, 1, ImportSLRecordsOptions{
 		Data:   []json.RawMessage{json.RawMessage(`{}`), json.RawMessage(`{}`)},
 		Writer: user,
@@ -193,9 +204,17 @@ func TestRecordComments(t *testing.T) {
 
 	_, err = records.Create(ctx, 1, json.RawMessage(`{}`), SLRecordWriter{UserID: 1})
 	require.NoError(t, err)
-	counts, err := records.CommentCounts(ctx, 1)
+	require.NoError(t, records.SetAttention(ctx, record.ID, &RecordAttention{CommentID: first.ID, AskedUserIDs: []int64{1}}))
+	commented, err := records.ListMarked(ctx, 1)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]int64{record.UID: 1}, counts, "the records without comments are omitted")
+	require.Len(t, commented, 1, "the records without comments are omitted")
+	assert.Equal(t, record.UID, commented[0].UID)
+	assert.Equal(t, int64(1), commented[0].CommentCount)
+	assert.Equal(t, &RecordAttention{CommentID: first.ID, AskedUserIDs: []int64{1}}, commented[0].Attention)
+	require.NoError(t, records.SetAttention(ctx, record.ID, nil))
+	locked, err := records.Lock(ctx, record.ID)
+	require.NoError(t, err)
+	assert.Nil(t, locked.Attention)
 
 	latest, err := comments.LatestByTable(ctx, 1)
 	require.NoError(t, err)

@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, ChevronUp, Copy, Ellipsis, Plus, Trash, X } from '@lucide/vue'
+import { Message } from '@arco-design/web-vue'
+import { ChevronDown, ChevronRight, ChevronUp, Copy, Ellipsis, Link2, Lock, Plus, Trash, X } from '@lucide/vue'
 import dayjs from 'dayjs'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { recordsApi } from '@/api/bitable'
 import FieldValueEditor from '@/components/cell/FieldValueEditor.vue'
 import MemberTag from '@/components/cell/MemberTag.vue'
 import FieldTypeIcon from '@/components/field/FieldTypeIcon.vue'
 import CommentPanel from '@/components/record/CommentPanel.vue'
+import RecordActions from '@/components/record/RecordActions.vue'
 import RecordHistory from '@/components/record/RecordHistory.vue'
+import RequestMark from '@/components/record/RequestMark.vue'
 import { openMenu } from '@/composables/useContextMenu'
 import { visibleFieldsOf } from '@/composables/useViewData'
 import { useBaseStore } from '@/stores/base'
 import { isWriter } from '@/utils/directory'
+import { recordTitle } from '@/utils/recordTitle'
+import { isLockedField, lockedHint } from '@/utils/writers'
 
 /** Below this viewport width the comments move from the side into a tab. */
 const NARROW_WIDTH = 1120
@@ -33,10 +39,7 @@ const showHidden = ref(false)
 const createdBy = computed(() => (isWriter(record.value?.createdBy) ? record.value!.createdBy! : null))
 const updatedBy = computed(() => (isWriter(record.value?.updatedBy) ? record.value!.updatedBy! : null))
 
-const title = computed(() => {
-  const p = store.fields[0]
-  return record.value && p ? store.ctx.text(record.value, p) : ''
-})
+const title = computed(() => (record.value ? recordTitle(store.ctx, record.value) : ''))
 
 // The public visitors see neither the comments nor the history.
 const collaborative = computed(() => !store.isPublic)
@@ -59,9 +62,10 @@ watch(() => record.value?.uid, () => {
     for (const el of [detailEl.value, historyEl.value]) if (el) el.scrollTop = 0
   })
 })
-watch(() => !!state.value, (open) => {
-  if (!open) tab.value = 'detail'
-})
+watch(state, (value) => {
+  if (!value) tab.value = 'detail'
+  else if (value.comments && narrow.value && collaborative.value) tab.value = 'comments'
+}, { immediate: true })
 
 function go(delta: number) {
   const next = list.value[index.value + delta]
@@ -93,6 +97,15 @@ function openMore(e: MouseEvent) {
 function addField(e: MouseEvent) {
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
   store.openFieldEditor({ mode: 'create', anchor: { x: r.left, y: r.top, width: r.width, height: r.height } })
+}
+
+async function copyReference() {
+  try {
+    await navigator.clipboard.writeText(await recordsApi.reference(store.project!.uid, store.activeTableUID, record.value!.uid))
+    Message.success(t('record.referenceCopied'))
+  } catch (e) {
+    Message.error(e instanceof Error ? e.message : String(e))
+  }
 }
 
 function onKey(e: KeyboardEvent) {
@@ -133,6 +146,7 @@ onBeforeUnmount(() => {
           <span v-if="index >= 0" class="pos">{{ index + 1 }} / {{ list.length }}</span>
         </div>
         <span class="spacer" />
+        <button v-if="collaborative" class="icon-btn" :title="t('record.copyReference')" :aria-label="t('record.copyReference')" @click="copyReference"><Link2 :size="16" /></button>
         <button v-if="store.canEdit" class="icon-btn" @click="openMore"><Ellipsis :size="16" /></button>
         <button class="icon-btn" @click="close"><X :size="16" /></button>
       </div>
@@ -141,6 +155,10 @@ onBeforeUnmount(() => {
     <div v-if="record" class="layout" :class="{ split: collaborative && !narrow, solo: !collaborative }">
       <div class="main">
         <h2 class="title" :class="{ empty: !title }">{{ title || t('record.untitled') }}</h2>
+        <div v-if="collaborative" class="requests">
+          <RecordActions :record="record" />
+          <RequestMark v-if="record.request" :request="record.request" />
+        </div>
         <a-tabs v-model:active-key="tab" class="tabs" lazy-load>
           <a-tab-pane key="detail" :title="t('record.tabDetail')">
             <div ref="detailEl" class="pane">
@@ -148,6 +166,7 @@ onBeforeUnmount(() => {
                 <div class="field-label">
                   <FieldTypeIcon :type="f.type" />
                   <span class="ellipsis">{{ f.label }}</span>
+                  <a-tooltip v-if="isLockedField(f)" :content="lockedHint(f)"><Lock :size="12" class="lock" :aria-label="lockedHint(f)" /></a-tooltip>
                 </div>
                 <div class="field-value">
                   <FieldValueEditor
@@ -155,7 +174,7 @@ onBeforeUnmount(() => {
                     :value="record.data[f.uid]"
                     :record="record"
                     :placeholder="t('group.empty')"
-                    :readonly="!store.canEdit"
+                    :readonly="!store.canEdit || isLockedField(f)"
                     @change="(v) => store.updateCell(record!.uid, f.uid, v)"
                   />
                 </div>
@@ -171,6 +190,7 @@ onBeforeUnmount(() => {
                     <div class="field-label">
                       <FieldTypeIcon :type="f.type" />
                       <span class="ellipsis">{{ f.label }}</span>
+                      <a-tooltip v-if="isLockedField(f)" :content="lockedHint(f)"><Lock :size="12" class="lock" :aria-label="lockedHint(f)" /></a-tooltip>
                     </div>
                     <div class="field-value">
                       <FieldValueEditor
@@ -178,7 +198,7 @@ onBeforeUnmount(() => {
                         :value="record.data[f.uid]"
                         :record="record"
                         :placeholder="t('group.empty')"
-                        :readonly="!store.canEdit"
+                        :readonly="!store.canEdit || isLockedField(f)"
                         @change="(v) => store.updateCell(record!.uid, f.uid, v)"
                       />
                     </div>
@@ -269,6 +289,16 @@ onBeforeUnmount(() => {
 .title.empty {
   color: var(--text-placeholder);
 }
+.requests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 32px 4px;
+}
+.requests:empty {
+  display: none;
+}
 /* The tabs fill the column, and each pane scrolls on its own. */
 .tabs {
   display: flex;
@@ -350,6 +380,10 @@ onBeforeUnmount(() => {
   height: 32px;
   color: var(--text-caption);
   font-size: 13px;
+}
+.lock {
+  flex: none;
+  color: var(--text-placeholder);
 }
 .field-value {
   flex: 1;

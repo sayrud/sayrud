@@ -1,8 +1,10 @@
 import dayjs from 'dayjs'
 
-import type { CellValue, RecordWriter, SelectOption, SLField, SLRecord } from '@/types/bitable'
+import type { CellValue, MemberMetadata, RecordWriter, SelectOption, SLField, SLRecord } from '@/types/bitable'
 import { t } from '../i18n/translate.ts'
-import { isWriter, memberNames, parseMembers, writerName } from './directory.ts'
+import { defaultMembers, isWriter, memberNames, parseMembers, writerName } from './directory.ts'
+import { parseRecords, relationText } from './linkedTables.ts'
+import { linkText, parseLink } from './links.ts'
 
 export function isEmptyValue(v: unknown): boolean {
   return v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
@@ -60,6 +62,12 @@ export function formatDate(value: string | null | undefined, format: string, wit
   return d.format(withTime ? `${format} HH:mm:ss` : format)
 }
 
+/** The time of a comment, a change or a notification, without the year if it is this one. */
+export function shortTime(at: string): string {
+  const d = dayjs(at)
+  return d.format(d.isSame(dayjs(), 'year') ? 'MM/DD HH:mm' : 'YYYY/MM/DD HH:mm')
+}
+
 export function parseDate(text: string): string | null {
   const t = text.trim()
   if (!t) return null
@@ -85,6 +93,7 @@ export function valueToText(field: SLField, value: CellValue): string {
   if (isEmptyValue(value)) return ''
   switch (field.type) {
     case 'text':
+    case 'long_text':
       return String(value)
     case 'number':
       return formatNumber(Number(value), (field.metadata as { format: string }).format)
@@ -110,6 +119,10 @@ export function valueToText(field: SLField, value: CellValue): string {
       return value ? t('common.yes') : t('common.no')
     case 'member':
       return memberNames(value)
+    case 'url':
+      return linkText(value)
+    case 'relation':
+      return relationText(field, value)
     case 'created_by':
     case 'updated_by':
       return writerName(value)
@@ -129,6 +142,7 @@ export function textToValue(field: SLField, text: string): ParsedValue {
   const t = text.trim()
   switch (field.type) {
     case 'text':
+    case 'long_text':
       return { value: text === '' ? null : text, newOptions: [] }
     case 'number':
       return { value: parseNumber(t, (field.metadata as { format: string }).format), newOptions: [] }
@@ -157,8 +171,14 @@ export function textToValue(field: SLField, text: string): ParsedValue {
       return { value: uids, newOptions: [...new Set(missing)] }
     }
     case 'member': {
-      const ids = parseMembers(t, !!(field.metadata as { multiple?: boolean }).multiple)
+      const ids = parseMembers(t, field.metadata as MemberMetadata)
       return { value: ids.length ? ids : null, newOptions: [] }
+    }
+    case 'url':
+      return { value: parseLink(t), newOptions: [] }
+    case 'relation': {
+      const uids = parseRecords(field, t)
+      return { value: uids.length ? uids : null, newOptions: [] }
     }
     default:
       return { value: null, newOptions: [] }
@@ -174,6 +194,7 @@ export function defaultValueOf(field: SLField): CellValue {
   const md = field.metadata as Record<string, unknown>
   switch (field.type) {
     case 'text':
+    case 'long_text':
       return (md.default as string) || null
     case 'number':
       return (md.default as number | null) ?? null
@@ -183,6 +204,10 @@ export function defaultValueOf(field: SLField): CellValue {
       return (md.default as string[])?.length ? [...(md.default as string[])] : null
     case 'datetime':
       return md.default === 'now' ? new Date().toISOString() : null
+    case 'member': {
+      const ids = defaultMembers(field.metadata as MemberMetadata)
+      return ids.length ? ids : null
+    }
     default:
       return null
   }

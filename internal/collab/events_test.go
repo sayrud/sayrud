@@ -223,7 +223,7 @@ func TestEventsOfWritePaths(t *testing.T) {
 	})
 
 	t.Run("comments", func(t *testing.T) {
-		record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, "recAAAAAAAAAAA")
+		record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, table.ID, "recAAAAAAAAAAA")
 		require.NoError(t, err)
 		comment, err := hub.CreateComment(ctx, project, table, record, Origin{UserID: owner.ID}, CommentOptions{
 			Body: fmt.Sprintf("hi <@%d> <@%d>", bot.ID, owner.ID),
@@ -282,7 +282,7 @@ func TestEventsOfWritePaths(t *testing.T) {
 	})
 
 	t.Run("delete table", func(t *testing.T) {
-		require.NoError(t, hub.DeleteTable(ctx, table, Origin{UserID: owner.ID}))
+		require.NoError(t, hub.DeleteTable(ctx, project, table, Origin{UserID: owner.ID}))
 		events := log.next()
 		require.Len(t, events, 1)
 		assert.Equal(t, db.EventTableDeleted, events[0].Type)
@@ -298,17 +298,14 @@ func TestEventWaiters(t *testing.T) {
 	hub := NewHub(gormDB)
 	project, table, _ := testProject(t, gormDB, hub)
 
-	wait, any := hub.WaitEvents(project.ID), hub.WaitEvents(0)
-	other := hub.WaitEvents(project.ID + 1)
+	wait, other := hub.WaitEvents(project.ID), hub.WaitEvents(project.ID+1)
 	require.NoError(t, hub.Commit(ctx, project, table, nil, "wake", []Operation{{Actions: []Action{
 		{Action: ActionSetRecord, RecordUID: "recAAAAAAAAAAA", Values: map[string]interface{}{"fldAAAAAAA": "x"}},
 	}}}, func(CommitResult) {}))
-	for _, ch := range []<-chan struct{}{wait, any} {
-		select {
-		case <-ch:
-		case <-time.After(time.Second):
-			t.Fatal("the waiter is not woken")
-		}
+	select {
+	case <-wait:
+	case <-time.After(time.Second):
+		t.Fatal("the waiter is not woken")
 	}
 	select {
 	case <-other:

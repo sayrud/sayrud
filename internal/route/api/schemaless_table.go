@@ -175,7 +175,7 @@ func (schemalessRoute) DeleteTable(ctx context.Context, hub *collab.Hub, user *d
 	if err := checkWorkflowReference(ctx, db.Workflows, project, table.UID, "table::used_by_workflow"); err != nil {
 		return ctx.ApiErrorFrom(http.StatusBadRequest, err)
 	}
-	if err := hub.DeleteTable(ctx.Request().Context(), table, collab.Origin{UserID: user.ID}); err != nil {
+	if err := hub.DeleteTable(ctx.Request().Context(), project, table, collab.Origin{UserID: user.ID}); err != nil {
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to delete sl table")
 		return ctx.ApiServerError()
 	}

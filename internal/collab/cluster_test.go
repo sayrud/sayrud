@@ -44,7 +44,7 @@ func clusterTestDB(t *testing.T) *gorm.DB {
 		_ = sqlDB.Close()
 	})
 	require.NoError(t, gormDB.AutoMigrate(&db.User{}, &db.UserSession{}, &db.Project{}, &db.ProjectMember{}, &db.SLTable{}, &db.SLField{},
-		&db.SLRecord{}, &db.SLRecordChange{}, &db.SLRecordComment{}, &db.SLView{}, &db.SLChangeset{}, &db.SLShortcutJob{}, &db.File{}, &db.Workflow{}, &db.WorkflowRevision{}, &db.ProjectEventStream{}, &db.ProjectEvent{}))
+		&db.SLRecord{}, &db.SLRecordChange{}, &db.SLRecordComment{}, &db.SLView{}, &db.SLChangeset{}, &db.SLShortcutJob{}, &db.File{}, &db.Workflow{}, &db.WorkflowRevision{}, &db.ProjectEventStream{}, &db.ProjectEvent{}, &db.Notification{}, &db.Setting{}))
 	return gormDB
 }
 
@@ -118,7 +118,7 @@ func TestConcurrentHubsPreserveCellsAndDeduplicate(t *testing.T) {
 				close(start)
 				require.NoError(t, <-errs)
 				require.NoError(t, <-errs)
-				record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, "recAAAAAAAAAAA")
+				record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, table.ID, "recAAAAAAAAAAA")
 				require.NoError(t, err)
 				values := map[string]interface{}{}
 				require.NoError(t, json.Unmarshal(record.Data, &values))
@@ -343,7 +343,7 @@ func TestRESTMutationRollsBackDataAndRevisionTogether(t *testing.T) {
 	require.NoError(t, err)
 	rejected := fmt.Errorf("invalid mutation")
 	err = hub.Mutate(ctx, project, table, func(tx *gorm.DB) error {
-		record, err := db.NewSLRecordsStore(tx).GetByUID(ctx, "recAAAAAAAAAAA")
+		record, err := db.NewSLRecordsStore(tx).GetByUID(ctx, table.ID, "recAAAAAAAAAAA")
 		if err != nil {
 			return err
 		}
@@ -356,7 +356,7 @@ func TestRESTMutationRollsBackDataAndRevisionTogether(t *testing.T) {
 	after, err := db.NewSLTablesStore(gormDB).GetByID(ctx, table.ID)
 	require.NoError(t, err)
 	require.Equal(t, before.Rev, after.Rev)
-	record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, "recAAAAAAAAAAA")
+	record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, table.ID, "recAAAAAAAAAAA")
 	require.NoError(t, err)
 	require.JSONEq(t, "{}", string(record.Data))
 	require.NoError(t, hub.WaitBackground(ctx))

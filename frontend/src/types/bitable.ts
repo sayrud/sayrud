@@ -49,12 +49,15 @@ export interface SLTable {
 
 export type FieldType =
   | 'text'
+  | 'long_text'
   | 'single_select'
   | 'multi_select'
   | 'datetime'
   | 'number'
   | 'checkbox'
   | 'member'
+  | 'url'
+  | 'relation'
   | 'attachment'
   | 'formula'
   | 'created_by'
@@ -90,6 +93,20 @@ export interface SingleSelectMetadata {
   optionsReference?: OptionReference
   /** UID of the default option, empty means no default value. */
   default: string
+  /** Buttons of the records by which the people ask the writer of the field for something. */
+  actions?: FieldAction[]
+}
+
+/** A button asking the writer of a field for something, e.g. to stop a task, the same as db.FieldAction of the backend. */
+export interface FieldAction {
+  uid: string
+  name: string
+  /** A key of ACTION_ICONS. */
+  icon?: string
+  /** The question asked before. */
+  confirm?: string
+  /** UIDs of the options with which a record offers the action, empty for all of them. */
+  options?: string[]
 }
 
 export interface MultiSelectMetadata {
@@ -116,6 +133,25 @@ export type AttachmentMetadata = Record<string, never>
 
 export type Attachment = import('@/api/api').Attachment
 
+export type URLMetadata = Record<string, never>
+
+/** Value of a url field: a web address and its optional title. */
+export interface LinkValue {
+  url: string
+  title?: string
+}
+
+export interface RelationMetadata {
+  /** Table of the linked records, which may be the table of the field itself. */
+  tableUID: string
+  /** Allows more than one record in a cell. */
+  multiple: boolean
+  /** Maintains a field of the linked table which links back. */
+  twoWay?: boolean
+  /** The field linking back, set by the server. */
+  peerFieldUID?: string
+}
+
 export interface FormulaMetadata {
   /** The expression references the fields by {fldXXXXXXX}. */
   exp: string
@@ -124,6 +160,10 @@ export interface FormulaMetadata {
 export interface MemberMetadata {
   /** Allows more than one member in a cell. */
   multiple: boolean
+  /** Only the bots can be chosen. */
+  botsOnly?: boolean
+  /** The members of the new records, "@me" stands for the user creating the record. */
+  default?: (number | '@me')[]
 }
 
 export interface SystemTimeMetadata {
@@ -136,14 +176,24 @@ export type WriterMetadata = Record<string, never>
 /** The user or the workflow writing a record, both are absent if unknown. */
 export type RecordWriter = import('@/api/api').RecordWriter
 
+/** The pending question of a record, asked in the comment to some members or anyone. */
+export type RecordAttention = import('@/api/api').RecordAttention
+
+/** What has been asked of the writer of a field for a record: an action, or another value. */
+export type RecordRequest = import('@/api/api').RecordRequest
+
 export interface FieldMetadataMap {
   text: TextMetadata
+  /** The values are Markdown texts. */
+  long_text: TextMetadata
   single_select: SingleSelectMetadata
   multi_select: MultiSelectMetadata
   datetime: DateTimeMetadata
   number: NumberMetadata
   checkbox: CheckboxMetadata
   member: MemberMetadata
+  url: URLMetadata
+  relation: RelationMetadata
   attachment: AttachmentMetadata
   formula: FormulaMetadata
   created_by: WriterMetadata
@@ -164,6 +214,12 @@ export interface FieldShortcut {
   autoUpdate: boolean
 }
 
+/** A kind of writers which the values of a field can be restricted to. The people using the app are always human. */
+export type WriterKind = 'human' | 'bot' | 'workflow'
+
+/** The part a field plays in the agent tasks of its table, by which the reports of the agents find the fields to write. */
+export type FieldRole = 'stage' | 'outcome' | 'report' | 'ended_at' | 'progress_at' | 'stalled' | 'agent' | 'requester' | 'watchers' | 'mandate'
+
 export interface SLField<T extends FieldType = FieldType> {
   /** Identifier of the field, which is also the key of its values in the record data. */
   uid: string
@@ -179,15 +235,19 @@ export interface SLField<T extends FieldType = FieldType> {
   position: number
   /** Absent if the values are edited by the users. */
   shortcut?: FieldShortcut
+  /** Kinds of the writers who can change the values, absent for everyone who can edit the records. */
+  writers?: WriterKind[]
+  /** The part the field plays in the agent tasks of the table, absent for the ordinary fields. */
+  role?: FieldRole
   /** Time the field was created, in ISO 8601. */
   createdAt: string
   /** Time the field was last updated, in ISO 8601. */
   updatedAt: string
 }
 
-/** Cell value: string for text, option UID for single select, option UID[] for multiple select, attachment files, RFC 3339 string for date, number and boolean for checkbox,
- * user ID[] for member, and the writer for created_by / updated_by. */
-export type CellValue = string | number | boolean | string[] | number[] | Attachment[] | RecordWriter | null | undefined
+/** Cell value: string for text and long text, option UID for single select, option UID[] for multiple select, attachment files, RFC 3339 string for date, number and boolean for checkbox,
+ * user ID[] for member, a link for url, record UID[] for relation, and the writer for created_by / updated_by. */
+export type CellValue = string | number | boolean | string[] | number[] | Attachment[] | LinkValue | RecordWriter | null | undefined
 
 export type RecordData = Record<string, CellValue>
 
@@ -201,6 +261,10 @@ export interface SLRecord {
   updatedBy?: RecordWriter
   /** Number of the comments, absent if none and for the public shares. */
   commentCount?: number
+  /** The pending question of a bot on the record, absent if none and in the public shares. */
+  attention?: RecordAttention
+  /** What has been asked for and not been answered yet, absent if none and in the public shares. */
+  request?: RecordRequest
 }
 
 // ---- Query ----
@@ -224,6 +288,8 @@ export interface QueryFilter {
   operation: FilterOperation
   /** A string as the backend, a JSON array string for in / nin. */
   value: string
+  /** The alternatives, the condition is met if it or any of them is. */
+  or?: QueryFilter[]
 }
 
 export type SortOrder = 'asc' | 'desc'

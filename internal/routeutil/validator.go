@@ -23,16 +23,19 @@ var (
 	ErrFieldTypeMismatch = errors.New("field type mismatch")
 	ErrFieldReadOnly     = errors.New("field is read-only")
 	ErrInvalidMember     = errors.New("user is not a member of the project")
+	ErrNotBot            = errors.New("user is not a bot")
+	ErrInvalidLink       = errors.New("linked record does not exist")
 )
 
 // maxUserID is the largest user ID the member values can hold, the IDs are JSON numbers which JavaScript reads as doubles.
 const maxUserID = 1<<53 - 1
 
 // Validate checks the cell values keyed by field UID against the table fields, and returns the data to be stored.
-// Empty values, unchecked checkboxes and formula values are dropped, as they are not stored. previous is the stored data
-// of the record being replaced, nil when creating; the members already in the previous value of a cell are kept after they left.
+// Empty values, unchecked checkboxes and formula values are dropped, as they are not stored, and the links given as texts become url values.
+// previous is the stored data of the record being replaced, nil when creating; the members already in the previous value of a cell are kept after they left.
 // It returns db.ErrSLFieldNotFound if any key is not a field of the table, ErrFieldTypeMismatch if any value mismatches its field type,
-// ErrFieldReadOnly if any system field has a value, and ErrInvalidMember if any member value has a user out of the project.
+// ErrFieldReadOnly if any system field has a value, ErrInvalidMember if any member value has a user out of the project, ErrNotBot if a field for bots has
+// another user, and ErrInvalidLink if any relation value has a record out of the linked table.
 func Validate(ctx context.Context, tx *gorm.DB, tableID int64, data map[string]interface{}, previous json.RawMessage) (json.RawMessage, error) {
 	fields, err := db.NewSLFieldsStore(tx).ListByTableID(ctx, tableID)
 	if err != nil {
@@ -44,7 +47,7 @@ func Validate(ctx context.Context, tx *gorm.DB, tableID int64, data map[string]i
 	if err != nil {
 		return nil, err
 	}
-	if len(validator.memberFields) > 0 {
+	if len(validator.memberFields) > 0 || len(validator.relationFields) > 0 {
 		table, err := db.NewSLTablesStore(tx).GetByID(ctx, tableID)
 		if err != nil {
 			return nil, errors.Wrap(err, "get table")
@@ -55,6 +58,12 @@ func Validate(ctx context.Context, tx *gorm.DB, tableID int64, data map[string]i
 		}
 		if err := validator.ValidateMembers(ctx, tx, table.ProjectID, result, before); err != nil {
 			return nil, err
+		}
+		if err := validator.LoadLinks(ctx, tx, table.ProjectID, result); err != nil {
+			return nil, err
+		}
+		if field := validator.DropMissingLinks(result); field != nil {
+			return nil, errors.Wrapf(ErrInvalidLink, "field %q", field.Label)
 		}
 	}
 	if _, err := validator.ValidateAttachments(ctx, tx, tableID, result); err != nil {
@@ -126,14 +135,23 @@ type RecordValidator struct {
 	optionFields []*db.SLField
 	// memberFields are the fields whose user IDs must be checked against project membership.
 	memberFields []*db.SLField
-	// members are the user IDs of the project, loaded by the first member value to check.
+	// members caches project member IDs when a member value first needs validation.
 	members map[int64]bool
+	// bots caches bot IDs for fields restricted to bots.
+	bots map[int64]bool
+	// relationFields are the fields whose values reference other records.
+	relationFields []*db.SLField
+	// links caches record existence by target table UID and record UID.
+	links map[string]map[string]bool
 }
 
 func NewRecordValidator(fields []*db.SLField) *RecordValidator {
 	v := &RecordValidator{
 		fields:       lo.KeyBy(fields, func(field *db.SLField) string { return field.UID }),
 		memberFields: lo.Filter(fields, func(field *db.SLField, _ int) bool { return field.Type == db.MemberFieldType }),
+
+		relationFields: lo.Filter(fields, func(field *db.SLField, _ int) bool { return field.Type == db.RelationFieldType }),
+		links:          map[string]map[string]bool{},
 	}
 
 	// Normalize parent fields before their dependent option fields.
@@ -183,6 +201,9 @@ func (v *RecordValidator) Validate(data map[string]interface{}) (map[string]inte
 		if field.Type.IsSystem() && !isEmptyValue(value) {
 			return nil, errors.Wrapf(ErrFieldReadOnly, "field %q", field.Label)
 		}
+		if field.Type == db.URLFieldType {
+			value = NormalizeURL(value)
+		}
 		if !IsStoredValue(field, value) {
 			continue
 		}
@@ -205,7 +226,7 @@ func (v *RecordValidator) ReadOnlyField(data map[string]interface{}) *db.SLField
 }
 
 // ValidateMembers checks every user of the member values is the owner or a collaborator of the project, except the ones already in previous of the same cell.
-// It returns ErrInvalidMember wrapping the field label if not.
+// It returns ErrInvalidMember wrapping the field label if not, or ErrNotBot if a field only for the bots has another user.
 func (v *RecordValidator) ValidateMembers(ctx context.Context, tx *gorm.DB, projectID int64, data, previous map[string]interface{}) error {
 	for _, field := range v.memberFields {
 		ids := MemberIDs(data[field.UID])
@@ -224,9 +245,94 @@ func (v *RecordValidator) ValidateMembers(ctx context.Context, tx *gorm.DB, proj
 			if !v.members[id] {
 				return errors.Wrapf(ErrInvalidMember, "field %q", field.Label)
 			}
+			if !db.MemberOf(field).BotsOnly {
+				continue
+			}
+			if v.bots == nil {
+				users, err := db.NewUsersStore(tx).ListByIDs(ctx, lo.Keys(v.members))
+				if err != nil {
+					return errors.Wrap(err, "list users")
+				}
+				v.bots = lo.SliceToMap(users, func(user *db.User) (int64, bool) { return user.ID, user.IsBot() })
+			}
+			if !v.bots[id] {
+				return errors.Wrapf(ErrNotBot, "field %q", field.Label)
+			}
 		}
 	}
 	return nil
+}
+
+// LoadLinks reads which records of the relation values exist in the linked tables, in batch for all the data. It must be called before DropMissingLinks.
+func (v *RecordValidator) LoadLinks(ctx context.Context, tx *gorm.DB, projectID int64, dataList ...map[string]interface{}) error {
+	for _, field := range v.relationFields {
+		tableUID := db.RelationOf(field).TableUID
+		known := v.links[tableUID]
+		if known == nil {
+			known = map[string]bool{}
+			v.links[tableUID] = known
+		}
+		unknown := make([]string, 0)
+		for _, data := range dataList {
+			for _, uid := range RecordUIDs(data[field.UID]) {
+				if _, ok := known[uid]; !ok {
+					known[uid] = false
+					unknown = append(unknown, uid)
+				}
+			}
+		}
+		if len(unknown) == 0 {
+			continue
+		}
+		table, err := db.NewSLTablesStore(tx).GetByUID(ctx, tableUID)
+		if err != nil && !errors.Is(err, db.ErrSLTableNotFound) {
+			return errors.Wrap(err, "get linked table")
+		}
+		if table == nil || table.ProjectID != projectID {
+			continue
+		}
+		for _, uids := range lo.Chunk(unknown, 1000) {
+			records, err := db.NewSLRecordsStore(tx).ListByUIDs(ctx, table.ID, uids)
+			if err != nil {
+				return errors.Wrap(err, "list linked records")
+			}
+			for _, record := range records {
+				known[record.UID] = true
+			}
+		}
+	}
+	return nil
+}
+
+// AddLinks tells the records about to be added to the table, which can link to each other.
+func (v *RecordValidator) AddLinks(tableUID string, recordUIDs []string) {
+	if known := v.links[tableUID]; known != nil {
+		for _, uid := range recordUIDs {
+			known[uid] = true
+		}
+	}
+}
+
+// DropMissingLinks removes the records which do not exist from the relation values, and returns the first field changed, or nil if there is none.
+func (v *RecordValidator) DropMissingLinks(data map[string]interface{}) *db.SLField {
+	var changed *db.SLField
+	for _, field := range v.relationFields {
+		uids := RecordUIDs(data[field.UID])
+		known := v.links[db.RelationOf(field).TableUID]
+		kept := lo.Filter(uids, func(uid string, _ int) bool { return known[uid] })
+		if len(kept) == len(uids) {
+			continue
+		}
+		if changed == nil {
+			changed = field
+		}
+		if len(kept) == 0 {
+			delete(data, field.UID)
+		} else {
+			data[field.UID] = lo.ToAnySlice(kept)
+		}
+	}
+	return changed
 }
 
 // MemberIDs returns the user IDs of a member value, the invalid items are skipped.
@@ -295,9 +401,11 @@ func isEmptyValue(value interface{}) bool {
 // CheckValue reports whether the non-empty value matches the field type.
 func CheckValue(field *db.SLField, value interface{}) bool {
 	switch field.Type {
-	case db.TextFieldType:
+	case db.TextFieldType, db.LongTextFieldType:
 		_, ok := value.(string)
 		return ok
+	case db.URLFieldType:
+		return checkURLValue(value)
 	case db.NumberFieldType:
 		v, ok := value.(float64)
 		return ok && !math.IsNaN(v) && !math.IsInf(v, 0)
@@ -329,9 +437,13 @@ func CheckValue(field *db.SLField, value interface{}) bool {
 		return true
 	case db.AttachmentFieldType:
 		return checkAttachmentValue(value)
+	case db.RelationFieldType:
+		values, ok := value.([]interface{})
+		uids := RecordUIDs(value)
+		return ok && len(uids) == len(values) && len(lo.Uniq(uids)) == len(uids) && (len(uids) <= 1 || db.RelationOf(field).Multiple)
 	case db.MemberFieldType:
 		values, ok := value.([]interface{})
-		if !ok || (len(values) > 1 && !db.MemberMultiple(field)) {
+		if !ok || (len(values) > 1 && !db.MemberOf(field).Multiple) {
 			return false
 		}
 		seen := make(map[int64]bool, len(values))

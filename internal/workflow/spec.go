@@ -248,13 +248,16 @@ const (
 	StepEmail     = "email"
 	StepHTTP      = "http"
 	StepComment   = "comment"
+	// StepAgent gives a task to a bot and waits for its result, and StepAsk asks the people and waits for the answer.
+	StepAgent = "agent"
+	StepAsk   = "ask"
 )
 
 // Step is a node in a flow, its output is referenced as steps.<id>.
 type Step struct {
 	// ID identifies the step in the flow, its output is referenced as steps.<id>.
 	ID string `json:"id"`
-	// Type is a built-in module (query, create, update, condition, response, email, http, comment) or an installed plugin (plugin:<id>).
+	// Type is a built-in module (query, create, update, condition, response, email, http, comment, agent, ask) or an installed plugin (plugin:<id>).
 	Type string `json:"type"`
 	// Name is the display name of the node; when empty, the module's name is shown.
 	Name string `json:"name,omitempty"`

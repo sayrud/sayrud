@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -70,6 +71,19 @@ func TestFormulaEval(t *testing.T) {
 	}
 }
 
+// The fixture is shared with the frontend, which calculates the same formulas.
+func TestFormulaHours(t *testing.T) {
+	raw, err := os.ReadFile("testdata/formula_dates.json")
+	require.NoError(t, err)
+	var tests [][2]interface{}
+	require.NoError(t, json.Unmarshal(raw, &tests))
+	for _, tt := range tests {
+		got, err := Scope{}.evalFormula(tt[0].(string))
+		require.NoError(t, err, tt[0])
+		assert.Equal(t, tt[1], got, tt[0])
+	}
+}
+
 func TestFormulaErrors(t *testing.T) {
 	for _, src := range []string{``, `1 +`, `(1`, `FOO(1)`, `"abc`, `{input.a`, `abc`, `1 # 2`, `TRUE()`} {
 		_, err := ParseFormula(src)
@@ -81,7 +95,7 @@ func TestFormulaErrors(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"input.a", "steps.q.total"}, f.Refs)
 
-	for _, src := range []string{`1 / 0`, `MOD(1, 0)`, `"abc" * 2`, `SQRT(-1)`, `ROUND()`} {
+	for _, src := range []string{`1 / 0`, `MOD(1, 0)`, `DATEDIF("2026-01-01", "2026-01-02", "W")`, `"abc" * 2`, `SQRT(-1)`, `ROUND()`} {
 		f, err := ParseFormula(src)
 		require.NoError(t, err, src)
 		_, err = f.Eval(func(string) interface{} { return nil }, time.UTC)

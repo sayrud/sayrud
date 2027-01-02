@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -25,6 +26,8 @@ type SLRecordCommentsStore interface {
 	// GetByID returns the comment with the given ID, including the deleted ones.
 	// It returns ErrSLRecordCommentNotFound if it does not exist.
 	GetByID(ctx context.Context, id int64) (*SLRecordComment, error)
+	// ListByIDs returns the comments with the given IDs, including the deleted ones; the missing ones are omitted.
+	ListByIDs(ctx context.Context, ids []int64) ([]*SLRecordComment, error)
 	// ListRoots returns at most limit root comments of the record whose ID is less than beforeID, the newest first;
 	// a non-positive beforeID starts from the newest, and the deleted roots are only returned while they have live replies.
 	ListRoots(ctx context.Context, slRecordID, beforeID int64, limit int) ([]*SLRecordComment, error)
@@ -35,6 +38,8 @@ type SLRecordCommentsStore interface {
 	// Update replaces the body and the mentions of the live comment and records the edit time.
 	// It returns ErrSLRecordCommentNotFound if the comment has been deleted.
 	Update(ctx context.Context, id int64, body string, mentions []CommentMention) error
+	// SetPayload replaces the structured content of the comment.
+	SetPayload(ctx context.Context, id int64, payload CommentPayload) error
 	// Delete clears the content of the live comment and decreases the comment count of the record, it must run in a transaction.
 	Delete(ctx context.Context, comment *SLRecordComment) error
 	// ListTimeline returns at most limit live comments of the record after the cursor in the timeline order, a nil cursor starts from the beginning.
@@ -53,11 +58,23 @@ type SLRecordCommentKind string
 
 const (
 	SLRecordCommentKindComment SLRecordCommentKind = "comment"
-	// SLRecordCommentKindReport is reserved for the progress reports of the agents (W7).
+	// SLRecordCommentKindReport is a report of an agent about its task.
 	SLRecordCommentKindReport SLRecordCommentKind = "report"
-	// SLRecordCommentKindAttention is reserved for the structured questions of the agents (W9).
+	// SLRecordCommentKindAttention is a question of an agent with options to choose from.
 	SLRecordCommentKindAttention SLRecordCommentKind = "attention"
 )
+
+// CommentPayload is the structured content of a comment: a report, a question or the answer to one.
+type CommentPayload struct {
+	// Report holds the task update attached to a report.
+	Report *CommentReport `json:"report,omitempty"`
+	// Attention holds the question, its choices, and its current state.
+	Attention *CommentAttention `json:"attention,omitempty"`
+	// Answers holds the response to a question in a reply.
+	Answers *CommentAnswers `json:"answers,omitempty"`
+	// ResumeStage is the stage which the task of a pending question goes back to, empty if it has none.
+	ResumeStage TaskStage `json:"resumeStage,omitempty"`
+}
 
 // CommentMention is a user mentioned by a comment as `<@userID>`, IsBot is decided when written so a mentioned bot is addressed without looking it up.
 type CommentMention struct {
@@ -91,9 +108,9 @@ type SLRecordComment struct {
 	RootID int64 `gorm:"not null;default:0;index"`
 	// ReplyToID is the comment replied to, the root or another reply; 0 for the roots.
 	ReplyToID int64 `gorm:"not null;default:0"`
-	// Kind is comment, or the reserved report and attention.
+	// Kind is comment, report or attention.
 	Kind SLRecordCommentKind `gorm:"type:varchar(16);not null;default:'comment'"`
-	// Payload is the structured content of the reserved kinds, NULL for the plain comments.
+	// Payload is the CommentPayload of the other kinds and the answers, NULL for the plain comments.
 	Payload datatypes.JSON `gorm:"type:jsonb"`
 	// Mentions are the users mentioned by the body, cleared when deleted.
 	Mentions datatypes.JSONSlice[CommentMention] `gorm:"type:jsonb;not null;default:'[]'"`
@@ -110,6 +127,15 @@ func (c *SLRecordComment) Author() SLRecordWriter {
 	return NewSLRecordWriter(c.AuthorID, c.AuthorWorkflowID)
 }
 
+// Content returns the structured content, which is empty for the plain comments and the deleted ones.
+func (c *SLRecordComment) Content() CommentPayload {
+	var payload CommentPayload
+	if len(c.Payload) > 0 {
+		_ = json.Unmarshal(c.Payload, &payload)
+	}
+	return payload
+}
+
 // TimelineCursor returns the position of the comment in the timeline.
 func (c *SLRecordComment) TimelineCursor() TimelineCursor {
 	return NewTimelineCursor(c.CreatedAt, TimelineRankComment, c.ID)
@@ -124,6 +150,7 @@ type CreateSLRecordCommentOptions struct {
 	RootID     int64
 	ReplyToID  int64
 	Kind       SLRecordCommentKind
+	Payload    *CommentPayload
 	Mentions   []CommentMention
 }
 
@@ -164,6 +191,13 @@ func (db *slRecordComments) Create(ctx context.Context, opts CreateSLRecordComme
 		Kind:             kind,
 		Mentions:         mentions,
 	}
+	if opts.Payload != nil {
+		payload, err := json.Marshal(opts.Payload)
+		if err != nil {
+			return nil, errors.Wrap(err, "encode payload")
+		}
+		comment.Payload = payload
+	}
 	if err := db.WithContext(ctx).Create(comment).Error; err != nil {
 		return nil, errors.Wrap(err, "create")
 	}
@@ -189,6 +223,17 @@ func (db *slRecordComments) ListRoots(ctx context.Context, slRecordID, beforeID 
 	}
 	var comments []*SLRecordComment
 	if err := q.Order("id DESC").Limit(limit).Find(&comments).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	return comments, nil
+}
+
+func (db *slRecordComments) ListByIDs(ctx context.Context, ids []int64) ([]*SLRecordComment, error) {
+	var comments []*SLRecordComment
+	if len(ids) == 0 {
+		return comments, nil
+	}
+	if err := db.WithContext(ctx).Where("id IN ?", ids).Find(&comments).Error; err != nil {
 		return nil, errors.Wrap(err, "find")
 	}
 	return comments, nil
@@ -228,6 +273,17 @@ func (db *slRecordComments) Update(ctx context.Context, id int64, body string, m
 	}
 	if result.RowsAffected == 0 {
 		return ErrSLRecordCommentNotFound
+	}
+	return nil
+}
+
+func (db *slRecordComments) SetPayload(ctx context.Context, id int64, payload CommentPayload) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return errors.Wrap(err, "encode payload")
+	}
+	if err := db.WithContext(ctx).Model(&SLRecordComment{}).Where("id = ?", id).Update("payload", datatypes.JSON(raw)).Error; err != nil {
+		return errors.Wrap(err, "update payload")
 	}
 	return nil
 }

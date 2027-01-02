@@ -60,10 +60,7 @@ func (e *Engine) SampleTrigger(ctx context.Context, project *db.Project, spec *S
 	switch {
 	case record != nil:
 	case recordUID != "":
-		record, err = records.GetByUID(ctx, recordUID)
-		if err == nil && record.SLTableID != table.ID {
-			err = db.ErrSLRecordNotFound
-		}
+		record, err = records.GetByUID(ctx, table.ID, recordUID)
 	default:
 		var list []*db.SLRecord
 		if list, _, err = records.Query(ctx, table.ID, db.QuerySLRecordsOptions{Limit: 1}); err == nil {

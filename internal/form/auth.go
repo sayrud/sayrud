@@ -3,6 +3,8 @@ package form
 import (
 	"mime/multipart"
 	"time"
+
+	"github.com/wuhan005/sayrud/internal/db"
 )
 
 type SignUp struct {
@@ -28,8 +30,12 @@ type UploadAvatar struct {
 } // @name UploadAvatar
 
 type UpdateUserSettings struct {
-	Theme    *string `json:"theme,omitempty" enums:"light,dark,system"`
+	// Theme selects the interface appearance when provided.
+	Theme *string `json:"theme,omitempty" enums:"light,dark,system"`
+	// Language sets the preferred interface language when provided.
 	Language *string `json:"language,omitempty" enums:"en,zh-CN,zh-TW,ja,ko,es,pt-BR,fr,de,ru"`
+	// Notifications replaces all the settings of the notifications.
+	Notifications *db.NotificationSettings `json:"notifications,omitempty"`
 } // @name UpdateUserSettings
 
 type DeleteAccount struct {

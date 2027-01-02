@@ -14,6 +14,7 @@ import {
   LayoutList,
   ListFilter,
   LoaderCircle,
+  Lock,
   Maximize2,
   MessageSquare,
   Pencil,
@@ -31,14 +32,18 @@ import MemberTag from '@/components/cell/MemberTag.vue'
 import SelectTag from '@/components/cell/SelectTag.vue'
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import FieldTypeIcon from '@/components/field/FieldTypeIcon.vue'
+import AttentionMark from '@/components/record/AttentionMark.vue'
+import RequestMark from '@/components/record/RequestMark.vue'
 import { openMenu, type MenuItem } from '@/composables/useContextMenu'
+import { useRecordActions } from '@/composables/useRecordActions'
 import { keepRecordInView, useViewData } from '@/composables/useViewData'
 import { useBaseStore } from '@/stores/base'
 import type { CellValue, RecordData, SLField, SLRecord, SLView, SummaryType } from '@/types/bitable'
 import { computeSummary, groupLabel, SUMMARY_LABELS, summaryTypesFor, type GroupNode } from '@/utils/engine'
 import { isWriter, memberIds } from '@/utils/directory'
-import { isQueryable, isReadOnlyField, isSystemField } from '@/utils/fieldTypes'
+import { isEditableField, isQueryable, isReadOnlyField, isSystemField } from '@/utils/fieldTypes'
 import { findOption, parseTSV, textToValue, toTSV } from '@/utils/format'
+import { isLockedField, lockedHint } from '@/utils/writers'
 import { DEFAULT_FIELD_WIDTH, PRIMARY_FIELD_WIDTH, ROW_HEIGHTS } from '@/utils/view'
 import GridCellEditor, { type EditorMove } from './GridCellEditor.vue'
 
@@ -159,7 +164,7 @@ const layout = computed(() => {
   } else {
     const walk = (nodes: GroupNode[], preset: RecordData) => {
       for (const node of nodes) {
-        const p = isReadOnlyField(node.field) ? preset : { ...preset, [node.field.uid]: presetOf(node) }
+        const p = !isEditableField(node.field) ? preset : { ...preset, [node.field.uid]: presetOf(node) }
         items.push({ kind: 'group', key: node.id, top, height: GROUP_H, node })
         top += GROUP_H
         if (collapsed.value.has(node.id)) continue
@@ -217,7 +222,7 @@ function onScroll() {
   const el = scroller.value!
   scrollTop.value = el.scrollTop
   scrollLeft.value = el.scrollLeft
-  if (editing.value && !isTextualEditing.value) editing.value = null
+  if (editing.value && !KEPT_EDITORS.has(editingField.value?.type ?? '')) editing.value = null
 }
 
 let ro: ResizeObserver | undefined
@@ -427,12 +432,13 @@ function moveBy(dr: number, dc: number, extend = false) {
 
 const editingField = computed(() => (editing.value ? store.fields.find((f) => f.uid === editing.value!.key.f) : undefined))
 const editingRecord = computed(() => (editing.value ? store.recordMap.get(editing.value.key.r) : undefined))
-const isTextualEditing = computed(() => editingField.value?.type === 'text' || editingField.value?.type === 'number')
+/** Editors holding a draft, which stay open when the grid scrolls. */
+const KEPT_EDITORS = new Set<string>(['text', 'number', 'long_text', 'url'])
 
 // ---- Expanding the selected cell downward within its width to show the truncated content ----
 
 const EXPANDED_LINES = 8
-const EXPANDABLE_TYPES = new Set(['text', 'formula', 'multi_select', 'member'])
+const EXPANDABLE_TYPES = new Set(['text', 'long_text', 'formula', 'multi_select', 'member', 'url', 'relation'])
 const expandedKey = ref<CellKey | null>(null)
 let measureSeq = 0
 
@@ -445,7 +451,8 @@ function measureExpanded() {
   if (!key || !EXPANDABLE_TYPES.has(cols.value[rc.c1]!.field.type)) return
   nextTick(() => {
     if (seq !== measureSeq) return
-    const content = scroller.value?.querySelector(`[data-cell="${key.r}:${key.f}"] .cell-display > *`) as HTMLElement | null
+    const cell = scroller.value?.querySelector(`[data-cell="${key.r}:${key.f}"]`)
+    const content = cell?.querySelector<HTMLElement>('.link-label') ?? cell?.querySelector<HTMLElement>('.cell-display > *')
     if (content && (content.scrollHeight > content.clientHeight + 1 || content.scrollWidth > content.clientWidth + 1)) {
       expandedKey.value = key
     }
@@ -487,6 +494,11 @@ function startEdit(initial?: string) {
   }
   if (isSystemField(f)) {
     Message.info({ content: t('grid.systemReadonly'), duration: 1500 })
+    return
+  }
+  // The attachments can still be viewed.
+  if (isLockedField(f) && f.type !== 'attachment') {
+    store.tellLocked(f)
     return
   }
   if (f.type === 'checkbox') {
@@ -726,7 +738,7 @@ async function pasteText(text: string) {
   const missing = new Map<string, Set<string>>()
   for (const tg of targets) {
     const f = cols.value[tg.c]!.field
-    if (f.type !== 'single_select' && f.type !== 'multi_select') continue
+    if ((f.type !== 'single_select' && f.type !== 'multi_select') || isLockedField(f)) continue
     const { newOptions } = textToValue(f, tg.text)
     if (!newOptions.length) continue
     if (!missing.has(f.uid)) missing.set(f.uid, new Set())
@@ -785,10 +797,11 @@ function toggleRow(e: MouseEvent, uid: string) {
   store.selectedRecords = [...set]
 }
 
-function expand(record: SLRecord) {
+function expand(record: SLRecord, comments = false) {
   store.expandRecord(
     record.uid,
     layout.value.nav.map((r) => r.uid),
+    comments,
   )
 }
 
@@ -827,6 +840,8 @@ function regenerateItem(recordUIDs: string[], inRange: boolean): MenuItem | null
   }
 }
 
+const { menuItems: recordActionItems } = useRecordActions()
+
 function onRowContextMenu(e: MouseEvent, item: RecordItem) {
   const multi = store.selectedRecords.length > 1 && store.selectedRecords.includes(item.record.uid)
   const rc = rect.value
@@ -834,8 +849,10 @@ function onRowContextMenu(e: MouseEvent, item: RecordItem) {
   const toDelete = multi ? [...store.selectedRecords] : rangeRows ? rangeRows.map((r) => r.uid) : [item.record.uid]
   const inRange = !multi && !!rc && item.nav >= rc.r1 && item.nav <= rc.r2
   const regenerate = regenerateItem(toDelete, inRange)
+  // The actions ask about one record at a time.
+  const actions = toDelete.length > 1 ? [] : recordActionItems(item.record)
   if (!store.canEdit) {
-    openMenu(e, [{ label: t('grid.expandRecord'), icon: Maximize2, hint: t('grid.spaceKey'), onClick: () => expand(item.record) }])
+    openMenu(e, [{ label: t('grid.expandRecord'), icon: Maximize2, hint: t('grid.spaceKey'), onClick: () => expand(item.record) }, { divider: true }, ...actions])
     return
   }
   const items: MenuItem[] = [
@@ -848,6 +865,8 @@ function onRowContextMenu(e: MouseEvent, item: RecordItem) {
         if (r) keepRecordInView(props.view.uid, r.uid)
       },
     },
+    { divider: true },
+    ...actions,
     { divider: true },
     ...(regenerate ? [regenerate] : []),
     {
@@ -1176,6 +1195,7 @@ defineExpose({ addRecord })
           >
             <FieldTypeIcon :type="col.field.type" />
             <span class="header-label ellipsis">{{ col.field.label }}</span>
+            <Lock v-if="isLockedField(col.field)" :size="12" class="header-lock" :aria-label="lockedHint(col.field)"><title>{{ lockedHint(col.field) }}</title></Lock>
             <button class="icon-btn sm header-menu" @click.stop="openFieldMenu($event, col)">
               <ChevronDown :size="14" />
             </button>
@@ -1205,11 +1225,13 @@ defineExpose({ addRecord })
                 <Check v-if="store.selectedRecords.includes(item.record.uid)" :size="11" :stroke-width="3" />
               </span>
               <span class="row-num">{{ item.num }}</span>
+              <AttentionMark v-if="item.record.attention" :attention="item.record.attention" compact class="row-attention" @click.stop="expand(item.record, true)" />
+              <RequestMark v-else-if="item.record.request" :request="item.record.request" compact class="row-attention" @click.stop="expand(item.record, true)" />
               <button
-                v-if="item.record.commentCount"
+                v-else-if="item.record.commentCount"
                 class="row-comments"
                 :title="t('comments.count', { n: item.record.commentCount })"
-                @click.stop="expand(item.record)"
+                @click.stop="expand(item.record, true)"
               >
                 <MessageSquare :size="11" />{{ item.record.commentCount > 99 ? '99+' : item.record.commentCount }}
               </button>
@@ -1234,7 +1256,7 @@ defineExpose({ addRecord })
                   :field="col.field"
                   :record="item.record"
                   :lines="lines"
-                  attachment-controls
+                  controls
                   @toggle="toggleCheckbox(item.record, col.field)"
                   @open="openAttachment(item, col)"
                 />
@@ -1333,7 +1355,7 @@ defineExpose({ addRecord })
         />
 
         <div v-if="expanded" class="cell-expanded" :style="expanded.style">
-          <CellDisplay :field="expanded.field" :record="expanded.record" :lines="EXPANDED_LINES" />
+          <CellDisplay :field="expanded.field" :record="expanded.record" :lines="EXPANDED_LINES" :controls="expanded.field.type === 'url'" />
         </div>
 
         <GridCellEditor
@@ -1496,6 +1518,14 @@ defineExpose({ addRecord })
 .header-label {
   flex: 1;
 }
+.header-label:has(+ .header-lock) {
+  flex: 0 1 auto;
+}
+.header-lock {
+  flex: none;
+  margin-right: auto;
+  color: var(--text-placeholder);
+}
 .shortcut-status {
   position: absolute;
   top: 50%;
@@ -1593,6 +1623,12 @@ defineExpose({ addRecord })
   height: auto;
   align-items: flex-start;
 }
+.cell-expanded :deep(.link-open) {
+  top: 4px;
+  display: flex;
+  pointer-events: auto;
+  transform: none;
+}
 /* Wrap the same way as the editor, so the text does not jump when starting to edit. */
 .cell-expanded :deep(.text) {
   word-break: normal;
@@ -1619,6 +1655,10 @@ defineExpose({ addRecord })
   line-height: 15px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.data-cell:hover :deep(.link-open),
+.data-cell.active :deep(.link-open) {
+  display: flex;
 }
 .data-cell:not(.active) :deep(.attachment-add),
 .data-cell:not(.active) :deep(.attachment-arrow) {
@@ -1679,6 +1719,9 @@ defineExpose({ addRecord })
   display: inline-flex;
 }
 /* The comment count also expands the record, it replaces the expand button. */
+.row-attention {
+  margin-left: auto;
+}
 .row-comments {
   display: inline-flex;
   align-items: center;

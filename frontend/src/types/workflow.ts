@@ -100,8 +100,8 @@ export interface WorkflowStep {
 // ---- JSON DSL of modules and credential types, matching the backend workflow.ModuleDef / CredentialTypeDef; text fields are i18n keys ----
 
 export type FieldWidget =
-  | 'value' | 'number' | 'select' | 'text' | 'email' | 'password' | 'credential' | 'table'
-  | 'filters' | 'sort' | 'fieldMapping' | 'conditions' | 'headers' | 'body' | 'status' | 'branches'
+  | 'value' | 'number' | 'select' | 'checkboxes' | 'text' | 'email' | 'password' | 'credential' | 'table'
+  | 'bot' | 'bots' | 'filters' | 'sort' | 'fieldMapping' | 'conditions' | 'headers' | 'body' | 'status' | 'branches'
 
 export interface OptionDef {
   value: string | number | boolean
@@ -342,12 +342,14 @@ export interface WorkflowTraceStep {
   stepID: string
   type: string
   name?: string
-  status: 'succeeded' | 'failed' | 'skipped' | 'planned'
+  status: 'succeeded' | 'failed' | 'skipped' | 'planned' | 'waiting'
   durationMs: number
   branch?: 'then' | 'else'
   output?: unknown
   error?: string
   reused?: boolean
+  /** When a waiting step gives up. */
+  waitUntil?: string
   /** Lines printed by a plugin node. */
   logs?: string[]
 }
@@ -379,8 +381,9 @@ export interface DebugResult {
   issues: WorkflowIssue[]
 }
 
-export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'rejected'
-export type JobStatus = 'pending' | 'running' | 'succeeded' | 'failed'
+/** waiting is suspended until an answer or a report. */
+export type RunStatus = 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'rejected'
+export type JobStatus = 'pending' | 'running' | 'waiting' | 'succeeded' | 'failed'
 
 export interface WorkflowJob {
   id: number

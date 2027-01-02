@@ -3,11 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/lo"
 
 	"github.com/wuhan005/sayrud/internal/collab"
@@ -16,6 +17,7 @@ import (
 	"github.com/wuhan005/sayrud/internal/dto"
 	"github.com/wuhan005/sayrud/internal/eventstream"
 	"github.com/wuhan005/sayrud/internal/i18n"
+	"github.com/wuhan005/sayrud/internal/workflow"
 )
 
 // mcpTools are all the tools, the token of a request decides which are offered.
@@ -44,16 +46,22 @@ var mcpTools = []mcpTool{
 	newMCPReadTool("get_timeline_item", db.AccessTokenScopeRead,
 		"Get the full text of a comment, or the complete old and new values of a change, by its ID in the timeline.",
 		(*mcpCaller).getTimelineItem),
+	newMCPReadTool("get_reference", db.AccessTokenScopeRead,
+		"Look up the title and the stage of a record by a link referring to it (/base/...?record=...&ref=...), also in a project which you have no access to. "+
+			"It tells nothing else of the record: ask the people there if you need more.",
+		(*mcpCaller).getReference),
 	newMCPReadTool("read_events", db.AccessTokenScopeEvents,
 		"Read what happened in a project after a cursor, in order: records and comments created, updated and deleted, and tables deleted. "+
 			"Without after it returns no events but the current position as next: keep next and pass it as after to get what happened since. "+
-			"addressed lists the bots mentioned or newly assigned. Read an event with truncated: true in full with get_event, and a comment with get_timeline_item.",
+			"addressed lists the bots mentioned, newly assigned or asked for something, and agents the ones working on the task: with mine you only read what concerns you. record.action is someone asking for something about a task, e.g. to stop or to retry it: "+
+			"nothing has changed yet, so do it and report, or comment why not. "+
+			"Read an event with truncated: true in full with get_event, and a comment with get_timeline_item.",
 		(*mcpCaller).readEvents),
 	newMCPReadTool("get_event", db.AccessTokenScopeEvents,
 		"Get an event with the complete values of its changed fields.",
 		(*mcpCaller).getEvent),
 	newMCPWriteTool("create_record",
-		"Create a record. The result is a summary like in query_records.", false,
+		"Create a record, the fields left out of data take their default values. The result is a summary like in query_records.", false,
 		(*mcpCaller).createRecord),
 	newMCPWriteTool("update_record",
 		"Change some fields of a record, the fields not in data keep their values. The result is a summary like in query_records.", true,
@@ -61,6 +69,26 @@ var mcpTools = []mcpTool{
 	newMCPWriteTool("add_comment",
 		"Comment on a record as yourself, or reply to a comment. The people and the bots you mention are told.", false,
 		(*mcpCaller).addComment),
+	newMCPWriteTool("write_report",
+		"Report on a task you work on, as a comment on its record. In a table of agent tasks it also updates the stage, the latest report and the outcome, so do not write those fields yourself. "+
+			"Report progress sparingly: people read the board to find what needs them.", false,
+		(*mcpCaller).writeReport).forBots(),
+	newMCPWriteTool("ask_question",
+		"Ask the people one concrete question which you can not go on without, with the answers to choose from. The record has one pending question at most: a new one replaces it, "+
+			"and in a table of agent tasks the task waits for the answer. Someone answers with a reply: it comes as a comment.created event with answers and your ID in addressed, "+
+			"or read the question again with get_timeline_item.", false,
+		(*mcpCaller).askQuestion).forBots(),
+	newMCPWriteTool("close_question",
+		"Close your pending question: withdraw it when you no longer need the answer, or pass the reply if someone answered with a text instead of an option.", false,
+		(*mcpCaller).closeQuestion).forBots(),
+	newMCPReadTool("list_credentials", db.AccessTokenScopeRead,
+		"List the credentials of a project which you can send HTTP requests with, and the hosts and the methods they are for. You never see the credentials themselves.",
+		(*mcpCaller).listCredentials).forBots(),
+	newMCPTool("send_http_request", db.AccessTokenScopeWrite,
+		"Send an HTTP request to a service with a credential from list_credentials, which is added for you. Tell the record you do it for: every request is recorded. "+
+			"Redirects are not followed, and the credential is replaced by *** in the response. With an error the service may still have carried out the request: check before you send it again.",
+		&mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: lo.ToPtr(true), OpenWorldHint: lo.ToPtr(true)},
+		onceMCP("send_http_request", (*mcpCaller).sendHTTPRequest)).forBots(),
 }
 
 // mcpPageSize is the number of the projects or the tables of a page.
@@ -211,12 +239,22 @@ type mcpField struct {
 	Label string `json:"label"`
 	// Type determines how a tool should interpret the field's values.
 	Type string `json:"type"`
-	// ReadOnly marks the formula and system fields.
+	// ReadOnly marks formula and system fields and fields the token cannot write.
 	ReadOnly bool `json:"readOnly,omitempty"`
+	// Writers are the kinds of the writers a field is restricted to.
+	Writers []db.WriterKind `json:"writers,omitempty"`
 	// Generated marks the fields whose values are written by a field shortcut.
 	Generated bool `json:"generated,omitempty"`
-	// Multiple allows more than one user in a member field.
+	// Role is the part of the field in a table of agent tasks.
+	Role db.FieldRole `json:"role,omitempty"`
+	// Multiple allows more than one user in a member field, or more than one record in a relation field.
 	Multiple bool `json:"multiple,omitempty"`
+	// BotsOnly only allows the bots in a member field.
+	BotsOnly bool `json:"botsOnly,omitempty"`
+	// LinkedTableUID identifies the table linked by a relation field.
+	LinkedTableUID string `json:"linkedTableUID,omitempty"`
+	// TwoWay reports whether the linked table has a field linking back.
+	TwoWay bool `json:"twoWay,omitempty"`
 	// Format is how the web app displays the numbers and the dates.
 	Format string `json:"format,omitempty"`
 	// Options are the choices available for a select field.
@@ -238,19 +276,30 @@ func (c *mcpCaller) getTableSchema(in mcpTableInput) (interface{}, error) {
 		return nil, errors.Wrap(err, "list fields")
 	}
 	return mcpTableSchema{
-		Table:  mcpTable{UID: table.UID, Name: table.Name},
-		Fields: lo.Map(fields, func(f *db.SLField, _ int) mcpField { return toMCPField(f) }),
+		Table: mcpTable{UID: table.UID, Name: table.Name},
+		Fields: lo.Map(fields, func(f *db.SLField, _ int) mcpField {
+			return toMCPField(f, lo.Ternary(c.user.IsBot(), db.WriterBot, db.WriterHuman))
+		}),
 	}, nil
 }
 
-func toMCPField(f *db.SLField) mcpField {
+func toMCPField(f *db.SLField, kind db.WriterKind) mcpField {
 	field := mcpField{
 		UID:       f.UID,
 		Label:     f.Label,
 		Type:      string(f.Type),
-		ReadOnly:  f.Type.IsSystem() || f.Type == db.FormulaFieldType,
+		ReadOnly:  f.Type.IsSystem() || f.Type == db.FormulaFieldType || !f.WritableBy(kind),
+		Writers:   f.Writers,
 		Generated: f.Shortcut != nil,
-		Multiple:  f.Type == db.MemberFieldType && db.MemberMultiple(f),
+		Role:      f.Role,
+	}
+	if f.Type == db.MemberFieldType {
+		member := db.MemberOf(f)
+		field.Multiple, field.BotsOnly = member.Multiple, member.BotsOnly
+	}
+	if f.Type == db.RelationFieldType {
+		relation := db.RelationOf(f)
+		field.Multiple, field.LinkedTableUID, field.TwoWay = relation.Multiple, relation.TableUID, relation.TwoWay
 	}
 	metadata, _ := f.Metadata.Data().(map[string]interface{})
 	field.Format, _ = metadata["format"].(string)
@@ -330,9 +379,18 @@ type mcpQueryRecordsInput struct {
 }
 
 type mcpFilter struct {
+	mcpCondition
+	Or []mcpCondition `json:"or,omitempty" jsonschema:"Alternatives, the condition is met if it or any of them is"`
+}
+
+type mcpCondition struct {
 	FieldUID  string             `json:"fieldUID"`
-	Operation db.FilterOperation `json:"operation" jsonschema:"like finds a part of a text. For multi_select and member fields eq and in mean contains"`
-	Value     string             `json:"value,omitempty" jsonschema:"A single value, or for in and nin a JSON array such as [\"a\",\"b\"]. Dates are RFC 3339, users are IDs or @me for yourself. Leave it out for empty and not_empty"`
+	Operation db.FilterOperation `json:"operation" jsonschema:"like finds a part of a text, long_text or url. For multi_select, member and relation fields eq and in mean contains"`
+	Value     string             `json:"value,omitempty" jsonschema:"A single value, or for in and nin a JSON array such as [\"a\",\"b\"]. Dates are RFC 3339, users are IDs or @me for yourself, relations are record UIDs. Leave it out for empty and not_empty"`
+}
+
+func (c mcpCondition) filter() db.QuerySLRecordsFilter {
+	return db.QuerySLRecordsFilter{FieldUID: c.FieldUID, Operation: c.Operation, Value: c.Value}
 }
 
 type mcpSort struct {
@@ -361,7 +419,9 @@ func (c *mcpCaller) queryRecords(in mcpQueryRecordsInput) (interface{}, error) {
 	offset := max(in.Offset, 0)
 	records, total, err := db.SLRecords.Query(c.ctx, table.ID, db.QuerySLRecordsOptions{
 		Filter: lo.Map(in.Filter, func(f mcpFilter, _ int) db.QuerySLRecordsFilter {
-			return db.QuerySLRecordsFilter{FieldUID: f.FieldUID, Operation: f.Operation, Value: f.Value}
+			filter := f.filter()
+			filter.Or = lo.Map(f.Or, func(c mcpCondition, _ int) db.QuerySLRecordsFilter { return c.filter() })
+			return filter
 		}),
 		Order: lo.Map(in.Order, func(s mcpSort, _ int) db.QuerySLRecordsSort {
 			return db.QuerySLRecordsSort{FieldUID: s.FieldUID, Order: string(s.Order)}
@@ -420,6 +480,7 @@ func (c *mcpCaller) getRecordTimeline(in mcpTimelineInput) (interface{}, error) 
 		return nil, i18n.Errorf("record::invalid_cursor")
 	}
 	reader := &timelineReader{
+		DB:      c.db,
 		Project: project,
 		Table:   table,
 		Record:  record,
@@ -461,11 +522,27 @@ func (c *mcpCaller) getTimelineItem(in mcpTimelineItemInput) (interface{}, error
 	return collab.NewComment(record.UID, comment), nil
 }
 
+type mcpReferenceInput struct {
+	Link string `json:"link" jsonschema:"The link, with its record and ref parameters"`
+}
+
+func (c *mcpCaller) getReference(in mcpReferenceInput) (interface{}, error) {
+	references, err := resolveReferences(c.ctx, c.db, []string{in.Link})
+	if err != nil {
+		return nil, err
+	}
+	if len(references) == 0 {
+		return nil, i18n.Errorf("record::reference_not_found")
+	}
+	return references[0], nil
+}
+
 type mcpReadEventsInput struct {
 	mcpProjectInput
 	After       string   `json:"after,omitempty" jsonschema:"next of the previous read, or the cursor of an event"`
 	Types       []string `json:"types,omitempty" jsonschema:"Event types such as record.created, or record.* and comment.*, all if absent"`
 	Tables      []string `json:"tables,omitempty" jsonschema:"UIDs of the tables, all if absent"`
+	Mine        bool     `json:"mine,omitempty" jsonschema:"Only what is addressed to you or about the tasks you work on, only for bots"`
 	ExcludeSelf bool     `json:"excludeSelf,omitempty" jsonschema:"Leave out what you did yourself"`
 	Limit       mcpLimit `json:"limit,omitempty" jsonschema:"Number of events, 20 by default"`
 }
@@ -486,6 +563,12 @@ func (c *mcpCaller) readEvents(in mcpReadEventsInput) (interface{}, error) {
 	}
 	if q.TableIDs, err = eventTableIDs(c.ctx, project, in.Tables); err != nil {
 		return nil, err
+	}
+	if in.Mine {
+		if !c.user.IsBot() {
+			return nil, i18n.Errorf("events::not_an_agent")
+		}
+		q.BotID = c.user.ID
 	}
 	if in.ExcludeSelf {
 		q.ExcludeUserID = c.user.ID
@@ -539,7 +622,7 @@ func (c *mcpCaller) getEvent(in mcpEventInput) (interface{}, error) {
 
 type mcpCreateRecordInput struct {
 	mcpTableInput
-	Data map[string]interface{} `json:"data" jsonschema:"Values by field UID: text is a string, number a number (0.5 is 50%), checkbox a boolean, datetime an RFC 3339 string, single_select an option UID, multi_select an array of option UIDs, member an array of user IDs, attachment an array of attachments already in the project. The fields left out are empty"`
+	Data map[string]interface{} `json:"data" jsonschema:"Values by field UID: text is a string, long_text a Markdown string, number a number (0.5 is 50%), checkbox a boolean, datetime an RFC 3339 string, single_select an option UID, multi_select an array of option UIDs, member an array of user IDs, url an object {\"url\": \"https://…\", \"title\": \"optional\"} or just the address, relation an array of record UIDs of linkedTableUID, attachment an array of attachments already in the project"`
 	mcpWriteKey
 }
 
@@ -550,7 +633,7 @@ func (c *mcpCaller) createRecord(in mcpCreateRecordInput) (mcpWrite, error) {
 	}
 	return func(ctx context.Context) (interface{}, error) {
 		return c.writeRecord(ctx, project, table, func(b *collab.Batch) (*db.SLRecord, error) {
-			return b.CreateRecord(table, in.Data)
+			return b.CreateRecordWithDefaults(table, in.Data)
 		})
 	}, nil
 }
@@ -568,10 +651,7 @@ func (c *mcpCaller) updateRecord(in mcpUpdateRecordInput) (mcpWrite, error) {
 	}
 	return func(ctx context.Context) (interface{}, error) {
 		return c.writeRecord(ctx, project, table, func(b *collab.Batch) (*db.SLRecord, error) {
-			return b.UpdateRecord(table, record.UID, func(current map[string]interface{}) map[string]interface{} {
-				maps.Copy(current, in.Data)
-				return current
-			})
+			return patchRecord(b, table, record.UID, in.Data)
 		})
 	}, nil
 }
@@ -621,8 +701,174 @@ func (c *mcpCaller) addComment(in mcpAddCommentInput) (mcpWrite, error) {
 		if err != nil {
 			return nil, err
 		}
-		summary := mcpComment{Comment: comment}
-		summary.Body, summary.Truncated = eventstream.TruncateText(comment.Body, eventstream.SummaryLength)
-		return summary, nil
+		return newMCPComment(comment), nil
+	}, nil
+}
+
+func newMCPComment(comment *collab.Comment) mcpComment {
+	summary := mcpComment{Comment: comment}
+	summary.Body, summary.Truncated = eventstream.TruncateText(comment.Body, eventstream.SummaryLength)
+	return summary
+}
+
+type mcpWriteReportInput struct {
+	mcpRecordInput
+	Status  db.ReportStatus `json:"status" jsonschema:"progress: you go on working. waiting: nothing to do until something else happens, such as a CI run. ready: the result is ready for a person to review. blocked or failed: you can not go on without a person. ended: the task is over"`
+	Body    string          `json:"body" jsonschema:"What is done, or what you need from a person: Markdown text of at most 10000 characters, but the shorter the better. Mention a member as <@ID>"`
+	Outcome db.TaskOutcome  `json:"outcome,omitempty" jsonschema:"How the task ended, only with the status ended: completed by default, merged or closed for its pull request, stopped by a person, or dropped if there was nothing to do"`
+	URL     string          `json:"url,omitempty" jsonschema:"Web address of the details, such as a pull request"`
+	mcpWriteKey
+}
+
+func (c *mcpCaller) writeReport(in mcpWriteReportInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		report := db.CommentReport{Status: in.Status, Outcome: in.Outcome, URL: in.URL}
+		comment, err := c.hub.CreateReport(ctx, project, table, record, collab.Origin{UserID: c.user.ID}, in.Body, report)
+		if err != nil {
+			return nil, err
+		}
+		return newMCPComment(comment), nil
+	}, nil
+}
+
+type mcpAskQuestionInput struct {
+	mcpRecordInput
+	Question     string              `json:"question" jsonschema:"The question in Markdown, with what one needs to know to decide"`
+	Options      []mcpQuestionOption `json:"options" jsonschema:"2 to 5 answers to choose from"`
+	Multiple     bool                `json:"multiple,omitempty" jsonschema:"Allow more than one option"`
+	AllowText    bool                `json:"allowText,omitempty" jsonschema:"Allow a text besides the options"`
+	AskedUserIDs []int64             `json:"askedUserIds,omitempty" jsonschema:"IDs of the members who can answer, anyone in the project if absent"`
+	Deadline     string              `json:"deadline,omitempty" jsonschema:"When you need the answer, an RFC 3339 time. It is only shown to the people"`
+	mcpWriteKey
+}
+
+type mcpQuestionOption struct {
+	ID          string `json:"id,omitempty" jsonschema:"Unique in the question, the position from 1 if absent"`
+	Title       string `json:"title" jsonschema:"Text of the button, at most 100 characters"`
+	Description string `json:"description,omitempty" jsonschema:"What choosing it means"`
+}
+
+func (c *mcpCaller) askQuestion(in mcpAskQuestionInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	question := db.AttentionInput{
+		Options:      lo.Map(in.Options, func(o mcpQuestionOption, _ int) db.AttentionOption { return db.AttentionOption(o) }),
+		Multiple:     in.Multiple,
+		AllowText:    in.AllowText,
+		AskedUserIDs: in.AskedUserIDs,
+	}
+	if in.Deadline != "" {
+		deadline, err := time.Parse(time.RFC3339, in.Deadline)
+		if err != nil {
+			return nil, errors.Wrapf(db.ErrInvalidAttention, "deadline %q is not an RFC 3339 time", in.Deadline)
+		}
+		question.Deadline = &deadline
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		comment, err := c.hub.Ask(ctx, project, table, record, collab.Origin{UserID: c.user.ID}, in.Question, question)
+		if err != nil {
+			return nil, err
+		}
+		return newMCPComment(comment), nil
+	}, nil
+}
+
+type mcpCloseQuestionInput struct {
+	mcpRecordInput
+	QuestionID int64 `json:"questionId" jsonschema:"ID of the question, the number after comment: in the timeline"`
+	AnswerID   int64 `json:"answerId,omitempty" jsonschema:"ID of the reply with the answer, leave it out to withdraw the question"`
+	mcpWriteKey
+}
+
+func (c *mcpCaller) closeQuestion(in mcpCloseQuestionInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		comment, err := c.hub.CloseAttention(ctx, project, table, record, collab.Origin{UserID: c.user.ID}, in.QuestionID, in.AnswerID)
+		if err != nil {
+			return nil, err
+		}
+		return newMCPComment(comment), nil
+	}, nil
+}
+
+// mcpCredential is a credential which the bot can use.
+type mcpCredential struct {
+	// UID identifies the credential when sending a request.
+	UID string `json:"uid"`
+	// Name is the display name of the credential.
+	Name string `json:"name"`
+	// Hosts include their subdomains.
+	Hosts []string `json:"hosts"`
+	// Methods are the HTTP methods permitted for this credential.
+	Methods []string `json:"methods"`
+}
+
+type mcpCredentials struct {
+	Credentials []mcpCredential `json:"credentials"`
+}
+
+func (c *mcpCaller) listCredentials(in mcpProjectInput) (interface{}, error) {
+	project, err := c.project(in.ProjectUID, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	list, err := db.Credentials.List(c.ctx, project.ID, workflow.CredentialTypeHTTP)
+	if err != nil {
+		return nil, errors.Wrap(err, "list credentials")
+	}
+	out := mcpCredentials{Credentials: []mcpCredential{}}
+	for _, item := range list {
+		var config workflow.HTTPCredential
+		if err := json.Unmarshal(item.Data, &config); err == nil && lo.Contains(config.Bots, c.user.ID) {
+			out.Credentials = append(out.Credentials, mcpCredential{UID: item.UID, Name: item.Name, Hosts: config.HostList(), Methods: config.Methods})
+		}
+	}
+	return out, nil
+}
+
+// maxMCPResponse is the size of the response body given to the model, the REST API returns more.
+const maxMCPResponse = 32 << 10
+
+type mcpSendRequestInput struct {
+	mcpRecordInput
+	CredentialUID string            `json:"credentialUID" jsonschema:"UID of the credential, from list_credentials"`
+	Method        string            `json:"method,omitempty" jsonschema:"GET by default"`
+	URL           string            `json:"url" jsonschema:"The complete address"`
+	Headers       map[string]string `json:"headers,omitempty" jsonschema:"Headers besides the credential, such as Accept"`
+	Body          string            `json:"body,omitempty" jsonschema:"Text of the request, such as JSON"`
+	mcpWriteKey
+}
+
+func (c *mcpCaller) sendHTTPRequest(in mcpSendRequestInput) (mcpWrite, error) {
+	project, table, record, err := c.record(in.mcpRecordInput, db.ProjectRoleEditor)
+	if err != nil {
+		return nil, err
+	}
+	credential, err := db.Credentials.GetByUID(c.ctx, in.CredentialUID)
+	if errors.Is(err, db.ErrCredentialNotFound) || (err == nil && credential.ProjectID != project.ID) {
+		return nil, i18n.Errorf("credential::not_found")
+	} else if err != nil {
+		return nil, errors.Wrap(err, "get credential")
+	}
+	send, err := prepareCredentialRequest(c.ctx, c.user, project, credentialTask{table, record}, credential, workflow.ProxyRequest{Method: in.Method, URL: in.URL, Headers: in.Headers, Body: in.Body})
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (interface{}, error) {
+		response, err := send(ctx)
+		if err != nil {
+			return nil, err
+		}
+		response.Cut(maxMCPResponse)
+		return response, nil
 	}, nil
 }

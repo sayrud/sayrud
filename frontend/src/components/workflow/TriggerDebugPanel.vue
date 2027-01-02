@@ -9,10 +9,11 @@ import CodeEditor from '@/components/common/CodeEditor.vue'
 import TraceList from '@/components/workflow/TraceList.vue'
 import { useDebugSplit } from '@/composables/useDebugSplit'
 import { useWorkflowEditorStore } from '@/stores/workflowEditor'
-import type { SelectOption, SLRecord } from '@/types/bitable'
+import type { SLRecord } from '@/types/bitable'
 import type { DebugResult, RunStatus, WorkflowSpec, WorkflowTraceStep } from '@/types/workflow'
-import { memberNames } from '@/utils/directory'
-import { needsTable, triggerMetaOf } from '@/utils/workflow'
+import { TableContext } from '@/utils/engine'
+import { recordTitle } from '@/utils/recordTitle'
+import { isUnfinished, needsTable, triggerMetaOf } from '@/utils/workflow'
 
 const emit = defineEmits<{ close: []; openRuns: [] }>()
 const { t } = useI18n()
@@ -51,18 +52,8 @@ async function loadRecords() {
 }
 watch(tableUID, () => void loadRecords(), { immediate: true })
 
-/** Display name of a record: the value of its first field; select fields show option names. */
-function recordLabel(r: SLRecord) {
-  const field = table.value?.fields[0]
-  const v = field ? r.data[field.uid] : undefined
-  if (field && field.type === 'member') return memberNames(v) || r.uid
-  if (field && (field.type === 'single_select' || field.type === 'multi_select')) {
-    const options = (field.metadata as { options?: SelectOption[] }).options ?? []
-    const names = (Array.isArray(v) ? v : [v]).map((uid) => options.find((o) => o.uid === uid)?.name).filter(Boolean)
-    return names.join(', ') || r.uid
-  }
-  return v === undefined || v === null || v === '' ? r.uid : String(v)
-}
+const tableContext = computed(() => new TableContext(table.value?.fields ?? []))
+const recordLabel = (r: SLRecord) => recordTitle(tableContext.value, r) || r.uid
 
 /** Polls started before the latest stopPolling are dropped, including requests that are already in flight. */
 let pollSeq = 0
@@ -84,11 +75,12 @@ function poll(runUID: string, attempt = 0, seq = pollSeq) {
       const run = await workflowsApi.run(store.projectUID, store.workflow!.uid, runUID)
       if (seq !== pollSeq) return
       liveStatus.value = run.status
-      if (run.status === 'succeeded' || run.status === 'failed') {
+      if (run.status === 'succeeded' || run.status === 'failed' || run.status === 'waiting') {
         if (result.value) result.value = { ...result.value, trace: run.trace ?? [], durationMs: run.durationMs }
         liveError.value = run.error?.message ?? ''
         showTrace(run.trace ?? [])
-        return
+        // The answer or the report may take days, the run history has the rest.
+        if (run.status !== 'waiting') return
       }
     } catch {
       // Keep polling on network errors.
@@ -124,6 +116,7 @@ const status = computed<RunStatus | null>(() => liveStatus.value ?? (result.valu
 const STATUS: Record<RunStatus, { color: string; label: () => string }> = {
   queued: { color: 'gray', label: () => t('workflow.runs.queued') },
   running: { color: 'arcoblue', label: () => t('workflow.runs.running') },
+  waiting: { color: 'orangered', label: () => t('workflow.runs.waiting') },
   succeeded: { color: 'green', label: () => t('workflow.runs.succeeded') },
   failed: { color: 'red', label: () => t('workflow.runs.failed') },
   rejected: { color: 'orange', label: () => t('workflow.runs.rejected') },
@@ -193,7 +186,7 @@ const resultTab = ref<'trace' | 'input'>('trace')
         <template v-if="result && status">
           <div class="res-status">
             <a-tag :color="STATUS[status].color">{{ STATUS[status].label() }}</a-tag>
-            <span v-if="status !== 'queued' && status !== 'running'" class="res-meta">{{ t('workflow.debug.duration', { ms: result.durationMs }) }}</span>
+            <span v-if="!isUnfinished(status)" class="res-meta">{{ t('workflow.debug.duration', { ms: result.durationMs }) }}</span>
             <a-tag v-if="result.runUID === 'dry'" size="small" color="gray">{{ t('workflow.debug.rolledBack') }}</a-tag>
             <a-button v-else size="mini" type="text" @click="emit('openRuns')">
               <template #icon><History :size="12" /></template>

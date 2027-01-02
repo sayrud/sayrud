@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Message, Modal } from '@arco-design/web-vue'
-import { ArrowLeftRight, Check, CircleAlert, CircleCheck, CircleX, Copy, Ellipsis, GitFork, ListChecks, PencilLine, Trash2, Zap } from '@lucide/vue'
+import { ArrowLeftRight, Check, CircleAlert, CircleCheck, CircleX, Copy, Ellipsis, GitFork, Hourglass, ListChecks, PencilLine, Trash2, Zap } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -65,6 +65,11 @@ const selected = computed(() => {
   return s.kind === kind.value
 })
 const trace = computed(() => (props.step ? store.lastTrace.get(props.step.id) : undefined))
+const lastRun = computed(() => {
+  if (trace.value?.status === 'failed') return { icon: CircleX, text: trace.value.error || t('workflow.node.lastRunFailed') }
+  if (trace.value?.status === 'waiting') return { icon: Hourglass, text: t('workflow.runs.waiting') }
+  return { icon: CircleCheck, text: t('workflow.node.lastRunSucceeded') }
+})
 
 const triggerMeta = computed(() => triggerMetaOf(store.spec!.trigger.type))
 const api = computed(() => apiOf(store.spec!))
@@ -245,8 +250,8 @@ function remove() {
             </template>
             <span class="badge issue"><CircleAlert :size="15" /></span>
           </a-tooltip>
-          <a-tooltip v-else-if="trace" :content="trace.status === 'failed' ? trace.error || t('workflow.node.lastRunFailed') : t('workflow.node.lastRunSucceeded')">
-            <span class="badge" :class="trace.status"><component :is="trace.status === 'failed' ? CircleX : CircleCheck" :size="15" /></span>
+          <a-tooltip v-else-if="trace" :content="lastRun.text">
+            <span class="badge" :class="trace.status"><component :is="lastRun.icon" :size="15" /></span>
           </a-tooltip>
         </div>
 
@@ -423,6 +428,9 @@ function remove() {
 }
 .badge.succeeded {
   color: var(--color-success);
+}
+.badge.waiting {
+  color: rgb(var(--orange-6));
 }
 /* Action buttons float above the card's top-right corner and only show on hover or while the menu is open; the bottom padding bridges to the card so they don't disappear while moving the mouse. */
 .node-toolbar {

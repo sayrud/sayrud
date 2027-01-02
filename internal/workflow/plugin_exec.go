@@ -44,15 +44,18 @@ func pluginImpl(stepType string) (moduleImpl, bool) {
 
 // pluginBranch requires an explicit boolean so malformed results never select a branch.
 func pluginBranch(step *Step, output interface{}) (string, error) {
-	p := plugins.get(step.Type)
-	if p == nil || p.manifest.Branches == nil {
+	key := waitBranches[step.Type]
+	if p := plugins.get(step.Type); p != nil && p.manifest.Branches != nil {
+		key = p.manifest.Branches.Output
+	}
+	if key == "" {
 		return "", nil
 	}
 
 	values, _ := output.(map[string]interface{})
-	matched, ok := values[p.manifest.Branches.Output].(bool)
+	matched, ok := values[key].(bool)
 	if !ok {
-		return "", &ActionError{Message: "the branching node must return a boolean output: " + p.manifest.Branches.Output}
+		return "", &ActionError{Message: "the branching node must return a boolean output: " + key}
 	}
 	if matched {
 		return "then", nil

@@ -4,6 +4,7 @@ import { KeyRound, Network, Plug, ShieldCheck } from '@lucide/vue'
 import { computed, type Component } from 'vue'
 
 import aliyun from '@/assets/providers/aliyun.svg'
+import anthropic from '@/assets/providers/anthropic.svg'
 import awsDark from '@/assets/providers/aws-dark.svg'
 import aws from '@/assets/providers/aws.svg'
 import azure from '@/assets/providers/azure.svg'
@@ -57,6 +58,7 @@ const BRANDS: Record<string, { light: string; dark?: string; mask?: boolean }> =
   windows: { light: windows },
   keycloak: { light: keycloak },
   openai: { light: openai, mask: true },
+  anthropic: { light: anthropic, mask: true },
   deepseek: { light: deepseek },
   kimi: { light: kimi, mask: true },
   zhipu: { light: zhipu },

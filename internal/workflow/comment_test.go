@@ -62,7 +62,7 @@ func TestCommentTriggerAndStep(t *testing.T) {
 	human := f.addUser(t, "Human", db.UserKindHuman, 0)
 	bot := f.addUser(t, "Helper", db.UserKindBot, human.ID)
 	uid := f.create(t, map[string]interface{}{f.name.UID: "Ann"})
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(ctx, uid)
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(ctx, f.table.ID, uid)
 	require.NoError(t, err)
 
 	ackSpec := f.commentSpec(&CommentTrigger{AuthorKind: CommentAuthorHuman}, Step{
@@ -175,7 +175,7 @@ func TestCommentTriggerRejectsRecordFilters(t *testing.T) {
 	// The store fixture bypasses the API check, as with a revision published before this validation.
 	wf := f.publish(t, "Filtered", spec)
 	human := f.addUser(t, "Human", db.UserKindHuman, 0)
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(ctx, f.create(t, map[string]interface{}{}))
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(ctx, f.table.ID, f.create(t, map[string]interface{}{}))
 	require.NoError(t, err)
 	_, err = f.hub.CreateComment(ctx, f.project, f.table, record, collab.Origin{UserID: human.ID}, collab.CommentOptions{Body: "hello"})
 	require.NoError(t, err)
@@ -187,13 +187,15 @@ func TestCommentTriggerRevisionLoadErrors(t *testing.T) {
 	ctx := t.Context()
 	wf := f.publish(t, "Comment", f.commentSpec(nil, f.queryStep()))
 	human := f.addUser(t, "Human", db.UserKindHuman, 0)
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(ctx, f.create(t, map[string]interface{}{}))
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(ctx, f.table.ID, f.create(t, map[string]interface{}{}))
 	require.NoError(t, err)
 	post := func() error {
 		_, err := f.hub.CreateComment(ctx, f.project, f.table, record, collab.Origin{UserID: human.ID}, collab.CommentOptions{Body: "hello"})
 		return err
 	}
 
+	// Registering gorm callbacks is not concurrency-safe; wait for the background queries started by creating the record.
+	require.NoError(t, f.hub.WaitBackground(ctx))
 	readFails := true
 	require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register("test:revision_read", func(tx *gorm.DB) {
 		if readFails && tx.Statement.Table == "workflow_revisions" {

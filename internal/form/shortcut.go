@@ -20,7 +20,7 @@ type PreviewFieldShortcut struct {
 	// FieldUID is the UID of the field being edited or created.
 	FieldUID string `json:"fieldUID"`
 	// Type is the unsaved type of the field.
-	Type string `json:"type" enums:"text,single_select,multi_select,datetime,number,checkbox"`
+	Type string `json:"type" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,url"`
 	// Metadata is the unsaved metadata of the field, e.g. the options of the select fields.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
 	// Shortcut is the unsaved shortcut config of the field.

@@ -20,7 +20,7 @@ export const manifest = {
   description: { en: "Converts the selected field's text to uppercase.", "zh-CN": "将所选字段的文本转为大写。" },
   // Optional project website or support page.
   homepage: "",
-  // text | number | checkbox | datetime | single_select | multi_select
+  // text | long_text (Markdown) | number | checkbox | datetime | single_select | multi_select | url (an address or { url, title })
   resultType: "text",
   // Time limit of an execution in seconds, 1-300.
   timeout: 30,
@@ -50,7 +50,7 @@ export const manifest = {
 
 /**
  * params contains the configured form values keyed by field key; field references resolve to cell values.
- * Member fields resolve to the member names, created_by / updated_by to the writer names and created_at / updated_at to RFC 3339 times.
+ * Link fields resolve to their addresses, member fields to the member names, created_by / updated_by to the writer names and created_at / updated_at to RFC 3339 times.
  * context.fetch(url, options, credentialKey) requests an allowed host.
  * context.ai.complete({ prompt, system }) calls the global AI model when permissions.ai is true.
  * context.log(...values) writes execution logs without exposing stored secrets.

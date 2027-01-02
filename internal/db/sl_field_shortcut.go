@@ -48,11 +48,13 @@ func (s *FieldShortcut) Scan(src interface{}) error {
 // ShortcutHostFieldTypes are the field types which can have a shortcut, the formula values are not stored so it can not.
 var ShortcutHostFieldTypes = []SLFieldType{
 	TextFieldType,
+	LongTextFieldType,
 	NumberFieldType,
 	SingleSelectFieldType,
 	MultiSelectFieldType,
 	CheckboxFieldType,
 	DateTimeFieldType,
+	URLFieldType,
 }
 
 // CanHostShortcut reports whether the field type can have a shortcut.

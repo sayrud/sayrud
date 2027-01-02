@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { Message } from '@arco-design/web-vue'
 import { ArrowRight, Workflow } from '@lucide/vue'
-import dayjs from 'dayjs'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 import { historyApi, type RecordChange } from '@/api/comments'
+import { taskMetricsApi, type TaskMetrics } from '@/api/taskMetrics'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import FieldTypeIcon from '@/components/field/FieldTypeIcon.vue'
 import HistoryValue from '@/components/record/HistoryValue.vue'
@@ -14,9 +14,11 @@ import { useBaseStore } from '@/stores/base'
 import { useProjectWorkflowsStore } from '@/stores/projectWorkflows'
 import type { FieldType, SLRecord } from '@/types/bitable'
 import { userOf, workflowName } from '@/utils/directory'
+import { durationText } from '@/utils/duration'
+import { shortTime } from '@/utils/format'
 
 const props = defineProps<{ record: SLRecord }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const router = useRouter()
 const store = useBaseStore()
 const workflows = useProjectWorkflowsStore()
@@ -26,10 +28,20 @@ const nextCursor = ref(0)
 const loading = ref(false)
 const loadingMore = ref(false)
 let loadSeq = 0
+/** How much attention the agent task has taken, null for the other records. */
+const metrics = ref<TaskMetrics | null>(null)
 
 async function load(recordUID: string) {
   const seq = ++loadSeq
   loading.value = true
+  metrics.value = null
+  if (store.hasTasks) {
+    taskMetricsApi.record(store.project!.uid, store.activeTableUID, recordUID).then(
+      (data) => { if (seq === loadSeq) metrics.value = data },
+      // The history is what counts here.
+      () => undefined,
+    )
+  }
   try {
     const page = await historyApi.list(store.project!.uid, store.activeTableUID, recordUID)
     if (seq !== loadSeq) return
@@ -98,15 +110,13 @@ function workflowLink(e: RecordChange) {
   const wf = id && store.canEdit ? workflows.list.find((w) => w.id === id) : undefined
   return wf ? { name: 'base-workflow', params: { projectUID: store.project?.uid, workflowUID: wf.uid } } : undefined
 }
-
-function time(at: string) {
-  const d = dayjs(at)
-  return d.format(d.isSame(dayjs(), 'year') ? 'MM/DD HH:mm' : 'YYYY/MM/DD HH:mm')
-}
 </script>
 
 <template>
   <div class="history">
+    <div v-if="metrics" class="metrics text-desc">
+      {{ t('taskMetrics.recordLine', { duration: durationText(metrics.durationSeconds, locale), waiting: durationText(metrics.waitingSeconds, locale), interventions: metrics.interventions, sentBack: metrics.sentBack }) }}
+    </div>
     <div v-if="loading && !entries.length" class="state"><a-spin /></div>
     <div v-else-if="!entries.length" class="state"><a-empty :description="t('history.empty')" /></div>
     <a-timeline v-else class="timeline">
@@ -127,7 +137,7 @@ function time(at: string) {
           <span v-else class="actor" :class="{ workflow: e.actor?.workflowId, unknown: !e.actor }">{{ actorName(e) }}</span>
           <a-tag v-if="e.actor?.workflowId" size="small" color="purple" :bordered="false">{{ t('comments.workflow') }}</a-tag>
           <a-tag v-else-if="userOf(e.actor?.userId ?? 0)?.user.isBot" size="small" color="arcoblue" :bordered="false">{{ t('member.bot') }}</a-tag>
-          <span class="time">{{ time(e.createdAt) }}</span>
+          <span class="time">{{ shortTime(e.createdAt) }}</span>
         </div>
         <div v-if="e.kind === 'created'" class="desc">{{ t('history.created') }}</div>
         <div v-else-if="e.kind === 'deleted'" class="desc">{{ t('history.deleted') }}</div>
@@ -152,6 +162,9 @@ function time(at: string) {
 </template>
 
 <style scoped>
+.metrics {
+  padding: 0 0 12px;
+}
 .history {
   padding: 4px 0 8px;
 }

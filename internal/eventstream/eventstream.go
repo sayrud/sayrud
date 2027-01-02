@@ -1,4 +1,4 @@
-// Package eventstream reads the event stream of the projects for the API and the webhooks: the cursors, the filters and the rendering.
+// Package eventstream reads the event stream of the projects for the API: the cursors, the filters and the rendering. It also deletes the expired events.
 package eventstream
 
 import (
@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -96,7 +95,7 @@ func ParseTypes(filter string) ([]string, error) {
 		if item == "" {
 			continue
 		}
-		matched, err := MatchTypes(item)
+		matched, err := matchTypes(item)
 		if err != nil {
 			return nil, err
 		}
@@ -105,8 +104,8 @@ func ParseTypes(filter string) ([]string, error) {
 	return lo.Uniq(types), nil
 }
 
-// MatchTypes returns the defined types of the type or the prefix pattern.
-func MatchTypes(pattern string) ([]string, error) {
+// matchTypes returns the defined types of the type or the prefix pattern.
+func matchTypes(pattern string) ([]string, error) {
 	if prefix, ok := strings.CutSuffix(pattern, ".*"); ok {
 		matched := lo.Filter(db.ProjectEventTypes, func(t string, _ int) bool { return strings.HasPrefix(t, prefix+".") })
 		if len(matched) == 0 {
@@ -130,6 +129,8 @@ type Query struct {
 	Types []string
 	// TableIDs identify the tables to include. An empty list matches all tables.
 	TableIDs []int64
+	// BotID only reads the events addressed to the bot or about its tasks, 0 for all.
+	BotID int64
 	// ExcludeUserID excludes the events written by the user.
 	ExcludeUserID int64
 	// Limit caps the number of matching events returned by one read.
@@ -175,6 +176,7 @@ func Read(ctx context.Context, store db.ProjectEventsStore, projectID int64, q Q
 		Until:         until,
 		Types:         q.Types,
 		TableIDs:      q.TableIDs,
+		BotID:         q.BotID,
 		ExcludeUserID: q.ExcludeUserID,
 		Limit:         q.Limit,
 	})
@@ -265,7 +267,18 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 			return nil, errors.Wrap(err, "list users")
 		}
 	}
-	directory := routeutil.NewDirectory(users, nil, nil)
+	directory := routeutil.NewDirectory(users, nil, nil).WithRecords(ctx, r.DB, r.Project.ID)
+	links := map[*db.SLField][]json.RawMessage{}
+	for i, e := range events {
+		for _, c := range datas[i].Changes {
+			if field := fields[e.TableID][c.FieldUID]; field != nil && c.FieldType == db.RelationFieldType {
+				links[field] = append(links[field], json.RawMessage(c.OldValue), json.RawMessage(c.NewValue))
+			}
+		}
+	}
+	if err := directory.PreloadLinks(links); err != nil {
+		return nil, err
+	}
 	comments := map[int64]*db.SLRecordComment{}
 	if commentIDs = lo.Uniq(commentIDs); len(commentIDs) > 0 {
 		var list []*db.SLRecordComment
@@ -294,6 +307,7 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 			Addressed: lo.Ternary(e.Addressed == nil, []int64{}, []int64(e.Addressed)),
 		}
 		data := datas[i]
+		item.Agents = data.Agents
 		var summary string
 		switch e.Type {
 		case db.EventRecordCreated, db.EventRecordUpdated, db.EventRecordDeleted:
@@ -323,11 +337,13 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 			default:
 				summary = strings.Join(texts, "; ")
 			}
-		case db.EventCommentCreated, db.EventCommentUpdated, db.EventCommentDeleted:
+		case db.EventCommentCreated, db.EventCommentUpdated, db.EventCommentDeleted, db.EventAttentionResolved:
 			item.Ref = fmt.Sprintf("/projects/%s/tables/%s/records/%s/comments/%d", r.Project.UID, e.TableUID, e.RecordUID, e.CommentID)
 			comment := &dto.EventComment{ID: e.CommentID, RootID: data.RootID, ReplyToID: data.ReplyToID, Kind: data.Kind, Mentions: []dto.Mention{}, Deleted: true}
 			if c, ok := comments[e.CommentID]; ok {
+				content := c.Content()
 				comment.Kind, comment.EditedAt, comment.Deleted = string(c.Kind), c.EditedAt, c.DeletedAt != nil
+				comment.Report, comment.Attention, comment.Answers = content.Report, content.Attention, content.Answers
 				for _, m := range c.Mentions {
 					comment.Mentions = append(comment.Mentions, dto.Mention{UserID: m.UserID, IsBot: m.IsBot})
 				}
@@ -340,7 +356,19 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 			} else if comment.Deleted {
 				summary = r.Tr("events::summary_comment_unavailable")
 			}
+			if data.Attention != nil {
+				item.Attention = &dto.EventAttention{Status: string(data.Attention.Status), AnswerID: data.Attention.AnswerID}
+			}
 			item.Comment = comment
+		case db.EventRecordAction:
+			item.Ref = fmt.Sprintf("/projects/%s/tables/%s/records/%s", r.Project.UID, e.TableUID, e.RecordUID)
+			if a := data.Action; a != nil {
+				item.Action = &dto.EventAction{FieldUID: a.FieldUID, FieldLabel: a.FieldLabel, ActionUID: a.ActionUID, Name: a.Name}
+				if a.Value != nil {
+					item.Action.Value, _ = json.Marshal(a.Value)
+				}
+				summary = lo.Ternary(a.ActionUID != "", r.Tr("events::summary_action", a.Name), r.Tr("events::summary_value", a.FieldLabel, a.Name))
+			}
 		case db.EventTableDeleted:
 			item.Table = &dto.EventTable{Name: data.TableName}
 			summary = r.Tr("events::summary_table_deleted", data.TableName)
@@ -351,15 +379,4 @@ func (r *Renderer) Render(ctx context.Context, events []*db.ProjectEvent) ([]*dt
 		out[i] = item
 	}
 	return out, nil
-}
-
-// SortedTypes returns the types in the canonical order.
-func SortedTypes(types []string) []string {
-	order := map[string]int{}
-	for i, t := range db.ProjectEventTypes {
-		order[t] = i
-	}
-	out := lo.Uniq(types)
-	sort.Slice(out, func(i, j int) bool { return order[out[i]] < order[out[j]] })
-	return out
 }

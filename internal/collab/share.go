@@ -54,6 +54,7 @@ func sharedTableAllowed(ctx context.Context, root *db.SLTable, tableUID string) 
 func PrepareSharedMetadata(metadata map[string]interface{}) map[string]interface{} {
 	metadata = maps.Clone(metadata)
 	delete(metadata, "optionsReference")
+	delete(metadata, "actions")
 	return metadata
 }
 
@@ -133,7 +134,7 @@ func (c *Client) sharedMessage(ctx context.Context, raw []byte) ([]byte, bool) {
 		}
 		return newMessage(MessageMembers, 0, membersData{Members: members}), true
 
-	case MessageShortcutJobs, MessageCommentChanged, MessageMentioned:
+	case MessageShortcutJobs, MessageCommentChanged, MessageRequestChanged:
 		return nil, true
 	}
 

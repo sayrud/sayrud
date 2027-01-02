@@ -133,6 +133,10 @@ func TestDetectType(t *testing.T) {
 		{cells("Note", "Note", "Note", "Note", "Note"), db.TextFieldType},
 		{cells("red, blue", "blue", "green、red", "red", "blue, green"), db.MultiSelectFieldType},
 		{cells("a", "b", "c", "d", "e"), db.TextFieldType},
+		{cells("https://a.example.com", "http://b.example.com/x,y", "www.example.com"), db.URLFieldType},
+		{cells("https://a.example.com", "https://b.example.com", "https://a.example.com", "https://b.example.com", "https://a.example.com"), db.URLFieldType},
+		{cells("https://a.example.com", "see https://b.example.com"), db.TextFieldType},
+		{cells("one line", "two\nlines"), db.LongTextFieldType},
 		{[]*Cell{nil, nil}, db.TextFieldType},
 	} {
 		assert.Equal(t, tc.want, DetectType(tc.cells), "%v", tc.cells)

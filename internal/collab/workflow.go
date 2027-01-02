@@ -3,6 +3,8 @@ package collab
 import (
 	"context"
 
+	"github.com/cockroachdb/errors"
+	"github.com/samber/lo"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
@@ -50,8 +52,49 @@ type WorkflowHooks interface {
 	RecordsChanged(ctx context.Context, tx *gorm.DB, project *db.Project, table *db.SLTable, origin Origin, events []RecordEvent) (int, error)
 	// CommentCreated enqueues runs for the comment in its write transaction and returns the number enqueued; returning an error rolls back the comment.
 	CommentCreated(ctx context.Context, tx *gorm.DB, project *db.Project, table *db.SLTable, origin Origin, event CommentEvent) (int, error)
+	// Resolved resumes the runs waiting for the answers and the reports in their write transaction, and returns the number resumed; returning an error rolls back the write.
+	Resolved(ctx context.Context, tx *gorm.DB, resolutions []Resolution) (int, error)
 	// RunsQueued is called after a transaction that enqueued runs commits.
 	RunsQueued()
+}
+
+// Resolution is what a workflow run may be waiting for: the end of a question, a report of a bot, or the deletion of the record.
+type Resolution struct {
+	// SLRecordID identifies the record a suspended workflow job is waiting on.
+	SLRecordID int64
+	// Comment is the question with how it ended, or the report; nil if the record or its table is deleted.
+	Comment *db.SLRecordComment
+}
+
+// resolveRuns hands what the runs may be waiting for in the events of the transaction to the workflows.
+func (h *Hub) resolveRuns(ctx context.Context, tx *gorm.DB, e *txEvents) error {
+	if h.workflows == nil || e == nil {
+		return nil
+	}
+	var resolutions []Resolution
+	for _, p := range e.pending {
+		switch {
+		case p.typ == db.EventRecordDeleted:
+			resolutions = append(resolutions, Resolution{SLRecordID: p.record.Record.ID})
+		case p.typ == db.EventTableDeleted:
+			// The records going with the table are not announced one by one.
+			ids, err := db.NewWorkflowJobsStore(tx).ListWaitingRecordIDs(ctx, p.table.ID)
+			if err != nil {
+				return errors.Wrap(err, "list records waited for")
+			}
+			for _, id := range ids {
+				resolutions = append(resolutions, Resolution{SLRecordID: id})
+			}
+		case p.typ == db.EventAttentionResolved, p.typ == db.EventCommentCreated && p.comment.Kind == db.SLRecordCommentKindReport:
+			resolutions = append(resolutions, Resolution{SLRecordID: p.comment.SLRecordID, Comment: p.comment})
+		}
+	}
+	if len(resolutions) == 0 {
+		return nil
+	}
+	n, err := h.workflows.Resolved(ctx, tx, resolutions)
+	e.queued = e.queued || n > 0
+	return errors.Wrap(err, "resume runs")
 }
 
 // SetWorkflowHooks connects the workflows, it must be called before serving.
@@ -77,6 +120,19 @@ func (h *Hub) recordsChanged(ctx context.Context, tx *gorm.DB, project *db.Proje
 	return n > 0, err
 }
 
+// tableChanged is recordsChanged for the changes of a table, which are handed over by who has written them: a workflow is not triggered by its own.
+func (h *Hub) tableChanged(ctx context.Context, tx *gorm.DB, project *db.Project, t *batchTable) (bool, error) {
+	queued := false
+	for _, group := range lo.PartitionBy(t.events, func(ev batchEvent) Origin { return ev.origin }) {
+		q, err := h.recordsChanged(ctx, tx, project, t.table, group[0].origin, lo.Map(group, func(ev batchEvent, _ int) RecordEvent { return ev.RecordEvent }))
+		if err != nil {
+			return false, err
+		}
+		queued = queued || q
+	}
+	return queued, nil
+}
+
 // runsQueued wakes up the workflow workers after committing.
 func (h *Hub) runsQueued(queued bool) {
 	if queued && h.workflows != nil {
@@ -88,7 +144,7 @@ func (h *Hub) runsQueued(queued bool) {
 // mutate writes the records with origin.Writer().
 func (h *Hub) MutateRecords(ctx context.Context, project *db.Project, table *db.SLTable, origin Origin, mutate func(tx *gorm.DB) ([]RecordEvent, error), scope func() DirtyScope) error {
 	queued := false
-	pending := newTxEvents(table.ProjectID)
+	pending := newWriteEvents(project, table, origin)
 	err := h.mutate(ctx, project, table, origin.Writer(), pending, func(tx *gorm.DB) error {
 		events, err := mutate(tx)
 		if err != nil {

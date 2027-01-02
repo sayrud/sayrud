@@ -22,7 +22,6 @@ import (
 	"github.com/wuhan005/sayrud/internal/observability/tracing"
 	"github.com/wuhan005/sayrud/internal/route/api"
 	"github.com/wuhan005/sayrud/internal/shortcut"
-	"github.com/wuhan005/sayrud/internal/webhook"
 	"github.com/wuhan005/sayrud/internal/workflow"
 )
 
@@ -47,9 +46,9 @@ type Options struct {
 // @Description A personal access token as `Bearer sat_...`, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.
 // @Description Tokens act as their user within the granted scopes: GET and HEAD need `read`, the other methods need `write`, except the read-only POST of querying and fetching records and resolving field options. The event stream needs `events` only.
 // @Description The MCP server at `/_/mcp` accepts tokens only, and offers the tools of their scopes: `read` and `write` like the REST API, and `events` for the event stream. See docs/mcp.md.
-// @Description Tokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.
-// @Description They can not delete a project or transfer its ownership, create or delete the API keys of a workflow, create, test, update or delete a credential, or manage the webhooks either.
-// @Description The record and comment creation and the record update accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.
+// @Description Tokens can not call the admin console, the account, session, sign-in method, token and inbox routes, or the WebSockets.
+// @Description They can not delete a project or transfer its ownership, create or delete the API keys of a workflow, or create, test, update or delete a credential either.
+// @Description The record and comment creation, the record update and the record requests accept an `Idempotency-Key` header: the retries with the same key of the same user within 24 hours get the first response with `Idempotent-Replayed: true` instead of writing again.
 func New(opts Options) *flamego.Flame {
 	f := flamego.Classic()
 	frontendHandler := frontend.Handler()
@@ -64,12 +63,10 @@ func New(opts Options) *flamego.Flame {
 	engine := shortcut.NewEngine(opts.DB, hub, conf.Shortcut.Workers)
 	workflowEngine := workflow.NewEngine(opts.DB, hub, nil, conf.Shortcut.Workers)
 	hub.SetWorkflowHooks(workflowEngine)
-	// Without the runtime the dispatcher only sends the retries and the tests of the webhooks.
-	dispatcher := webhook.NewDispatcher(opts.DB, hub, 1)
 	if opts.Runtime != nil {
-		hub, engine, workflowEngine, dispatcher = opts.Runtime.Hub, opts.Runtime.Engine, opts.Runtime.Workflow, opts.Runtime.Webhooks
+		hub, engine, workflowEngine = opts.Runtime.Hub, opts.Runtime.Engine, opts.Runtime.Workflow
 	}
-	f.Map(hub, engine, workflowEngine, dispatcher)
+	f.Map(hub, engine, workflowEngine)
 
 	canEdit := api.Project.RequireRole(db.ProjectRoleEditor)
 	canManage := api.Project.RequireRole(db.ProjectRoleManager)
@@ -226,6 +223,12 @@ func New(opts Options) *flamego.Flame {
 					Put(form.Bind(form.UpdateAISettings{}), api.Admin.UpdateAISettings)
 				f.Post("/test", form.Bind(form.UpdateAISettings{}), api.Admin.TestAISettings)
 			})
+			f.Group("/mail", func() {
+				f.Combo("").
+					Get(api.Admin.GetMailSettings).
+					Put(form.Bind(form.UpdateMailSettings{}), api.Admin.UpdateMailSettings)
+				f.Post("/test", form.Bind(form.UpdateMailSettings{}), api.Admin.TestMailSettings)
+			})
 			f.Group("/field-shortcuts", func() {
 				f.Combo("").
 					Get(api.Admin.ListFieldShortcuts).
@@ -258,6 +261,16 @@ func New(opts Options) *flamego.Flame {
 			})
 		}, api.Auth.Authenticator, api.Admin.RequireAdmin)
 
+		f.Group("/inbox", func() {
+			f.Get("", api.Inbox.List)
+			f.Get("/count", api.Inbox.Count)
+			f.Get("/ws", api.Inbox.Serve)
+			f.Post("/done", form.Bind(form.DoneInbox{}), api.Inbox.Done)
+		}, api.Auth.Authenticator)
+
+		// The links tell the titles and the stages of the records to everyone signed in.
+		f.Post("/references", api.Auth.TokenAuthenticator, form.Bind(form.ResolveReferences{}), api.Schemaless.ResolveReferences)
+
 		// The MCP server for the agents, the SDK responds 405 to the other methods than POST.
 		f.Any("/mcp", api.Auth.TokenOnly, api.MCP.Serve)
 
@@ -287,27 +300,10 @@ func New(opts Options) *flamego.Flame {
 				})
 
 				f.Get("/ws", api.Auth.SessionOnly, api.Collab.Serve)
+				f.Get("/task-metrics", api.Project.TaskMetrics)
 				f.Get("/field-shortcuts", api.Shortcut.List)
 				f.Get("/events", api.Events.List)
 				f.Get("/events/{eventID}", api.Events.Get)
-				// The webhooks are credentials, managed in the web app only.
-				f.Group("/webhooks", func() {
-					f.Combo("").
-						Get(api.Webhook.List).
-						Post(form.Bind(form.SaveWebhook{}), api.Webhook.Create)
-					f.Group("/{webhookUID}", func() {
-						f.Combo("").
-							Get(api.Webhook.Get).
-							Put(form.Bind(form.SaveWebhook{}), api.Webhook.Update).
-							Delete(api.Webhook.Delete)
-						f.Post("/secret", api.Webhook.RegenerateSecret)
-						f.Post("/resume", form.Bind(form.ResumeWebhook{}), api.Webhook.Resume)
-						f.Post("/test", api.Webhook.Test)
-						f.Get("/deliveries", api.Webhook.ListDeliveries)
-						f.Get("/deliveries/{deliveryID}", api.Webhook.GetDelivery)
-						f.Post("/deliveries/{deliveryID}/retry", api.Webhook.RetryDelivery)
-					}, api.Webhook.Webhooker)
-				}, api.Auth.SessionOnly, canManage)
 
 				f.Group("/workflows", func() {
 					f.Combo("").
@@ -340,6 +336,8 @@ func New(opts Options) *flamego.Flame {
 					f.Post("/test", api.Auth.SessionOnly, canManage, form.Bind(form.TestCredential{}), api.Credential.Test)
 					f.Group("/{credentialUID}", func() {
 						f.Get("", api.Credential.Get)
+						f.Post("/requests", middleware.Idempotency, form.Bind(form.SendCredentialRequest{}), api.Credential.SendRequest)
+						f.Get("/uses", canManage, api.Credential.ListUses)
 						f.Combo("", api.Auth.SessionOnly, canManage).
 							Put(form.Bind(form.SaveCredential{}), api.Credential.Update).
 							Delete(api.Credential.Delete)
@@ -404,6 +402,7 @@ func New(opts Options) *flamego.Flame {
 								f.Combo("").
 									Get(api.Schemaless.GetRecord).
 									Put(canEdit, middleware.Idempotency, form.Bind(form.UpdateRecord{}), api.Schemaless.UpdateRecord).
+									Patch(canEdit, middleware.Idempotency, form.Bind(form.PatchRecord{}), api.Schemaless.PatchRecord).
 									Delete(canEdit, api.Schemaless.DeleteRecord)
 								// Any member may read and post comments, including the viewers.
 								f.Group("/comments", func() {
@@ -414,7 +413,12 @@ func New(opts Options) *flamego.Flame {
 										Get(api.Schemaless.GetComment).
 										Put(form.Bind(form.UpdateRecordComment{}), api.Schemaless.UpdateComment).
 										Delete(api.Schemaless.DeleteComment)
+									f.Post("/{commentID}/resolve", form.Bind(form.ResolveAttention{}), api.Schemaless.Commenter, api.Schemaless.ResolveAttention)
 								})
+								// They are requests to the writers of the fields, so any member may make them, as with the comments.
+								f.Post("/requests", middleware.Idempotency, form.Bind(form.RequestRecord{}), api.Schemaless.RequestRecord)
+								f.Get("/reference", api.Schemaless.GetRecordReference)
+								f.Get("/task-metrics", api.Schemaless.TaskMetrics)
 								f.Get("/changes", api.Schemaless.ListChanges)
 								f.Get("/changes/{changeID}", api.Schemaless.GetChange)
 								f.Get("/timeline", api.Schemaless.Timeline)

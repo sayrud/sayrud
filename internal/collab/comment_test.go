@@ -36,7 +36,7 @@ func TestComments(t *testing.T) {
 	members := db.NewProjectMembersStore(gormDB)
 	require.NoError(t, members.Set(ctx, project.ID, member.ID, db.ProjectRoleViewer))
 	require.NoError(t, members.Set(ctx, project.ID, bot.ID, db.ProjectRoleEditor))
-	record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, "recAAAAAAAAAAA")
+	record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, table.ID, "recAAAAAAAAAAA")
 	require.NoError(t, err)
 
 	conn := connectCluster(t, hub, project, table, member)
@@ -69,9 +69,6 @@ func TestComments(t *testing.T) {
 	assert.Equal(t, CommentCreated, changed.Action)
 	assert.Equal(t, int64(1), changed.CommentCount)
 	assert.Equal(t, root.ID, changed.Comment.ID)
-	var mentioned mentionedData
-	require.NoError(t, json.Unmarshal(readClusterMessage(t, conn, MessageMentioned).Data, &mentioned))
-	assert.Equal(t, root.ID, mentioned.CommentID)
 	assert.Len(t, visitor.out, 0)
 
 	_, err = comment(member, mention(outsider), 0)
@@ -119,7 +116,7 @@ func TestSharedMessagesDropComments(t *testing.T) {
 		project: project,
 		share:   session,
 	}
-	for _, kind := range []string{MessageCommentChanged, MessageMentioned} {
+	for _, kind := range []string{MessageCommentChanged, MessageRequestChanged} {
 		message, allowed := c.sharedMessage(context.Background(), newMessage(kind, 0, map[string]string{"tableUID": "tbl"}))
 		assert.True(t, allowed)
 		assert.Nil(t, message, kind)

@@ -1,17 +1,13 @@
 <script setup lang="ts">
 import { Plus, Trash } from '@lucide/vue'
-import dayjs from 'dayjs'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useBaseStore } from '@/stores/base'
-import type { FilterConjunction, FilterOperation, QueryFilter, SLField, SLView } from '@/types/bitable'
-import UserAvatar from '@/components/common/UserAvatar.vue'
-import { directory, ME_FILTER_VALUE, userOf } from '@/utils/directory'
-import { isDateField, isUserField } from '@/utils/fieldTypes'
-import { defaultFilterFor, FILTER_OPERATIONS, isListOperation, needsValue } from '@/utils/filters'
-import { optionsOf } from '@/utils/format'
-import FieldSelect from './FieldSelect.vue'
+import type { FilterConjunction, QueryFilter, SLField, SLView } from '@/types/bitable'
+import { filterConditions, joinConditions } from '@/utils/engine'
+import { defaultFilterFor } from '@/utils/filters'
+import FilterCondition from './FilterCondition.vue'
 
 const { t } = useI18n()
 
@@ -20,7 +16,6 @@ const store = useBaseStore()
 
 const fields = computed(() => store.fields.filter((field) => field.type !== 'formula'))
 const filters = computed(() => props.view.config.filter)
-const fieldOf = (uid: string) => store.fields.find((f) => f.uid === uid)
 
 function save(filter: QueryFilter[], conjunction?: FilterConjunction) {
   store.updateViewConfig({ filter, ...(conjunction ? { conjunction } : {}) })
@@ -31,52 +26,24 @@ function add(field?: SLField) {
   if (f) save([...filters.value, defaultFilterFor(f)])
 }
 
-function patch(i: number, p: Partial<QueryFilter>) {
-  save(filters.value.map((x, j) => (j === i ? { ...x, ...p } : x)))
+/** Replaces a condition with its alternatives, the filter is removed with its last condition. */
+function setConditions(i: number, conditions: QueryFilter[]) {
+  save(filters.value.flatMap((x, j) => (j === i ? (joinConditions(conditions) ?? []) : x)))
 }
 
-function changeField(i: number, uid: string) {
-  const f = fieldOf(uid)
-  if (f) save(filters.value.map((x, j) => (j === i ? defaultFilterFor(f) : x)))
+function change(i: number, j: number, condition: QueryFilter) {
+  setConditions(i, filterConditions(filters.value[i]!).map((x, k) => (k === j ? condition : x)))
 }
 
-function changeOp(i: number, op: FilterOperation) {
-  const cur = filters.value[i]!
-  const f = fieldOf(cur.fieldUID)
-  // Convert the selected value when switching between a single value and a list.
-  let value = cur.value
-  if (isListOperation(op) && !isListOperation(cur.operation)) value = cur.value ? JSON.stringify([cur.value]) : ''
-  else if (!isListOperation(op) && isListOperation(cur.operation)) {
-    try {
-      value = (JSON.parse(cur.value) as string[])[0] ?? ''
-    } catch {
-      value = ''
-    }
-  }
-  if (f?.type === 'checkbox') value = value || 'true'
-  patch(i, { operation: op, value })
+function remove(i: number, j: number) {
+  setConditions(i, filterConditions(filters.value[i]!).filter((_x, k) => k !== j))
 }
 
-function listValue(v: string): string[] {
-  try {
-    const arr = JSON.parse(v)
-    return Array.isArray(arr) ? arr : []
-  } catch {
-    return []
-  }
-}
-
-/** Users to filter by: the members, then the users of the current values who left. */
-function userChoices(value: string) {
-  const members = directory.value.members
-  const left = listValue(value)
-    .filter((v) => v !== ME_FILTER_VALUE && !members.some((u) => String(u.id) === v))
-    .flatMap((v) => userOf(Number(v))?.user ?? [])
-  return [...members, ...left]
-}
-
-function remove(i: number) {
-  save(filters.value.filter((_x, j) => j !== i))
+/** The alternative is usually about another field, but the same one is the closest guess. */
+function addAlternative(i: number) {
+  const conditions = filterConditions(filters.value[i]!)
+  const last = conditions[conditions.length - 1]!
+  setConditions(i, [...conditions, { ...last, value: '' }])
 }
 
 defineExpose({ add })
@@ -101,105 +68,23 @@ defineExpose({ add })
       {{ t('toolbar.matchSuffix') }}
     </div>
     <div v-if="!filters.length" class="empty">{{ t('toolbar.filterEmpty') }}</div>
-    <div v-for="(f, i) in filters" :key="i" class="filter-row">
-      <div class="col-field">
-        <FieldSelect :fields="fields" :model-value="f.fieldUID" size="small" @update:model-value="(v) => changeField(i, v)" />
+    <template v-for="(f, i) in filters" :key="i">
+      <div v-for="(condition, j) in filterConditions(f)" :key="j" class="filter-row">
+        <span v-if="j" class="or">{{ t('toolbar.or') }}</span>
+        <FilterCondition :condition="condition" :fields="fields" @change="(next) => change(i, j, next)" />
+        <a-tooltip v-if="j === (f.or?.length ?? 0)" :content="t('toolbar.addAlternative')" mini>
+          <button class="icon-btn or-btn" @click="addAlternative(i)">{{ t('toolbar.or') }}</button>
+        </a-tooltip>
+        <button class="icon-btn" @click="remove(i, j)"><Trash :size="14" /></button>
       </div>
-      <div class="col-op">
-        <a-select :model-value="f.operation" size="small" @change="(v) => changeOp(i, v as FilterOperation)">
-          <a-option v-for="op in FILTER_OPERATIONS[fieldOf(f.fieldUID)?.type ?? 'text']" :key="op.value" :value="op.value">
-            {{ op.label }}
-          </a-option>
-        </a-select>
-      </div>
-      <div class="col-value">
-        <template v-if="needsValue(f.operation) && fieldOf(f.fieldUID)">
-          <template v-for="field in [fieldOf(f.fieldUID)!]" :key="field.uid">
-            <a-input
-              v-if="field.type === 'text'"
-              :model-value="f.value"
-              size="small"
-              :placeholder="t('common.inputPlaceholder')"
-              allow-clear
-              @input="(v: string) => patch(i, { value: v })"
-              @clear="patch(i, { value: '' })"
-            />
-            <a-input-number
-              v-else-if="field.type === 'number'"
-              :model-value="f.value === '' ? undefined : Number(f.value)"
-              size="small"
-              :placeholder="t('common.inputPlaceholder')"
-              @change="(v: number | undefined) => patch(i, { value: v === undefined || v === null ? '' : String(v) })"
-            />
-            <a-select
-              v-else-if="(field.type === 'single_select' || field.type === 'multi_select') && isListOperation(f.operation)"
-              :model-value="listValue(f.value)"
-              size="small"
-              multiple
-              :max-tag-count="2"
-              :placeholder="t('common.selectPlaceholder')"
-              @change="(v) => patch(i, { value: (v as string[]).length ? JSON.stringify(v) : '' })"
-            >
-              <a-option v-for="o in optionsOf(field)" :key="o.uid" :value="o.uid">{{ o.name }}</a-option>
-            </a-select>
-            <a-select
-              v-else-if="field.type === 'single_select' || field.type === 'multi_select'"
-              :model-value="f.value || undefined"
-              size="small"
-              :placeholder="t('common.selectPlaceholder')"
-              @change="(v) => patch(i, { value: (v as string) ?? '' })"
-            >
-              <a-option v-for="o in optionsOf(field)" :key="o.uid" :value="o.uid">{{ o.name }}</a-option>
-            </a-select>
-            <a-select
-              v-else-if="isUserField(field)"
-              :model-value="listValue(f.value)"
-              size="small"
-              multiple
-              allow-search
-              :max-tag-count="2"
-              :placeholder="t('common.selectPlaceholder')"
-              :filter-option="(input: string, option: { label?: string }) => (option.label ?? '').toLowerCase().includes(input.toLowerCase())"
-              @popup-visible-change="(v: boolean) => v && store.loadMembers()"
-              @change="(v) => patch(i, { value: (v as string[]).length ? JSON.stringify(v) : '' })"
-            >
-              <a-option :value="ME_FILTER_VALUE" :label="t('filter.currentUser')">{{ t('filter.currentUser') }}</a-option>
-              <a-option v-for="u in userChoices(f.value)" :key="u.id" :value="String(u.id)" :label="u.userName">
-                <span class="user-option">
-                  <UserAvatar :name="u.userName" :color="u.color" :avatar-url="u.avatarUrl" :bot="!!u.isBot" :size="18" />
-                  <span>{{ u.userName }}</span>
-                </span>
-              </a-option>
-            </a-select>
-            <a-date-picker
-              v-else-if="isDateField(field)"
-              :model-value="f.value ? new Date(f.value) : undefined"
-              :day-start-of-week="1"
-              size="small"
-              style="width: 100%"
-              @change="(_v: unknown, d?: Date) => patch(i, { value: d ? dayjs(d).startOf('day').toISOString() : '' })"
-            />
-            <a-select
-              v-else-if="field.type === 'checkbox'"
-              :model-value="f.value || 'true'"
-              size="small"
-              @change="(v) => patch(i, { value: v as string })"
-            >
-              <a-option value="true">{{ t('group.checked') }}</a-option>
-              <a-option value="false">{{ t('group.unchecked') }}</a-option>
-            </a-select>
-          </template>
-        </template>
-      </div>
-      <button class="icon-btn" @click="remove(i)"><Trash :size="14" /></button>
-    </div>
+    </template>
     <button class="add" :disabled="!fields.length" @click="add()"><Plus :size="14" /> {{ t('toolbar.addFilter') }}</button>
   </div>
 </template>
 
 <style scoped>
 .filter-panel {
-  width: 560px;
+  width: 600px;
   padding: 14px 16px;
 }
 .panel-head {
@@ -222,22 +107,18 @@ defineExpose({ add })
   gap: 8px;
   margin-bottom: 8px;
 }
-.col-field {
-  width: 150px;
+.or {
   flex: none;
+  width: 24px;
+  color: var(--text-caption);
+  text-align: center;
 }
-.col-op {
-  width: 140px;
+.or-btn {
   flex: none;
-}
-.col-value {
-  flex: 1;
-  min-width: 0;
-}
-.user-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  width: auto;
+  min-width: 24px;
+  padding: 0 4px;
+  font-size: 12px;
 }
 .add {
   display: inline-flex;

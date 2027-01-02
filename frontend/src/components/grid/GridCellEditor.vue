@@ -1,14 +1,19 @@
 <script setup lang="ts">
+import { Message } from '@arco-design/web-vue'
 import dayjs from 'dayjs'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import LinkEditor from '@/components/cell/LinkEditor.vue'
+import LongTextEditor from '@/components/cell/LongTextEditor.vue'
 import MemberPanel from '@/components/cell/MemberPanel.vue'
+import RelationPanel from '@/components/cell/RelationPanel.vue'
 import SelectPanel from '@/components/cell/SelectPanel.vue'
 import AttachmentPanel from '@/components/cell/AttachmentPanel.vue'
 import FloatingPanel, { type Anchor } from '@/components/common/FloatingPanel.vue'
 import type { CellValue, SLField, SLRecord } from '@/types/bitable'
 import { formatNumber, parseNumber } from '@/utils/format'
+import { isLockedField } from '@/utils/writers'
 
 const { t } = useI18n()
 
@@ -72,6 +77,20 @@ function commit(move: EditorMove) {
 function cancel() {
   if (done) return
   done = true
+  emit('cancel')
+}
+
+const longTextEditor = ref<InstanceType<typeof LongTextEditor>>()
+const linkEditor = ref<InstanceType<typeof LinkEditor>>()
+
+/** A long text is saved however its panel closes, as it takes long to write. */
+function closeLongText() {
+  longTextEditor.value?.save()
+  emit('cancel')
+}
+
+function closeLink(reason?: 'outside' | 'escape') {
+  if (reason === 'outside' && linkEditor.value?.save() === false) Message.warning(t('cell.invalidLink'))
   emit('cancel')
 }
 
@@ -141,6 +160,14 @@ function onDate(_v: unknown, date?: Date) {
     />
   </div>
 
+  <FloatingPanel v-else-if="field.type === 'long_text'" :anchor="anchor" placement="point" :width="Math.max(anchor.width ?? 0, 480)" @close="closeLongText">
+    <LongTextEditor ref="longTextEditor" class="panel-editor" :value="value" :initial="initial" panel @change="(v) => emit('change', v)" @close="closeLongText" />
+  </FloatingPanel>
+
+  <FloatingPanel v-else-if="field.type === 'url'" :anchor="anchor" placement="bottom" :width="Math.max(anchor.width ?? 0, 460)" @close="closeLink">
+    <LinkEditor ref="linkEditor" class="panel-editor" :value="value" :initial="initial" autofocus @change="(v) => emit('change', v)" @close="closeLink()" />
+  </FloatingPanel>
+
   <FloatingPanel
     v-else-if="field.type === 'attachment'"
     :anchor="anchor"
@@ -150,7 +177,7 @@ function onDate(_v: unknown, date?: Date) {
     :hidden="attachmentPreview"
     @close="!attachmentBusy && !attachmentPreview && emit('cancel')"
   >
-    <AttachmentPanel :field="field" :value="value" :record-u-i-d="record.uid" autofocus @change="(v) => emit('change', v)" @busy="attachmentBusy = $event" @preview="attachmentPreview = $event" />
+    <AttachmentPanel :field="field" :value="value" :record-u-i-d="record.uid" :readonly="isLockedField(field)" autofocus @change="(v) => emit('change', v)" @busy="attachmentBusy = $event" @preview="attachmentPreview = $event" />
   </FloatingPanel>
 
   <FloatingPanel
@@ -178,6 +205,16 @@ function onDate(_v: unknown, date?: Date) {
     @close="emit('cancel')"
   >
     <MemberPanel :field="field" :value="value" :initial-query="initial" @change="(v) => emit('change', v)" @close="emit('cancel')" />
+  </FloatingPanel>
+
+  <FloatingPanel
+    v-else-if="field.type === 'relation'"
+    :anchor="anchor"
+    placement="point"
+    :width="Math.max(anchor.width ?? 0, 300)"
+    @close="emit('cancel')"
+  >
+    <RelationPanel :field="field" :value="value" :initial-query="initial" @change="(v) => emit('change', v)" @close="emit('cancel')" />
   </FloatingPanel>
 
   <FloatingPanel v-else-if="field.type === 'datetime'" :anchor="anchor" placement="bottom" @close="emit('cancel')">
@@ -232,6 +269,9 @@ function onDate(_v: unknown, date?: Date) {
   padding-top: 0;
   padding-bottom: 0;
   text-align: right;
+}
+.panel-editor {
+  padding: 10px;
 }
 .date-panel :deep(.arco-picker-container) {
   box-shadow: none;

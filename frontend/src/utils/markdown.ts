@@ -52,16 +52,17 @@ const mention: TokenizerAndRendererExtension = {
   },
 }
 
-// Comments are written by any member, so their raw HTML is shown as text and only the mention tags are generated.
+// Comments and long texts are written by any member, so their raw HTML is shown as text and only the mention tags are generated.
+// The checkboxes of the task lists are characters, as the inputs are not allowed.
 const commentMarked = new Marked({
   gfm: true,
   breaks: true,
   async: false,
   extensions: [mention],
-  renderer: { html: ({ text }) => escapeHtml(text) },
+  renderer: { html: ({ text }) => escapeHtml(text), checkbox: ({ checked }) => (checked ? '☑' : '☐') },
 })
 
-/** Renders the Markdown of a comment as sanitized HTML, `<@userID>` becomes a mention tag named by nameOf. */
+/** Renders the Markdown of a comment or a long text as sanitized HTML, `<@userID>` becomes a mention tag named by nameOf. */
 export function renderComment(source: string, nameOf: (id: number) => string): string {
   mentionName = nameOf
   try {

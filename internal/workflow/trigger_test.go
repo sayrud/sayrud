@@ -126,7 +126,7 @@ func TestRecordDeletedTrigger(t *testing.T) {
 	})
 	uid := f.create(t, map[string]interface{}{f.name.UID: "Ann"})
 	require.NoError(t, f.hub.MutateRecords(context.Background(), f.project, f.table, collab.Origin{}, func(tx *gorm.DB) ([]collab.RecordEvent, error) {
-		record, err := db.NewSLRecordsStore(tx).GetByUID(context.Background(), uid)
+		record, err := db.NewSLRecordsStore(tx).GetByUID(context.Background(), f.table.ID, uid)
 		if err != nil {
 			return nil, err
 		}

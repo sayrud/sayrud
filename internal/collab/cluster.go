@@ -32,7 +32,7 @@ const (
 	clusterEventShare           = "share"
 	clusterEventTable           = "table"
 	clusterEventComment         = "comment"
-	clusterEventMention         = "mention"
+	clusterEventInbox           = "inbox"
 	clusterEventEvents          = "events"
 )
 
@@ -319,7 +319,7 @@ func (h *Hub) receiveEvent(event clusterEvent) {
 		for projectUID, clients := range h.projects {
 			changed := false
 			for c := range clients {
-				if c.userID != event.UserID {
+				if c.userID != event.UserID || c.personal() {
 					continue
 				}
 
@@ -353,8 +353,8 @@ func (h *Hub) receiveEvent(event clusterEvent) {
 	case clusterEventComment:
 		h.deliverComment(event.ProjectUID, event.TableUID, event.Message)
 
-	case clusterEventMention:
-		h.deliverMention(event.ProjectUID, event.UserID, event.Message)
+	case clusterEventInbox:
+		h.deliverInbox(event.UserID, event.Message)
 
 	case clusterEventEvents:
 		h.eventWaiters.notify(event.ProjectID)

@@ -46,11 +46,11 @@ func Init() (*gorm.DB, error) {
 		&Project{}, &ProjectMember{},
 
 		&SLTable{}, &SLField{}, &SLRecord{}, &SLView{}, &SLChangeset{}, &SLRecordChange{}, &SLRecordComment{},
-		&CustomFieldShortcut{}, &SLShortcutJob{}, &SLImport{}, &ProjectEventStream{}, &ProjectEvent{}, &Webhook{}, &WebhookDelivery{},
+		&CustomFieldShortcut{}, &SLShortcutJob{}, &SLImport{}, &ProjectEventStream{}, &ProjectEvent{}, &Notification{},
 
 		&File{},
 
-		&Workflow{}, &WorkflowRevision{}, &WorkflowRun{}, &WorkflowJob{}, &WorkflowKey{}, &Credential{}, &WorkflowPlugin{},
+		&Workflow{}, &WorkflowRevision{}, &WorkflowRun{}, &WorkflowJob{}, &WorkflowKey{}, &Credential{}, &CredentialUse{}, &WorkflowPlugin{},
 	}
 
 	// Serialize startup DDL across replicas. A transaction releases the advisory
@@ -64,6 +64,9 @@ func Init() (*gorm.DB, error) {
 		}
 		if err := dropTableAppearance(tx); err != nil {
 			return errors.Wrap(err, "drop table appearance")
+		}
+		if err := dropWebhooks(tx); err != nil {
+			return errors.Wrap(err, "drop webhooks")
 		}
 		if err := migrateFieldShortcuts(tx); err != nil {
 			return errors.Wrap(err, "migrate field shortcuts")
@@ -122,7 +125,7 @@ func SetDatabaseStore(db *gorm.DB) {
 	SLShortcutJobs = NewSLShortcutJobsStore(db)
 	SLImports = NewSLImportsStore(db)
 	ProjectEvents = NewProjectEventsStore(db)
-	Webhooks = NewWebhooksStore(db)
+	Notifications = NewNotificationsStore(db)
 
 	Files = NewFilesStore(db)
 
@@ -132,6 +135,7 @@ func SetDatabaseStore(db *gorm.DB) {
 	WorkflowJobs = NewWorkflowJobsStore(db)
 	WorkflowKeys = NewWorkflowKeysStore(db)
 	Credentials = NewCredentialsStore(db)
+	CredentialUses = NewCredentialUsesStore(db)
 	WorkflowPlugins = NewWorkflowPluginsStore(db)
 }
 
@@ -154,4 +158,9 @@ func dropTableAppearance(tx *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+// dropWebhooks drops the tables of the webhooks of the projects, whose events are sent by the workflows instead.
+func dropWebhooks(tx *gorm.DB) error {
+	return tx.Migrator().DropTable("webhook_deliveries", "webhooks")
 }

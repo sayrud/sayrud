@@ -17,6 +17,7 @@ import type {
   AsyncEvent,
   HttpMethod,
   ParamType,
+  RunStatus,
   ScheduleTrigger,
   StepConfig,
   StepType,
@@ -241,6 +242,11 @@ export function triggerSummary(spec: WorkflowSpec, tables: Map<string, TableMeta
   }
   if (tr.record?.filters?.length) parts.push(t('workflow.node.conditionSummary', { n: tr.record.filters.length }))
   return parts.join(' · ')
+}
+
+/** A run that is not over has no duration yet. */
+export function isUnfinished(status: RunStatus | null) {
+  return status === 'queued' || status === 'running' || status === 'waiting'
 }
 
 export function eventLabel(event: AsyncEvent) {
@@ -492,13 +498,19 @@ export function asyncContext(spec: WorkflowSpec, flow: WorkflowAsyncFlow): VarCo
   return { steps, requestOnly: flow.event === 'request_received', response: flow.event === 'succeeded' }
 }
 
-/** Kind of the variable of a field: members are lists of user objects, and writers are user objects. */
+/** Kind of the variable of a field: members and linked records are lists of objects, writers are user objects, and links are objects. */
 function fieldVarKind(f: SLField): VarNode['kind'] {
   if (f.type === 'number') return 'number'
   if (f.type === 'checkbox') return 'boolean'
-  if (f.type === 'multi_select' || f.type === 'attachment' || f.type === 'member') return 'array'
-  if (f.type === 'created_by' || f.type === 'updated_by') return 'object'
+  if (f.type === 'multi_select' || f.type === 'attachment' || f.type === 'member' || f.type === 'relation') return 'array'
+  if (f.type === 'created_by' || f.type === 'updated_by' || f.type === 'url') return 'object'
   return 'string'
+}
+
+/** Labels of the properties of a link variable, matching the backend displayValue. */
+const LINK_VARS: Record<string, () => string> = {
+  url: () => t('workflow.vars.linkURL'),
+  title: () => t('workflow.vars.linkTitle'),
 }
 
 function recordNodes(prefix: string, table: TableMeta | undefined): VarNode[] {
@@ -506,7 +518,13 @@ function recordNodes(prefix: string, table: TableMeta | undefined): VarNode[] {
     { path: `${prefix}.uid`, label: t('workflow.vars.uid'), kind: 'string' },
     { path: `${prefix}.createdAt`, label: t('workflow.vars.createdAt'), kind: 'string' },
     { path: `${prefix}.updatedAt`, label: t('workflow.vars.updatedAt'), kind: 'string' },
-    ...(table?.fields ?? []).map((f): VarNode => ({ path: `${prefix}.fields.${f.uid}`, label: f.label, kind: fieldVarKind(f) })),
+    // The people an agent task waits for, matching isTask of the backend.
+    ...(table?.fields.some((f) => f.role === 'stage' && f.type === 'single_select') ? [{ path: `${prefix}.responsible`, label: t('workflow.vars.responsible'), kind: 'array' as const }] : []),
+    ...(table?.fields ?? []).map((f): VarNode => {
+      const path = `${prefix}.fields.${f.uid}`
+      const children = f.type === 'url' ? Object.entries(LINK_VARS).map(([key, label]): VarNode => ({ path: `${path}.${key}`, label: label(), kind: 'string' })) : undefined
+      return { path, label: f.label, kind: fieldVarKind(f), ...(children ? { children } : {}) }
+    }),
   ]
 }
 
@@ -520,16 +538,18 @@ const COMMENT_VARS: Record<string, () => string> = {
   createdAt: () => t('workflow.vars.createdAt'),
 }
 
+/** Properties of a user variable, matching the backend writerOutput. */
+const USER_VARS: Record<string, () => string> = {
+  name: () => t('workflow.vars.name'),
+  email: () => t('workflow.vars.email'),
+  isBot: () => t('workflow.vars.isBot'),
+}
+const userNodes = (prefix: string) => Object.entries(USER_VARS).map(([key, label]): VarNode => ({ path: `${prefix}.${key}`, label: label(), kind: key === 'isBot' ? 'boolean' : 'string' }))
+
 function commentNodes(prefix: string): VarNode[] {
   return [
     { path: `${prefix}.body`, label: COMMENT_VARS.body!(), kind: 'string' },
-    {
-      path: `${prefix}.author`, label: COMMENT_VARS.author!(), kind: 'object', children: [
-        { path: `${prefix}.author.name`, label: t('workflow.vars.name'), kind: 'string' },
-        { path: `${prefix}.author.email`, label: t('workflow.vars.email'), kind: 'string' },
-        { path: `${prefix}.author.isBot`, label: t('workflow.vars.isBot'), kind: 'boolean' },
-      ],
-    },
+    { path: `${prefix}.author`, label: COMMENT_VARS.author!(), kind: 'object', children: userNodes(`${prefix}.author`) },
     { path: `${prefix}.mentions`, label: COMMENT_VARS.mentions!(), kind: 'array' },
     { path: `${prefix}.id`, label: COMMENT_VARS.id!(), kind: 'number' },
     { path: `${prefix}.replyToId`, label: COMMENT_VARS.replyToId!(), kind: 'number' },
@@ -549,7 +569,8 @@ function stepNodes(step: WorkflowStep, tables: Map<string, TableMeta>): VarNode[
   const table = tableUID ? tables.get(tableUID) : undefined
   return (moduleDef(step.type)?.outputs ?? []).map((o): VarNode => {
     const path = `${p}.${o.key}`
-    return o.kind === 'record' ? { path, label: dslText(o.label), kind: 'record', children: recordNodes(path, table) } : { path, label: dslText(o.label), kind: o.kind }
+    const children = o.kind === 'record' ? recordNodes(path, table) : step.type === 'ask' && o.key === 'by' ? userNodes(path) : undefined
+    return { path, label: dslText(o.label), kind: o.kind, ...(children && { children }) }
   })
 }
 
@@ -682,10 +703,13 @@ export function referenceEntries(spec: WorkflowSpec, ctx: VarContext, tables: Ma
 export function describeVar(spec: WorkflowSpec, path: string, tables: Map<string, TableMeta>, itemTable?: string): string {
   if (!path) return ''
   const parts = path.split('.')
-  const fieldLabel = (tableUID: string | undefined, uid: string) => (tableUID ? tables.get(tableUID)?.fields.find((f) => f.uid === uid)?.label : undefined) ?? uid
+  const fieldOf = (tableUID: string | undefined, uid: string) => (tableUID ? tables.get(tableUID)?.fields.find((f) => f.uid === uid) : undefined)
   const recordPart = (rest: string[], tableUID?: string): string[] => {
-    if (rest[0] === 'fields' && rest[1]) return [fieldLabel(tableUID, rest[1]), ...rest.slice(2)]
-    const names: Record<string, string> = { uid: t('workflow.vars.uid'), createdAt: t('workflow.vars.createdAt'), updatedAt: t('workflow.vars.updatedAt') }
+    if (rest[0] === 'fields' && rest[1]) {
+      const field = fieldOf(tableUID, rest[1])
+      return [field?.label ?? rest[1], ...rest.slice(2).map((r) => (field?.type === 'url' ? LINK_VARS[r]?.() : undefined) ?? r)]
+    }
+    const names: Record<string, string> = { uid: t('workflow.vars.uid'), createdAt: t('workflow.vars.createdAt'), updatedAt: t('workflow.vars.updatedAt'), responsible: t('workflow.vars.responsible') }
     return rest.map((r) => names[r] ?? r)
   }
   switch (parts[0]) {
@@ -701,7 +725,7 @@ export function describeVar(spec: WorkflowSpec, path: string, tables: Map<string
       const key = parts[1] ?? ''
       const out = [t('workflow.vars.trigger'), names[key] ?? key]
       if (key === 'record' || key === 'previous') out.push(...recordPart(parts.slice(2), spec.trigger.record?.tableUID))
-      else if (key === 'comment') out.push(...parts.slice(2).map((p) => COMMENT_VARS[p]?.() ?? (p === 'name' ? t('workflow.vars.name') : p)))
+      else if (key === 'comment') out.push(...parts.slice(2).map((p) => COMMENT_VARS[p]?.() ?? USER_VARS[p]?.() ?? p))
       else out.push(...parts.slice(2).map((p) => (p === 'name' ? t('workflow.vars.name') : p)))
       return out.join(' › ')
     }
@@ -717,7 +741,7 @@ export function describeVar(spec: WorkflowSpec, path: string, tables: Map<string
       const output = moduleDef(step.type)?.outputs.find((o) => o.key === key)
       if (key) out.push(output ? dslText(output.label) : key)
       if (output?.kind === 'record') out.push(...recordPart(parts.slice(3), stepTable(step)))
-      else out.push(...parts.slice(3))
+      else out.push(...parts.slice(3).map((p) => (step.type === 'ask' ? USER_VARS[p]?.() : undefined) ?? p))
       return out.join(' › ')
     }
     case 'item':
@@ -759,12 +783,15 @@ export function valueText(spec: WorkflowSpec, v: WorkflowValue | undefined, tabl
 /** Filter operators supported by each field type, matching the backend filterOps. */
 export const FILTER_OPS: Partial<Record<SLField['type'], string[]>> = {
   text: ['eq', 'neq', 'like', 'in', 'nin', 'empty', 'not_empty'],
+  long_text: ['eq', 'neq', 'like', 'in', 'nin', 'empty', 'not_empty'],
   number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'in', 'nin', 'empty', 'not_empty'],
   single_select: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   multi_select: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   datetime: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty'],
   checkbox: ['eq', 'neq'],
   attachment: ['empty', 'not_empty'],
+  url: ['eq', 'neq', 'like', 'in', 'nin', 'empty', 'not_empty'],
+  relation: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   member: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   created_by: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
   updated_by: ['eq', 'neq', 'in', 'nin', 'empty', 'not_empty'],
@@ -797,9 +824,9 @@ export function filterOpLabel(op: string) {
   return OP_LABELS[op]?.() ?? op
 }
 
-/** Fields writable via the API: formula, attachment, system, and shortcut-generated fields are not writable. */
+/** Fields writable by the workflows: formula, attachment, system, and shortcut-generated fields are not writable, and neither are the ones restricted to other writers. */
 export function writableField(field: SLField) {
-  return field.type !== 'formula' && field.type !== 'attachment' && !TRIGGER_EXCLUDED_TYPES.includes(field.type) && !field.shortcut
+  return field.type !== 'formula' && field.type !== 'attachment' && !TRIGGER_EXCLUDED_TYPES.includes(field.type) && !field.shortcut && (!field.writers?.length || field.writers.includes('workflow'))
 }
 
 // ---- Summaries and issues ----
@@ -900,6 +927,9 @@ const ISSUE_MESSAGES: Record<string, (args: Record<string, string>) => string> =
   'step.invalid_body_key': () => t('workflow.issue.invalidBodyKey'),
   'step.invalid_body': () => t('workflow.issue.invalidBodyKey'),
   'step.async_only': () => t('workflow.issue.asyncOnly'),
+  'step.invalid_wait': () => t('workflow.issue.invalidWait'),
+  'step.invalid_choices': () => t('workflow.issue.invalidChoices'),
+  'step.no_agent': () => t('workflow.issue.noAgent'),
   'value.invalid_const': () => t('workflow.issue.invalidConst'),
   'value.invalid_kind': () => t('workflow.issue.invalidConst'),
   'value.unknown_var': (a) => t('workflow.issue.unknownVar', a),

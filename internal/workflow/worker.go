@@ -151,6 +151,9 @@ func (e *Engine) maintain(ctx context.Context) {
 			if _, err := db.NewWorkflowRunsStore(e.db).DeleteBefore(ctx, dbutil.Now().Add(-runRetention)); err != nil && ctx.Err() == nil {
 				logrus.WithContext(ctx).WithError(err).Error("Failed to delete old workflow runs")
 			}
+			if _, err := db.NewCredentialUsesStore(e.db).DeleteBefore(ctx, dbutil.Now().Add(-credentialUseRetention)); err != nil && ctx.Err() == nil {
+				logrus.WithContext(ctx).WithError(err).Error("Failed to delete old credential uses")
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -264,7 +267,19 @@ func (e *Engine) process(ctx context.Context, job *db.WorkflowJob) {
 		return nil
 	}
 
+	x.suspend = func(tx *gorm.DB, step *Step, recordID int64, wait jobWait, timeout time.Duration) error {
+		return e.suspend(ctx, tx, job, state, x.trace, step, recordID, wait, timeout)
+	}
+	var wait jobWait
+	if len(job.Wait) > 0 && json.Unmarshal(job.Wait, &wait) == nil && state[wait.StepID] == nil {
+		// Claimed while it still waits, which has taken too long.
+		state[wait.StepID] = marshalJSON(wait.missed(waitTimedOut))
+	}
+
 	_, err = x.runSteps(steps)
+	if errors.Is(err, errSuspended) {
+		return
+	}
 	if err == nil {
 		owned, err := e.jobs().Succeed(ctx, job, marshalJSON(x.trace))
 		if err != nil {

@@ -1,8 +1,8 @@
 import type { Component } from 'vue'
 import { ClipboardList, LayoutGrid, SquareKanban, Table2 } from '@lucide/vue'
 
-import { t } from '@/i18n'
 import type { RowHeight, ViewConfig, ViewType } from '@/types/bitable'
+import { t } from '../i18n/translate.ts'
 
 export const VIEW_TYPES: {
   type: ViewType

@@ -3,12 +3,14 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import ts from 'typescript'
+import { watch } from 'vue'
 
 import type { SyncReadApi, TableSnapshot } from '../src/api/bitable.ts'
 import type { ProjectSocket } from '../src/collab/socket.ts'
 import type { TableSync, TableSyncHooks } from '../src/collab/tableSync.ts'
 import type { Action, Changeset } from '../src/collab/types.ts'
 import { isEmptyValue } from '../src/utils/format.ts'
+import { isRestricted } from '../src/utils/writers.ts'
 
 const require = createRequire(import.meta.url)
 function compile(path: string, dependencies: Record<string, unknown>) {
@@ -18,12 +20,15 @@ function compile(path: string, dependencies: Record<string, unknown>) {
   new Function('require', 'module', 'exports', compiled)((id: string) => dependencies[id] ?? require(id), module, module.exports)
   return module.exports
 }
-const model = compile('../src/collab/model.ts', { '@/utils/format': { isEmptyValue } })
+const model = compile('../src/collab/model.ts', { '@/utils/format': { isEmptyValue }, '@/utils/writers': { isRestricted } })
 const { TableSync: Sync } = compile('../src/collab/tableSync.ts', {
   '@/api/bitable': { syncApi: new Proxy({}, { get: () => assert.fail('Public sync called a private read API') }) },
   '@/i18n': { t: (key: string) => key },
   './model': model,
 }) as { TableSync: new (socket: ProjectSocket, project: string, table: string, hooks: TableSyncHooks, api: SyncReadApi) => TableSync }
+
+type Marks = Awaited<ReturnType<Parameters<TableSync['reloadMarks']>[0]>>
+const counts = (counts: Marks['counts'], attentions: Marks['attentions'] = {}, requests: Marks['requests'] = {}): Marks => ({ counts, attentions, requests })
 
 function snapshot(rev = 1): TableSnapshot {
   return {
@@ -293,6 +298,89 @@ test('heartbeat detects a missing final notification without a later change or r
   sync.dispose()
 })
 
+test('everyone who starts the sync waits for the same loading', async () => {
+  const source = sourceFixture()
+  const sync = new Sync(socketFixture().socket, 'project', 'table', {}, source.api)
+  await Promise.all([sync.start(), sync.start()])
+  await sync.start()
+  assert.deepEqual(source.calls, ['snapshot'])
+  sync.dispose()
+
+  const failing = new Sync(socketFixture().socket, 'project', 'table', {}, { ...source.api, snapshot: async () => { throw new Error('offline') } })
+  for (const start of [failing.start(), failing.start()]) await assert.rejects(start, /offline/)
+  failing.dispose()
+})
+
+test('waiting for the changes to be saved ends with them, with the table or after a while', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const start = async () => {
+    const socket = socketFixture()
+    let replyCommit: ((reply: unknown) => void) | undefined
+    let rev = 1
+    let lastSignature = ''
+    const { request } = socket.socket
+    Object.assign(socket.socket, {
+      request: (type: string, data: { signature: string }) => {
+        if (type !== 'USER_CHANGES') return request(type, data)
+        lastSignature = data.signature
+        return new Promise((resolve) => { replyCommit = resolve })
+      },
+    })
+    const sync = new Sync(socket.socket, 'project', 'table', {}, sourceFixture().api)
+    await sync.start()
+    const save = () => {
+      let result = 'waiting'
+      sync.saved().then(() => { result = 'saved' }, (error: Error) => { result = error.message })
+      return async () => { await settle(); return result }
+    }
+    const change = (value: number) => sync.submit([{ command: 'SetRecord', actions: [{ action: 'record.set', recordUID: 'record', values: { field: value } }] }])
+    return {
+      sync,
+      save,
+      change,
+      acknowledge: () => replyCommit!({ type: 'ACCEPT_COMMIT', data: { rev: ++rev, signature: lastSignature } }),
+      reject: (msg: string) => replyCommit!({ type: 'REJECT_COMMIT', data: { msg } }),
+    }
+  }
+
+  const first = await start()
+  assert.equal(await first.save()(), 'saved', 'there is nothing to save')
+  first.change(1)
+  first.change(2)
+  const result = first.save()
+  assert.equal(await result(), 'waiting')
+  first.acknowledge()
+  assert.equal(await result(), 'waiting', 'the second change comes after the first one')
+  // A table which is not shown is disposed by another watcher as soon as it is saved.
+  const stop = watch(first.sync.pendingCount, (n) => { if (!n) first.sync.dispose() }, { flush: 'sync' })
+  first.acknowledge()
+  assert.equal(await result(), 'saved')
+  stop()
+
+  const offline = await start()
+  offline.change(1)
+  const late = offline.save()
+  t.mock.timers.tick(14_000)
+  assert.equal(await late(), 'waiting')
+  t.mock.timers.tick(1_000)
+  assert.equal(await late(), 'collab.timeout')
+
+  const left = await start()
+  left.change(1)
+  const closed = left.save()
+  left.sync.dispose()
+  assert.equal(await closed(), 'collab.disconnected')
+  // A disposed sync with pending changes rejects at once instead of waiting for the timeout.
+  assert.equal(await left.save()(), 'collab.disconnected')
+
+  // A rejected commit fails saved with the server reason instead of looking saved.
+  const refused = await start()
+  refused.change(1)
+  const rejected = refused.save()
+  refused.reject('field locked')
+  assert.equal(await rejected(), 'field locked')
+})
+
 test('the comment counts are read again after resubscribing without overwriting the counts told meanwhile', async () => {
   const socket = socketFixture()
   const source = sourceFixture()
@@ -305,21 +393,41 @@ test('the comment counts are read again after resubscribing without overwriting 
   await settle()
   assert.equal(resubscribed, 1)
 
-  let resolveCounts: (counts: Record<string, number>) => void = () => {}
-  const reading = sync.reloadCommentCounts(() => new Promise((resolve) => { resolveCounts = resolve }))
-  sync.setCommentCount('record', 5)
-  resolveCounts({ record: 2 })
+  let resolveCounts: (counts: Marks) => void = () => {}
+  const reading = sync.reloadMarks(() => new Promise((resolve) => { resolveCounts = resolve }))
+  sync.setComments('record', { count: 5 })
+  resolveCounts(counts({ record: 2 }))
   await reading
   assert.equal(sync.records.value[0]!.commentCount, 5, 'a count told during the read is newer')
-  await sync.reloadCommentCounts(async () => ({}))
+  await sync.reloadMarks(async () => counts({}))
   assert.equal(sync.records.value[0]!.commentCount, undefined, 'the records absent from the counts have no comments')
 
-  let resolveOlder: (counts: Record<string, number>) => void = () => {}
-  const older = sync.reloadCommentCounts(() => new Promise((resolve) => { resolveOlder = resolve }))
-  await sync.reloadCommentCounts(async () => ({ record: 3 }))
-  resolveOlder({ record: 1 })
+  let resolveOlder: (counts: Marks) => void = () => {}
+  const older = sync.reloadMarks(() => new Promise((resolve) => { resolveOlder = resolve }))
+  await sync.reloadMarks(async () => counts({ record: 3 }))
+  resolveOlder(counts({ record: 1 }))
   await older
   assert.equal(sync.records.value[0]!.commentCount, 3, 'a read superseded by a later reconnection is ignored')
+
+  // The pending question is kept the same way.
+  const attention = { commentId: 7, askedUserIds: [1] }
+  await sync.reloadMarks(async () => counts({ record: 3 }, { record: attention }))
+  assert.deepEqual(sync.records.value[0]!.attention, attention)
+  const before = sync.records.value
+  sync.setComments('record', { count: 3, attention })
+  assert.equal(sync.records.value, before, 'nothing changes')
+  sync.setComments('record', { count: 3 })
+  assert.equal(sync.records.value[0]!.attention, undefined, 'answered')
+
+  // So is what has been asked for, apart from the comments.
+  const request = { fieldUID: 'stage', actionUID: 'actStop', name: 'Stop', by: { userId: 1 }, createdAt: '2026-12-25T00:00:00Z' }
+  await sync.reloadMarks(async () => counts({ record: 3 }, {}, { record: request }))
+  assert.deepEqual([sync.records.value[0]!.request, sync.records.value[0]!.commentCount], [request, 3])
+  const told = sync.reloadMarks(() => new Promise((resolve) => { resolveCounts = resolve }))
+  sync.setRequest('record', undefined)
+  resolveCounts(counts({ record: 4 }, {}, { record: request }))
+  await told
+  assert.deepEqual([sync.records.value[0]!.request, sync.records.value[0]!.commentCount], [undefined, 4], 'answered during the read, which still has the new count')
   sync.dispose()
 })
 
@@ -353,17 +461,20 @@ test('record refreshes keep comment events received during the read', async () =
   let resolveRecords!: (records: TableSnapshot['records']) => void
   source.api.fetchRecords = () => new Promise((resolve) => { resolveRecords = resolve })
   socket.emit('NEW_CHANGES', changeset(2, { action: 'table.dirty', dirty: { records: ['record'] } }))
-  sync.setCommentCount('record', 5)
+  sync.setComments('record', { count: 5 })
+  const request = { fieldUID: 'stage', value: 'done', name: 'Done', by: { userId: 1 }, createdAt: '2026-12-25T00:00:00Z' }
+  sync.setRequest('record', request)
   resolveRecords([{ ...snapshot(2).records[0]!, commentCount: 1 }])
   await settle()
   assert.equal(sync.records.value[0]!.data.field, 2)
   assert.equal(sync.records.value[0]!.commentCount, 5)
+  assert.deepEqual(sync.records.value[0]!.request, request)
 
   let resolveSnapshot!: (value: TableSnapshot) => void
   source.api.snapshot = () => new Promise((resolve) => { resolveSnapshot = resolve })
   socket.emit('NEW_CHANGES', changeset(3, { action: 'table.dirty', dirty: { allRecords: true } }))
-  sync.setCommentCount('record', 0)
-  sync.setCommentCount('new-record', 2)
+  sync.setComments('record', { count: 0 })
+  sync.setComments('new-record', { count: 2 })
   const refreshed = snapshot(3)
   const old = { ...refreshed.records[0]!, commentCount: 5 }
   resolveSnapshot({ ...refreshed, records: [old, { ...old, uid: 'new-record', commentCount: 0 }] })

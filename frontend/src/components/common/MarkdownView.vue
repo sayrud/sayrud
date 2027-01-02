@@ -3,10 +3,10 @@ import { computed } from 'vue'
 
 import { renderComment, renderMarkdown } from '@/utils/markdown'
 
-/** Shows a Markdown document written by a third party, such as the readme of a Sayrud Hub package. */
+/** Shows a Markdown document written by a third party, such as the readme of a Sayrud Hub package, or a comment or a long text of the members. */
 const props = defineProps<{
   source: string
-  /** Renders a comment: `<@userID>` becomes a mention tag named by it, and raw HTML is shown as text. */
+  /** Renders a comment or a long text: `<@userID>` becomes a mention tag named by it, and raw HTML is shown as text. */
   mentionName?: (id: number) => string
   /** Compact spacing for short texts such as comments. */
   compact?: boolean

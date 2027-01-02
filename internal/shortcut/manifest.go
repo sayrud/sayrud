@@ -41,7 +41,7 @@ type Manifest struct {
 	// Homepage is the project website or support page.
 	Homepage string `json:"homepage,omitempty"`
 	// ResultType is the type of the fields the shortcut can be attached to.
-	ResultType string `json:"resultType" enums:"text,single_select,multi_select,datetime,number,checkbox"`
+	ResultType string `json:"resultType" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,url"`
 	// Timeout is the time limit of an execution in seconds between 1 and 300, 0 defaults to 30.
 	Timeout int `json:"timeout,omitempty"`
 	// Permissions are the hosts the script can fetch and whether it can use the globally configured AI model.

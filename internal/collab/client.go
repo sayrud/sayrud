@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -45,7 +46,7 @@ type Identity struct {
 	SessionToken string
 }
 
-// Client is a WebSocket connection of a project.
+// Client is a WebSocket connection of a project, or of a user without a project, see ServeUser.
 type Client struct {
 	hub          *Hub
 	conn         *websocket.Conn
@@ -132,6 +133,50 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, project *db.Project,
 		}
 	}
 
+	c.readPump(r.Context())
+	h.unregister(c)
+	return nil
+}
+
+// userRoom is the key of the connections of the user without a project, which no project UID equals.
+func userRoom(userID int64) string {
+	return "user:" + strconv.FormatInt(userID, 10)
+}
+
+// personal reports whether it is a connection of the user without a project.
+func (c *Client) personal() bool {
+	return c.projectUID == userRoom(c.userID)
+}
+
+// ServeUser upgrades the request to WebSocket and serves the connection until it is closed. It only tells the user of its own notifications, in any project.
+func (h *Hub) ServeUser(w http.ResponseWriter, r *http.Request, userID int64, sessionToken string, locale i18n.Locale) error {
+	h.mu.Lock()
+	draining := h.draining
+	h.mu.Unlock()
+	if draining || !h.ClusterReady() {
+		http.Error(w, "Service restarting", http.StatusServiceUnavailable)
+		return nil
+	}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return errors.Wrap(err, "upgrade")
+	}
+	c := &Client{
+		hub:          h,
+		conn:         conn,
+		projectUID:   userRoom(userID),
+		userID:       userID,
+		locale:       locale,
+		out:          make(chan []byte, sendBufferSize),
+		sessionToken: sessionToken,
+		member:       Member{ClientID: "cli" + randstr.String(12)},
+		tables:       map[string]*db.SLTable{},
+	}
+	if !h.register(c) {
+		_ = conn.Close()
+		return nil
+	}
+	go c.writePump()
 	c.readPump(r.Context())
 	h.unregister(c)
 	return nil
@@ -297,6 +342,11 @@ func (c *Client) handle(ctx context.Context, message Message) {
 
 	replyError := func(key string) {
 		c.send(newMessage(MessageError, message.ReqID, errorData{Message: c.tr(key)}))
+	}
+
+	if c.personal() && message.Type != MessagePing {
+		replyError("collab::unsupported_message")
+		return
 	}
 
 	var shareRoot *db.SLTable

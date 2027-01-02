@@ -27,10 +27,12 @@
 Sayrud is a self-hosted collaborative spreadsheet database for organizing shared data and automating work.
 
 - Grid, kanban, gallery, and form views, each with its own filters, sorting, grouping, and visible fields.
-- Text, number, date, single-select, multi-select, checkbox, attachment, and formula fields.
+- Text, long text (Markdown), number, date, single-select, multi-select, checkbox, member, URL, attachment, and formula fields,
+  and one-way or two-way links between the records of tables. Each field can be limited to people, bots, or workflows.
 - Real-time collaboration with online presence and cell editing indicators, including across server instances.
 - Visual workflows triggered by API requests, record changes, dates, or schedules. Query, create, and update records,
-  branch on conditions, send email, and call HTTP services, with debugging, run history, and version rollback.
+  branch on conditions, send email, call HTTP services, give tasks to agents, and wait for people to answer, with debugging,
+  run history, and version rollback.
 - Extend workflows with sandboxed JavaScript plugins, control network access, and add custom credentials.
 - Custom JavaScript field shortcuts published by admins. They regenerate automatically when the referenced fields change.
 - Import CSV, TSV, and Excel (`.xlsx`/`.xlsm`) into new or existing tables, with previews, automatic field type detection,
@@ -39,7 +41,10 @@ Sayrud is a self-hosted collaborative spreadsheet database for organizing shared
   Google, Microsoft, Keycloak, and more.
 - REST API with an [OpenAPI specification](docs/swagger.yaml).
 - Built-in [MCP server](docs/mcp.md), so that agents such as Claude Code, Cursor, and Codex read and write your data as bots
-  with their own permissions.
+  with their own permissions, and send requests to other services with credentials they never see.
+- Agent task boards from a template: assign tasks to bots, follow their reports, answer their questions with a click, see
+  first the tasks waiting for you, and be reminded of the ones that stall. See [Working with agents](docs/agents.md).
+- One inbox for all your bases, live and by email: questions, tasks waiting for you, mentions, and assignments.
 
 ## 🚀 Deployment
 

@@ -11,7 +11,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wuhan005/sayrud/internal/db"
-	"github.com/wuhan005/sayrud/internal/dbutil"
 )
 
 // Hub routes the messages between the clients connected to the same server instance.
@@ -83,6 +82,9 @@ func (h *Hub) register(c *Client) bool {
 	h.mu.Unlock()
 
 	c.send(newMessage(MessageHello, 0, helloData{ClientID: c.member.ClientID}))
+	if c.personal() {
+		return true
+	}
 	h.broadcastMembers(c.projectUID)
 	h.publish(clusterEvent{Kind: clusterEventPresenceRequest, ProjectUID: c.projectUID})
 	return true
@@ -98,7 +100,9 @@ func (h *Hub) unregister(c *Client) {
 	}
 	h.mu.Unlock()
 
-	h.broadcastMembers(c.projectUID)
+	if !c.personal() {
+		h.broadcastMembers(c.projectUID)
+	}
 }
 
 func (h *Hub) clients(projectUID string) []*Client {
@@ -218,9 +222,17 @@ func (h *Hub) commit(ctx context.Context, project *db.Project, table *db.SLTable
 	queued := false
 	errSkipped := errors.New("skipped by the guard")
 	var duplicate *db.SLChangeset
-	events := newTxEvents(table.ProjectID)
+	var origin Origin
+	if sender != nil {
+		origin.UserID = sender.userID
+	}
+	targets, err := h.relationTargets(ctx, table.ProjectID, operations)
+	if err != nil {
+		return false, err
+	}
+	events := newWriteEvents(project, table, origin)
 	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
-		if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
+		if err := lockTables(ctx, tx, table.ProjectID, append(targets, table.ID)...); err != nil {
 			return err
 		}
 
@@ -237,6 +249,7 @@ func (h *Hub) commit(ctx context.Context, project *db.Project, table *db.SLTable
 			}
 		}
 
+		manages := sender == nil
 		if sender != nil {
 			role, err := sender.currentRole(ctx, tx)
 			if err != nil {
@@ -248,6 +261,7 @@ func (h *Hub) commit(ctx context.Context, project *db.Project, table *db.SLTable
 			if !role.AtLeast(db.ProjectRoleEditor) {
 				return rejectf("collab::no_edit_permission")
 			}
+			manages = role.AtLeast(db.ProjectRoleManager)
 		}
 
 		if guard != nil {
@@ -260,14 +274,11 @@ func (h *Hub) commit(ctx context.Context, project *db.Project, table *db.SLTable
 			}
 		}
 
-		var origin Origin
-		if sender != nil {
-			origin.UserID = sender.userID
-		}
-		a, err := newApplier(ctx, tx, table, origin, sender.boolText, h.shortcuts)
+		a, err := newApplier(ctx, tx, table, origin, sender.boolText, h.shortcuts, events)
 		if err != nil {
 			return err
 		}
+		a.manageWriters = manages
 		applied, err := a.apply(operations)
 		if err != nil {
 			return err
@@ -439,7 +450,7 @@ func (h *Hub) Mutate(ctx context.Context, project *db.Project, table *db.SLTable
 func (h *Hub) mutate(ctx context.Context, project *db.Project, table *db.SLTable, actor db.SLRecordWriter, events *txEvents, mutate func(*gorm.DB) error, scope func() DirtyScope) error {
 	var changeset *Changeset
 	if err := h.transaction(ctx, events, func(tx *gorm.DB) error {
-		if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
+		if err := lockTables(ctx, tx, table.ProjectID, table.ID); err != nil {
 			return err
 		}
 		if err := mutate(tx); err != nil {

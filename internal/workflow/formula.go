@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -788,7 +789,7 @@ func dateUnit(e *formulaEval, name string, args []interface{}) (string, error) {
 	if len(args) > 2 {
 		unit = strings.ToUpper(e.text(args[2]))
 	}
-	if unit != "D" && unit != "M" && unit != "Y" {
+	if !slices.Contains([]string{"H", "D", "M", "Y"}, unit) {
 		return "", formulaErrorf("invalid date unit for %s", name)
 	}
 	return unit, nil
@@ -1028,6 +1029,9 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
+			if unit == "H" {
+				return math.Trunc(end.Sub(*s).Hours()), nil
+			}
 			from, to := startOfDay(s.In(e.loc)), startOfDay(end.In(e.loc))
 			if unit == "D" {
 				a := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
@@ -1064,6 +1068,8 @@ func init() {
 			amount := int(math.Floor(n + 0.5))
 			t := d.In(e.loc)
 			switch unit {
+			case "H":
+				return t.Add(time.Duration(n * float64(time.Hour))), nil
 			case "D":
 				return t.AddDate(0, 0, amount), nil
 			case "M":

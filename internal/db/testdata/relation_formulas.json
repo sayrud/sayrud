@@ -1,0 +1,42 @@
+{
+  "users": [],
+  "memberIds": [],
+  "workflows": {},
+  "linked": {
+    "tableUID": "tblPeople",
+    "fields": [
+      { "uid": "fldName0001", "type": "text", "metadata": { "default": "" } },
+      { "uid": "fldScore001", "type": "number", "metadata": { "format": "0.00", "default": null } },
+      { "uid": "fldStage001", "type": "single_select", "metadata": { "options": [{ "uid": "optActive1", "name": "Active", "color": 1 }], "default": "" } },
+      { "uid": "fldDue00001", "type": "datetime", "metadata": { "format": "YYYY/MM/DD", "with_time": false, "default": "" } },
+      { "uid": "fldDouble01", "type": "formula", "metadata": { "exp": "{fldScore001} * 2" } }
+    ],
+    "records": [
+      { "uid": "recAnn00000000", "data": { "fldName0001": "Ann", "fldScore001": 7 } },
+      { "uid": "recBob00000000", "data": { "fldName0001": "Bob", "fldScore001": 2.5, "fldStage001": "optActive1", "fldDue00001": "2026-06-15T12:00:00Z" } }
+    ]
+  },
+  "fields": [
+    { "uid": "fldPeople01", "type": "relation", "metadata": { "tableUID": "tblPeople", "multiple": true } },
+    { "uid": "fldEmpty001", "type": "relation", "metadata": { "tableUID": "tblPeople", "multiple": true } },
+    { "uid": "fldNotes001", "type": "long_text", "metadata": { "default": "" } }
+  ],
+  "record": {
+    "data": { "fldPeople01": ["recBob00000000", "recAnn00000000"], "fldNotes001": "text" },
+    "createdAt": "2026-12-24T08:30:00Z",
+    "createdBy": {},
+    "updatedBy": {}
+  },
+  "cases": [
+    { "exp": "{fldPeople01}", "expect": "Bob, Ann" },
+    { "exp": "{fldPeople01.count} * 2", "expect": 4 },
+    { "exp": "{fldPeople01.fldName0001}", "expect": "Bob" },
+    { "exp": "{fldPeople01.fldScore001} + 1", "expect": 3.5 },
+    { "exp": "{fldPeople01.fldStage001}", "expect": "Active" },
+    { "exp": "YEAR({fldPeople01.fldDue00001})", "expect": 2026 },
+    { "exp": "{fldEmpty001.count}", "expect": 0 },
+    { "exp": "ISBLANK({fldEmpty001.fldScore001})", "expect": true },
+    { "exp": "ISBLANK({fldEmpty001})", "expect": true }
+  ],
+  "errors": ["{fldPeople01.fldMissing1}", "{fldPeople01.fldDouble01}", "{fldNotes001.count}"]
+}

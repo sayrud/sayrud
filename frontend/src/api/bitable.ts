@@ -4,6 +4,7 @@ import type {
   Import,
   ImportUpload,
   RequestParams,
+  RequestRecord,
   SLField as ApiField,
   SLRecord as ApiRecord,
   SLView as ApiView,
@@ -97,6 +98,16 @@ export const tablesApi = {
     await client.projects.deleteTable(projectUID, tableUID)
   },
   fieldTypes: async (projectUID: string) => (await client.projects.listFieldTypes(projectUID)).data as Record<FieldType, string>,
+}
+
+export const recordsApi = {
+  /** Asks the writer of the field for an action or another value, a retry with the same idempotencyKey asks only once. */
+  request: async (projectUID: string, tableUID: string, recordUID: string, request: RequestRecord, idempotencyKey: string) => {
+    await client.projects.requestRecord(projectUID, tableUID, recordUID, request, { headers: { 'Idempotency-Key': idempotencyKey } })
+  },
+  /** The address referring to the record, by which people without access to it can look up its title and stage. */
+  reference: async (projectUID: string, tableUID: string, recordUID: string) =>
+    window.location.origin + (await client.projects.getRecordReference(projectUID, tableUID, recordUID)).data.path,
 }
 
 export const syncApi = {

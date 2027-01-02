@@ -130,6 +130,13 @@ func TestOptionReference(t *testing.T) {
 
 	md["optionsReference"] = OptionReference{TableUID: source.UID, FieldUID: flag.UID}
 	require.ErrorIs(t, fields.SetMetadata(ctx, host.ID, md), ErrOptionReference)
+
+	// A field with the same UID in the other table is not the field itself, unless it leads back to it.
+	twin := create(source, host.UID, SingleSelectFieldType, map[string]interface{}{"options": []interface{}{option("twinA", "Twin")}})
+	md["optionsReference"] = OptionReference{TableUID: source.UID, FieldUID: twin.UID}
+	require.NoError(t, fields.SetMetadata(ctx, host.ID, md))
+	require.Equal(t, "Twin", selectOptions(md)[0].(map[string]interface{})["name"])
+	require.ErrorIs(t, fields.SetMetadata(ctx, twin.ID, map[string]interface{}{"optionsReference": OptionReference{TableUID: target.UID, FieldUID: host.UID}}), ErrOptionReference)
 }
 
 func TestOptionReferenceMatch(t *testing.T) {

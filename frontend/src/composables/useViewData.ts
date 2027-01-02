@@ -1,7 +1,7 @@
 import { computed, reactive, type Ref } from 'vue'
 
 import { useBaseStore } from '@/stores/base'
-import type { SLField, SLRecord, SLView } from '@/types/bitable'
+import type { SLField, SLRecord, SLView, ViewConfig } from '@/types/bitable'
 import { buildGroups, queryRecords, type GroupNode } from '@/utils/engine'
 
 /** Visible fields of the view in field order, the hidden ones are excluded but the primary field is always visible. */
@@ -13,13 +13,21 @@ export function visibleFieldsOf(fields: SLField[], view: SLView | null): SLField
 // Records created in each view, they are not hidden by the view filter until switching views.
 const keptRecords = reactive(new Map<string, Set<string>>())
 
+/** Shows the record just created, which is not among the tasks focused in their health overview. */
 export function keepRecordInView(viewUID: string, recordUID: string) {
+  useBaseStore().focusProblem(null)
   if (!keptRecords.has(viewUID)) keptRecords.set(viewUID, new Set())
   keptRecords.get(viewUID)!.add(recordUID)
 }
 
 export function clearKeptRecords(viewUID: string) {
   keptRecords.delete(viewUID)
+}
+
+/** The conditions of the records shown: the ones of the view, or of the tasks focused in their health overview instead. */
+export function conditionsOf(view: SLView): Pick<ViewConfig, 'filter' | 'conjunction'> {
+  const focused = useBaseStore().focusedProblem
+  return focused ? { filter: focused.filter, conjunction: 'and' } : view.config
 }
 
 export function useViewData(view: Ref<SLView | null>) {
@@ -30,12 +38,13 @@ export function useViewData(view: Ref<SLView | null>) {
   const rows = computed<SLRecord[]>(() => {
     const v = view.value
     if (!v) return store.records
+    const { filter, conjunction } = conditionsOf(v)
     return queryRecords(store.ctx, store.records, {
-      filter: v.config.filter,
-      conjunction: v.config.conjunction,
+      filter,
+      conjunction,
       sort: v.config.sort,
       group: v.type === 'grid' ? v.config.group : [],
-      keep: keptRecords.get(v.uid),
+      keep: store.focusedProblem ? undefined : keptRecords.get(v.uid),
     })
   })
 

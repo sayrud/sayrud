@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { Message } from '@arco-design/web-vue'
+import { ChevronRight } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { commentsApi, type RecordComment } from '@/api/comments'
+import AttentionCard from '@/components/record/AttentionCard.vue'
 import CommentComposer from '@/components/record/CommentComposer.vue'
 import CommentItem from '@/components/record/CommentItem.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -22,6 +24,7 @@ import {
 } from '@/utils/comments'
 import { userName, workflowName } from '@/utils/directory'
 import { uuid } from '@/utils/id'
+import { foldProgress } from '@/utils/reports'
 
 /** The same as collab.MaxCommentLength of the backend. */
 const MAX_COMMENT_LENGTH = 10000
@@ -32,6 +35,9 @@ const store = useBaseStore()
 const auth = useAuthStore()
 
 const roots = ref<RecordComment[]>([])
+/** The runs of folded reports opened. */
+const openedRuns = ref(new Set<number>())
+const entries = computed(() => foldProgress(roots.value, openedRuns.value))
 const nextCursor = ref(0)
 const loading = ref(false)
 const loadingMore = ref(false)
@@ -40,7 +46,7 @@ const listEl = ref<HTMLElement>()
 const composer = ref<InstanceType<typeof CommentComposer>>()
 
 const emptyDraft: CommentDraft = { text: '', mentions: [] }
-const draftKey = computed(() => auth.user ? `${auth.user.id}:${props.recordUid}` : undefined)
+const draftKey = computed(() => auth.user ? `${auth.user.id}:${store.activeTableUID}:${props.recordUid}` : undefined)
 const editing = shallowRef<{ id: number; draft: CommentDraft }>()
 // Replace drafts on edit so a response can clear just the version it submitted.
 const draft = computed<CommentDraft>({
@@ -154,13 +160,20 @@ onBeforeUnmount(() => {
 watch(() => store.commentsVersion, () => { if (draftKey.value) void load(props.recordUid) })
 
 const stopListening = store.onCommentChange((change) => {
-  if (change.recordUID !== props.recordUid) return
+  // The linked tables are followed as well, whose records may have the same UID.
+  if (change.tableUID !== store.activeTableUID || change.recordUID !== props.recordUid) return
   applyChange(change.action, change.comment)
   resolveNames([change.comment])
 })
 onBeforeUnmount(stopListening)
 
+function toggleRun(run: number) {
+  if (!openedRuns.value.delete(run)) openedRuns.value.add(run)
+}
+
 const isOwn = (c: RecordComment) => !c.author.workflowId && !!auth.user && c.author.userId === auth.user.id
+/** The reports, the questions and the answers have updated the record, so they stay as they are. */
+const canEdit = (c: RecordComment) => isOwn(c) && c.kind === 'comment' && !c.answers
 const canDelete = (c: RecordComment) => isOwn(c) || store.canManage
 
 function startReply(c: RecordComment) {
@@ -237,6 +250,44 @@ async function remove(c: RecordComment) {
   }
 }
 
+// ---- The pending question, shown above the comments ----
+
+const pending = computed(() => store.recordMap.get(props.recordUid)?.attention?.commentId)
+/** The question read by its ID, as it may be older than the comments loaded. */
+const fetched = shallowRef<RecordComment>()
+const question = computed(() => [...roots.value, ...(fetched.value ? [fetched.value] : [])].find((c) => c.id === pending.value))
+watch([pending, loading], async ([id]) => {
+  if (!id || loading.value || question.value) return
+  try {
+    const comment = await commentsApi.get(...ids(), props.recordUid, id)
+    if (id !== pending.value) return
+    fetched.value = comment
+    resolveNames([comment])
+  } catch {
+    // Closed meanwhile, or read again with the next change.
+  }
+}, { immediate: true })
+
+const answering = ref(false)
+/** The answer sent without a confirmed result, sending the same one again is a retry. */
+let sent: { answer: string; key: string } | undefined
+async function answer(optionIds: string[], text: string) {
+  const recordUID = props.recordUid
+  const attentionId = question.value?.id
+  if (!attentionId || answering.value) return
+  const answers = { attentionId, optionIds, ...(text && { text }) }
+  if (sent?.answer !== JSON.stringify(answers)) sent = { answer: JSON.stringify(answers), key: uuid() }
+  answering.value = true
+  try {
+    const reply = await commentsApi.answer(...ids(), recordUID, answers, sent.key)
+    if (!disposed && recordUID === props.recordUid) applyChange('created', reply)
+  } catch (e) {
+    Message.error(e instanceof Error ? e.message : String(e))
+  } finally {
+    answering.value = false
+  }
+}
+
 /** Name of the comment replied to by a reply, empty when it replies to the root. */
 function replyToName(root: RecordComment, reply: RecordComment) {
   if (!reply.replyToId || reply.replyToId === root.id) return ''
@@ -247,6 +298,7 @@ function replyToName(root: RecordComment, reply: RecordComment) {
 
 <template>
   <div class="comment-panel">
+    <AttentionCard v-if="question" class="question" :comment="question" :sending="answering" @answer="answer" />
     <div ref="listEl" class="comment-list">
       <div v-if="loading && !roots.length" class="state"><a-spin /></div>
       <template v-else>
@@ -254,32 +306,37 @@ function replyToName(root: RecordComment, reply: RecordComment) {
           <a-button type="text" size="mini" :loading="loadingMore" @click="loadEarlier">{{ t('comments.loadEarlier') }}</a-button>
         </div>
         <div v-if="!roots.length" class="state"><a-empty :description="t('comments.empty')" /></div>
-        <div v-for="root in roots" :key="root.id" class="thread">
-          <CommentItem
-            :comment="root"
-            :can-reply="true"
-            :can-edit="isOwn(root)"
-            :can-delete="canDelete(root)"
-            @reply="startReply(root)"
-            @edit="startEdit(root)"
-            @delete="remove(root)"
-          />
-          <div v-if="root.replies?.length" class="replies">
+        <template v-for="entry in entries" :key="'run' in entry ? `run-${entry.run}` : entry.comment.id">
+          <button v-if="'run' in entry" class="run" :aria-expanded="entry.open" @click="toggleRun(entry.run)">
+            <ChevronRight :size="14" class="run-icon" :class="{ open: entry.open }" /> {{ t('report.earlier', { n: entry.count }, entry.count) }}
+          </button>
+          <div v-else class="thread">
             <CommentItem
-              v-for="reply in root.replies"
-              :key="reply.id"
-              :comment="reply"
-              reply
-              :reply-to-name="replyToName(root, reply)"
+              :comment="entry.comment"
               :can-reply="true"
-              :can-edit="isOwn(reply)"
-              :can-delete="canDelete(reply)"
-              @reply="startReply(reply)"
-              @edit="startEdit(reply)"
-              @delete="remove(reply)"
+              :can-edit="canEdit(entry.comment)"
+              :can-delete="canDelete(entry.comment)"
+              @reply="startReply(entry.comment)"
+              @edit="startEdit(entry.comment)"
+              @delete="remove(entry.comment)"
             />
+            <div v-if="entry.comment.replies?.length" class="replies">
+              <CommentItem
+                v-for="reply in entry.comment.replies"
+                :key="reply.id"
+                :comment="reply"
+                reply
+                :reply-to-name="replyToName(entry.comment, reply)"
+                :can-reply="true"
+                :can-edit="canEdit(reply)"
+                :can-delete="canDelete(reply)"
+                @reply="startReply(reply)"
+                @edit="startEdit(reply)"
+                @delete="remove(reply)"
+              />
+            </div>
           </div>
-        </div>
+        </template>
       </template>
     </div>
     <CommentComposer
@@ -305,6 +362,12 @@ function replyToName(root: RecordComment, reply: RecordComment) {
   height: 100%;
   min-height: 0;
 }
+.question {
+  flex: none;
+  max-height: 70%;
+  margin: 12px 12px 4px 16px;
+  overflow: auto;
+}
 .comment-list {
   flex: 1;
   min-height: 0;
@@ -325,6 +388,28 @@ function replyToName(root: RecordComment, reply: RecordComment) {
   margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--color-border-1);
+}
+.run {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 34px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.run:hover {
+  background: var(--color-fill-2);
+}
+.run-icon {
+  transition: transform 0.15s;
+}
+.run-icon.open {
+  transform: rotate(90deg);
 }
 .replies {
   margin-left: 38px;

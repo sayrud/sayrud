@@ -304,9 +304,9 @@ func TestMCPAuthentication(t *testing.T) {
 
 func TestMCPScopes(t *testing.T) {
 	f := newMCPFixture(t)
-	read := []string{"get_record", "get_record_timeline", "get_table_schema", "get_timeline_item", "list_members", "list_projects", "list_tables", "query_records"}
+	read := []string{"get_record", "get_record_timeline", "get_reference", "get_table_schema", "get_timeline_item", "list_credentials", "list_members", "list_projects", "list_tables", "query_records"}
 	events := []string{"get_event", "read_events"}
-	write := []string{"add_comment", "create_record", "update_record"}
+	write := []string{"add_comment", "ask_question", "close_question", "create_record", "send_http_request", "update_record", "write_report"}
 	for _, tc := range []struct {
 		scope db.AccessTokenScope
 		tools []string
@@ -333,6 +333,13 @@ func TestMCPScopes(t *testing.T) {
 		})
 	}
 	assert.Len(t, f.connect(f.botAll).tools(), len(read)+len(events)+len(write))
+
+	// The tools of the bots are not for the people.
+	person := f.connect(f.tokenOf(f.owner, allScopes))
+	assert.NotContains(t, person.tools(), "write_report")
+	refused, err := person.CallTool(context.Background(), &mcp.CallToolParams{Name: "write_report", Arguments: args{}})
+	require.NoError(t, err)
+	assert.Equal(t, "This tool is only for bots, use the token of a bot", resultText(refused))
 
 	// A token that only writes gets what it has written, like the REST API.
 	c := f.connect(f.tokenOf(f.bot, []db.AccessTokenScope{db.AccessTokenScopeWrite}))
@@ -696,7 +703,7 @@ func TestMCPWriteTools(t *testing.T) {
 
 	record := c.createRecord(args{f.field.UID: "task", status.UID: "optTodo"})
 	assert.Equal(t, f.bot.ID, record.CreatedBy.UserID)
-	stored, err := db.SLRecords.GetByUID(ctx, record.UID)
+	stored, err := db.SLRecords.GetByUID(ctx, f.table.ID, record.UID)
 	require.NoError(t, err)
 
 	update := func(data args) mcpRecord {
@@ -844,7 +851,7 @@ func TestMCPIdempotency(t *testing.T) {
 	set("B", "set-2")
 	set("A", "set-3")
 	set("B", "set-2")
-	record, err := db.SLRecords.GetByUID(ctx, first.Result.UID)
+	record, err := db.SLRecords.GetByUID(ctx, f.table.ID, first.Result.UID)
 	require.NoError(t, err)
 	assert.Contains(t, string(record.Data), `"A"`, "a late retry does not overwrite")
 

@@ -48,7 +48,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one. It updates the global AI model configuration immediately.",
+                "description": "Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one unless the API URL changes. It updates the global AI model configuration immediately.",
                 "consumes": [
                     "application/json"
                 ],
@@ -101,7 +101,7 @@ const docTemplate = `{
         },
         "/admin/ai/test": {
             "post": {
-                "description": "Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given.",
+                "description": "Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given and the API URL is the saved one.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1533,6 +1533,140 @@ const docTemplate = `{
                     },
                     "502": {
                         "description": "Sayrud Hub can not be reached",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/mail": {
+            "get": {
+                "description": "Requires the admin. The password is not returned.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin - Mail"
+                ],
+                "summary": "Get the mail settings",
+                "operationId": "getAdminMailSettings",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AdminMailSettings"
+                        }
+                    },
+                    "403": {
+                        "description": "Not an admin",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Requires the admin. The SMTP server sends the notifications of the users. The password is encrypted by auth.secret_key, empty keeps the saved one unless the host changes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin - Mail"
+                ],
+                "summary": "Update the mail settings",
+                "operationId": "updateAdminMailSettings",
+                "parameters": [
+                    {
+                        "description": "Mail settings",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/UpdateMailSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AdminMailSettings"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid settings",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Not an admin",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/mail/test": {
+            "post": {
+                "description": "Requires the admin. Send a test email to the address of the admin with the unsaved settings, the saved password is used if it is not given and the host is the saved one.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Admin - Mail"
+                ],
+                "summary": "Test the mail settings",
+                "operationId": "testAdminMailSettings",
+                "parameters": [
+                    {
+                        "description": "Mail settings to test",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/UpdateMailSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Invalid settings or the email can not be sent",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Not an admin",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
                         "schema": {
                             "type": "string"
                         }
@@ -4308,6 +4442,162 @@ const docTemplate = `{
                 }
             }
         },
+        "/inbox": {
+            "get": {
+                "description": "Return the records of all the projects the user is told of: the pending questions, the tasks waiting for the user, the mentions, the assignments and the ended tasks.\nThe first two stay unread until the reason is gone, the others until the record is opened. What has been read is kept for 30 days.\nThe latest come first, after the ones needing an action among the unread.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Inbox"
+                ],
+                "summary": "List the inbox of the signed-in user",
+                "operationId": "listInbox",
+                "parameters": [
+                    {
+                        "enum": [
+                            "unread",
+                            "all",
+                            "mentioned"
+                        ],
+                        "type": "string",
+                        "description": "unread by default, or also what has been read: all, or only the mentions and the questions with mentioned",
+                        "name": "filter",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum number of records, defaults to 20 and at most 100",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of records to skip",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InboxResp"
+                        }
+                    },
+                    "401": {
+                        "description": "Not signed in",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/inbox/count": {
+            "get": {
+                "description": "Return the number of the records in the inbox, and the ones to report as read once they are opened.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Inbox"
+                ],
+                "summary": "Count the inbox of the signed-in user",
+                "operationId": "countInbox",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InboxCountResp"
+                        }
+                    },
+                    "401": {
+                        "description": "Not signed in",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/inbox/done": {
+            "post": {
+                "description": "Take a record out of the inbox of the signed-in user, or everything which needs no action. A record comes back with the next reason.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Inbox"
+                ],
+                "summary": "Take records out of the inbox",
+                "operationId": "doneInbox",
+                "parameters": [
+                    {
+                        "description": "Record",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/DoneInbox"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "Not signed in",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/inbox/ws": {
+            "get": {
+                "description": "Upgrade to WebSocket to be told when the inbox of the signed-in user changes, in any project.\nMessages are JSON ` + "`" + `{type, reqId, data}` + "`" + `. Client: PING. Server: HELLO, INBOX, PONG, ERROR.\nINBOX has the new notifications in ` + "`" + `notices` + "`" + `, and in ` + "`" + `more` + "`" + ` the number of the ones left out. Without them something is taken out, count again.",
+                "tags": [
+                    "Inbox"
+                ],
+                "summary": "Follow the inbox over WebSocket",
+                "operationId": "followInbox",
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols"
+                    },
+                    "401": {
+                        "description": "Not signed in",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/projects": {
             "get": {
                 "description": "List the projects owned by or shared with the signed-in user, with the number of tables in each project.",
@@ -5004,6 +5294,176 @@ const docTemplate = `{
                 }
             }
         },
+        "/projects/{projectUID}/credentials/{credentialUID}/requests": {
+            "post": {
+                "description": "Send a request to a service with an http credential, which the caller never sees: it is added to the request, and removed from the response.\nOnly the bots chosen in the credential can use it, for its hosts and methods. Each use is recorded with the record it is for.\nRedirects are not followed. A failure after the request is sent is told in error with status 200, as the service may have carried it out.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Credentials"
+                ],
+                "summary": "Send an HTTP request with a credential",
+                "operationId": "sendCredentialRequest",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Credential UID",
+                        "name": "credentialUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Request",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SendCredentialRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/CredentialResponse"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The credential is not for requests, or the request is out of its limits",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "The caller is not a bot which can use the credential",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, credential, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "A request with the same Idempotency-Key is in progress",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key was used for another request",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/credentials/{credentialUID}/uses": {
+            "get": {
+                "description": "The requests sent with an http credential in the last 180 days, the newest first.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Credentials"
+                ],
+                "summary": "List the uses of a credential",
+                "operationId": "listCredentialUses",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Credential UID",
+                        "name": "credentialUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "nextCursor of the previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListCredentialUsesResp"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a manager",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project or credential not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/projects/{projectUID}/events": {
             "get": {
                 "description": "Return the events after the cursor in commit order: the record and comment changes and the table deletions, for agents and integrations to follow the project.\nWithout after, the read starts from the current position and only returns newer events; every response carries next, pass it as after to continue. hasMore means read again at once.\nWith wait, the request waits up to that many seconds for new events when there are none (long polling), and returns an empty page on timeout.\nA token needs the events scope. An expired cursor responds 410 with the current and the earliest positions in data.",
@@ -5039,6 +5499,15 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Comma-separated table UIDs, up to 50, the deleted tables included",
                         "name": "tables",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "me"
+                        ],
+                        "type": "string",
+                        "description": "me: only the events addressed to the calling bot or about its tasks",
+                        "name": "agent",
                         "in": "query"
                     },
                     {
@@ -6389,7 +6858,7 @@ const docTemplate = `{
         },
         "/projects/{projectUID}/tables/{tableUID}/comment-counts": {
             "get": {
-                "description": "Return the comment counts of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.",
+                "description": "Return the comment counts, the pending questions and the requests of the records in the table, e.g. to catch up after the WebSocket reconnects.",
                 "produces": [
                     "application/json"
                 ],
@@ -6646,7 +7115,7 @@ const docTemplate = `{
         },
         "/projects/{projectUID}/tables/{tableUID}/fields/{fieldUID}": {
             "put": {
-                "description": "Update the label, type or metadata of the field. Existing record values are kept as is when the type changes.",
+                "description": "Update the label, type or metadata of the field. Existing record values are kept as is when the type changes, unless the field is or becomes\na relation field, whose values are converted from or to the titles of the linked records.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6698,13 +7167,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Invalid label or type",
+                        "description": "Invalid label, type or writers",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, or only the managers can change the writers",
                         "schema": {
                             "type": "string"
                         }
@@ -7150,13 +7619,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key",
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, or a field is restricted to other writers",
                         "schema": {
                             "type": "string"
                         }
@@ -7256,13 +7725,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key",
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, or a field is restricted to other writers",
                         "schema": {
                             "type": "string"
                         }
@@ -7570,13 +8039,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key",
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, or a field is restricted to other writers",
                         "schema": {
                             "type": "string"
                         }
@@ -7657,6 +8126,111 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Project, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "The fields left out keep their values, also the ones others are writing at the same time.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Change some fields of a record",
+                "operationId": "patchRecord",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Values to change",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/PatchRecord"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content",
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied, or a field is restricted to other writers",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "A request with the same Idempotency-Key is in progress",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "413": {
+                        "description": "Request body too large for an Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key has been used for a different request",
                         "schema": {
                             "type": "string"
                         }
@@ -7887,7 +8461,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.\nMention a member with \u003c@userID\u003e, the online members mentioned are told over WebSocket.",
+                "description": "Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.\nMention a member with \u003c@userID\u003e, the people mentioned are told in their inboxes.\nThe bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage,\nthe latest report and the outcome of the record in the same transaction.\nThey ask questions with attention as well: a record has one pending question at most, a newer one replaces it, and its task waits for the answer.\nA question is answered by a reply with answers, only by the members asked if there are any, and only the first answer counts.\nThe reports, the questions and the answers can not be edited afterwards.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7951,13 +8525,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Empty or too long body, unsupported kind, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key",
+                        "description": "Empty or too long body, unsupported kind, invalid report, question or answer, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "403": {
-                        "description": "Permission denied",
+                        "description": "Permission denied, a report or a question not written by a bot, or a question for others",
                         "schema": {
                             "type": "string"
                         }
@@ -7969,7 +8543,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "A request with the same Idempotency-Key is in progress",
+                        "description": "The question has been answered or closed, or a request with the same Idempotency-Key is in progress",
                         "schema": {
                             "type": "string"
                         }
@@ -8064,7 +8638,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told.",
+                "description": "Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports, the questions and the answers can not be edited.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8123,7 +8697,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Empty or too long body, deleted comment or user mentioned out of the project",
+                        "description": "Empty or too long body, comment deleted or not editable, or user mentioned out of the project",
                         "schema": {
                             "type": "string"
                         }
@@ -8200,6 +8774,321 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Project, table, record or comment not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/comments/{commentID}/resolve": {
+            "post": {
+                "description": "Close the pending question of the bot: it is answered by the text reply of answerId, or withdrawn without it. The task goes back to the stage before the question.\nA question closed before is returned as it is.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Record comments"
+                ],
+                "summary": "Close a question",
+                "operationId": "resolveRecordAttention",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Comment ID of the question",
+                        "name": "commentID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Reply answering the question",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ResolveAttention"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RecordComment"
+                        }
+                    },
+                    "403": {
+                        "description": "The question is not asked by the bot",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table, record, question or reply not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/reference": {
+            "get": {
+                "description": "The link opens the record for the members of the project. Everyone else signed in to the site can only look up its title and stage with\nthe link, so it can be used in the tables of other projects. The path is relative to the site.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Get a link referring to a record",
+                "operationId": "getRecordReference",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RecordLink"
+                        }
+                    },
+                    "400": {
+                        "description": "No secret key configured",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/requests": {
+            "post": {
+                "description": "Ask the bots or the workflows writing a field for one of its actions, such as stopping a task, or for another value of the field.\nThe record is not changed: a record.action event tells the ones writing the field, and the record shows the request until the field changes or\na bot or a workflow comments on the record, except by a report of progress. A newer request replaces the previous one. Any member may ask.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Ask for an action on a record",
+                "operationId": "requestRecord",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Action or value",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RequestRecord"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RecordRequest"
+                        },
+                        "headers": {
+                            "Idempotent-Replayed": {
+                                "type": "string",
+                                "description": "true if the response is replayed for the Idempotency-Key"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Unknown field or action, or invalid value",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table or record not found",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "409": {
+                        "description": "The record has changed: it does not offer the action any more or already has the value; or a request with the same Idempotency-Key is in progress",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/task-metrics": {
+            "get": {
+                "description": "How long the task has taken and has waited for people, up to now if it has not ended, and how often it needed them.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Get the metrics of an agent task",
+                "operationId": "getRecordTaskMetrics",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project UID",
+                        "name": "projectUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Table UID",
+                        "name": "tableUID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Record UID",
+                        "name": "recordUID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/TaskMetrics"
+                        }
+                    },
+                    "400": {
+                        "description": "The table has no agent tasks",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "404": {
+                        "description": "Project, table or record not found",
                         "schema": {
                             "type": "string"
                         }
@@ -8632,329 +9521,41 @@ const docTemplate = `{
                 }
             }
         },
-        "/projects/{projectUID}/webhooks": {
+        "/projects/{projectUID}/task-metrics": {
             "get": {
-                "description": "Only the managers can manage the webhooks, in the web app: an access token gets 403.\nA webhook posts each event of the stream as JSON in order, with the headers Sayrud-Event-Id, Sayrud-Event-Type, Sayrud-Delivery-Id and Sayrud-Signature: t=\u003cunix seconds\u003e,v1=\u003chex HMAC-SHA256 of t + \".\" + body with the secret\u003e.\nReceivers should compute the signature over the raw body, compare it in constant time, accept any v1 value, reject a t more than 5 minutes away from now, and deduplicate by Sayrud-Event-Id since a delivery may be repeated.\nA response other than 2xx is a failure, redirects are not followed; the event is retried after 10s, 1m, 5m, 15m, 30m, 1h, 2h, 4h, 8h, 12h, 24h and 24h (±10%), and the webhook is disabled after the 13th consecutive failure.",
+                "description": "How much attention the agent tasks of the project have taken from the people, by the week in which they ended. The averages and the shares are\nof all the tasks which have ended, also the ones which were stopped.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "Webhooks"
+                    "Projects"
                 ],
-                "summary": "List the webhooks of a project",
-                "operationId": "listWebhooks",
+                "summary": "Get the metrics of the agent tasks",
+                "operationId": "getTaskMetrics",
                 "parameters": [
                     {
                         "type": "string",
                         "description": "Project UID",
                         "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/Webhook"
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            },
-            "post": {
-                "description": "The webhook starts from the current position of the stream. The secret is returned only once.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "Create a webhook",
-                "operationId": "createWebhook",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Webhook",
-                        "name": "data",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/SaveWebhook"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/WebhookWithSecret"
-                        }
-                    },
-                    "400": {
-                        "description": "Invalid URL, event type or table, too many webhooks, or no secret key configured",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
-        "/projects/{projectUID}/webhooks/{webhookUID}": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "Get a webhook",
-                "operationId": "getWebhook",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Webhook UID",
-                        "name": "webhookUID",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/Webhook"
-                        }
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project or webhook not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            },
-            "put": {
-                "description": "Change the configuration, the pending events are delivered with it. enabled false pauses the webhook, true resumes it from where it stopped.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "Update a webhook",
-                "operationId": "updateWebhook",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Webhook UID",
-                        "name": "webhookUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Webhook",
-                        "name": "data",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/SaveWebhook"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/Webhook"
-                        }
-                    },
-                    "400": {
-                        "description": "Invalid URL, event type or table",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project or webhook not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            },
-            "delete": {
-                "description": "The deliveries of the webhook are deleted with it.",
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "Delete a webhook",
-                "operationId": "deleteWebhook",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Webhook UID",
-                        "name": "webhookUID",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "204": {
-                        "description": "No Content"
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project or webhook not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
-        "/projects/{projectUID}/webhooks/{webhookUID}/deliveries": {
-            "get": {
-                "description": "The deliveries are kept as long as the events, the newest first, without the response bodies.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "List the deliveries of a webhook",
-                "operationId": "listWebhookDeliveries",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Webhook UID",
-                        "name": "webhookUID",
                         "in": "path",
                         "required": true
                     },
                     {
                         "type": "integer",
-                        "description": "nextCursor of the previous page",
-                        "name": "cursor",
+                        "description": "Number of the weeks up to the current one, 1 to 26, 8 by default",
+                        "name": "weeks",
                         "in": "query"
                     },
                     {
-                        "type": "integer",
-                        "description": "Number of deliveries, 20 by default and at most 100",
-                        "name": "limit",
+                        "type": "string",
+                        "description": "UID of a table of agent tasks, all of them if absent",
+                        "name": "table",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Time zone of the weeks, which start on Monday, e.g. Asia/Shanghai; UTC by default",
+                        "name": "timezone",
                         "in": "query"
                     }
                 ],
@@ -8962,329 +9563,23 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/WebhookDeliveriesResp"
-                        }
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project or webhook not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
-        "/projects/{projectUID}/webhooks/{webhookUID}/deliveries/{deliveryID}": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "Get a delivery of a webhook",
-                "operationId": "getWebhookDelivery",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Webhook UID",
-                        "name": "webhookUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Delivery ID",
-                        "name": "deliveryID",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/WebhookDelivery"
-                        }
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project, webhook or delivery not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
-        "/projects/{projectUID}/webhooks/{webhookUID}/deliveries/{deliveryID}/retry": {
-            "post": {
-                "description": "Send the event of the delivery again now as a new manual delivery, the position and the failures of the webhook stay the same.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "Retry a delivery of a webhook",
-                "operationId": "retryWebhookDelivery",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Webhook UID",
-                        "name": "webhookUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Delivery ID",
-                        "name": "deliveryID",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/WebhookDelivery"
-                        }
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project, webhook or delivery not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "410": {
-                        "description": "The event has been pruned",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
-        "/projects/{projectUID}/webhooks/{webhookUID}/resume": {
-            "post": {
-                "description": "Enable a paused, retrying or disabled webhook, clear its failures and deliver at once; skipBacklog continues from the current position.",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "Resume the deliveries of a webhook",
-                "operationId": "resumeWebhook",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Webhook UID",
-                        "name": "webhookUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Options",
-                        "name": "data",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/ResumeWebhook"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/Webhook"
-                        }
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project or webhook not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
-        "/projects/{projectUID}/webhooks/{webhookUID}/secret": {
-            "post": {
-                "description": "The old secret stops working at once. The new secret is returned only once.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "Regenerate the secret of a webhook",
-                "operationId": "regenerateWebhookSecret",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Webhook UID",
-                        "name": "webhookUID",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/WebhookWithSecret"
+                            "$ref": "#/definitions/ProjectTaskMetrics"
                         }
                     },
                     "400": {
-                        "description": "No secret key configured",
+                        "description": "Invalid weeks or time zone, or the table is not of this project",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "403": {
-                        "description": "Not a manager, or called with an access token",
+                        "description": "Permission denied",
                         "schema": {
                             "type": "string"
                         }
                     },
                     "404": {
-                        "description": "Project or webhook not found",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal server error",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                }
-            }
-        },
-        "/projects/{projectUID}/webhooks/{webhookUID}/test": {
-            "post": {
-                "description": "Post a signed {\"type\": \"ping\"} request now and return its delivery, the stream is not affected.",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Webhooks"
-                ],
-                "summary": "Send a test request to a webhook",
-                "operationId": "testWebhook",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Project UID",
-                        "name": "projectUID",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Webhook UID",
-                        "name": "webhookUID",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/WebhookDelivery"
-                        }
-                    },
-                    "403": {
-                        "description": "Not a manager, or called with an access token",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    "404": {
-                        "description": "Project or webhook not found",
+                        "description": "Project not found",
                         "schema": {
                             "type": "string"
                         }
@@ -9391,7 +9686,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later.\nThe API trigger starts from a blank template, or the draft which creates or queries the records of a table.",
+                "description": "Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later.\nThe API trigger starts from a blank template, or the draft which creates or queries the records of a table.\nThe date trigger can start from the draft reminding of the agent tasks of a table, which has the fields with the roles stage and progress_at.",
                 "consumes": [
                     "application/json"
                 ],
@@ -10416,6 +10711,56 @@ const docTemplate = `{
                 }
             }
         },
+        "/references": {
+            "post": {
+                "description": "Returns the current titles and stages of the records, nothing else, also from the projects which the caller has no access to.\nThe links which do not refer to a record of the site, or whose record is deleted, are left out.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Records"
+                ],
+                "summary": "Look up the records which links refer to",
+                "operationId": "resolveReferences",
+                "parameters": [
+                    {
+                        "description": "Links",
+                        "name": "data",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ResolveReferences"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/RecordReference"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Too many links",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/setup/admin": {
             "post": {
                 "description": "Create the first admin and sign in. The application serves the requests afterwards.",
@@ -11372,6 +11717,7 @@ const docTemplate = `{
         "AdminAISettings": {
             "type": "object",
             "required": [
+                "apiFormat",
                 "apiKeySet",
                 "baseURL",
                 "enabled",
@@ -11380,12 +11726,21 @@ const docTemplate = `{
                 "timeoutSeconds"
             ],
             "properties": {
+                "apiFormat": {
+                    "description": "APIFormat is the API the server offers.",
+                    "type": "string",
+                    "enum": [
+                        "openai_chat_completions",
+                        "openai_responses",
+                        "anthropic_messages"
+                    ]
+                },
                 "apiKeySet": {
                     "description": "APIKeySet reports whether an API key is saved and readable.",
                     "type": "boolean"
                 },
                 "baseURL": {
-                    "description": "BaseURL is the API root including the version, e.g. https://api.openai.com/v1.",
+                    "description": "BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for anthropic_messages.",
                     "type": "string"
                 },
                 "enabled": {
@@ -11696,6 +12051,63 @@ const docTemplate = `{
                 }
             }
         },
+        "AdminMailSettings": {
+            "type": "object",
+            "required": [
+                "enabled",
+                "externalURLSet",
+                "fromAddress",
+                "fromName",
+                "host",
+                "passwordSet",
+                "port",
+                "secretsReady",
+                "security",
+                "username"
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Enabled reports whether the emails are sent.",
+                    "type": "boolean"
+                },
+                "externalURLSet": {
+                    "description": "ExternalURLSet is false if the external URL of the site is not set, no notification is emailed as it would link to nothing.",
+                    "type": "boolean"
+                },
+                "fromAddress": {
+                    "type": "string"
+                },
+                "fromName": {
+                    "type": "string"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "passwordSet": {
+                    "description": "PasswordSet reports whether a password is saved and readable.",
+                    "type": "boolean"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "secretsReady": {
+                    "description": "SecretsReady is false if auth.secret_key is not configured, the password can not be saved.",
+                    "type": "boolean"
+                },
+                "security": {
+                    "description": "Security is tls (usually port 465), starttls (usually port 587) or none.",
+                    "type": "string",
+                    "enum": [
+                        "tls",
+                        "starttls",
+                        "none"
+                    ]
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
         "AdminOverview": {
             "type": "object",
             "required": [
@@ -11975,6 +12387,60 @@ const docTemplate = `{
                 }
             }
         },
+        "AttentionInput": {
+            "type": "object",
+            "required": [
+                "options"
+            ],
+            "properties": {
+                "allowText": {
+                    "description": "AllowText allows a text besides the options.",
+                    "type": "boolean"
+                },
+                "askedUserIds": {
+                    "description": "AskedUserIDs are the members who can answer, empty for anyone who can comment.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "deadline": {
+                    "description": "Deadline is when the answer is needed. It is shown to the members, who can still answer after it.",
+                    "type": "string"
+                },
+                "multiple": {
+                    "description": "Multiple allows more than one option.",
+                    "type": "boolean"
+                },
+                "options": {
+                    "description": "Options are 2 to 5 answers to choose from.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AttentionOption"
+                    }
+                }
+            }
+        },
+        "AttentionOption": {
+            "type": "object",
+            "required": [
+                "id",
+                "title"
+            ],
+            "properties": {
+                "description": {
+                    "description": "Description tells more about the option.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID is unique in the question, the position from 1 if not given.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "AuthProviderBrief": {
             "type": "object",
             "required": [
@@ -12211,6 +12677,96 @@ const docTemplate = `{
                 }
             }
         },
+        "CommentAnswers": {
+            "type": "object",
+            "required": [
+                "attentionId",
+                "optionIds"
+            ],
+            "properties": {
+                "attentionId": {
+                    "description": "AttentionID is the comment ID of the question.",
+                    "type": "integer"
+                },
+                "optionIds": {
+                    "description": "OptionIDs are the options chosen, exactly one unless the question allows more.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "text": {
+                    "description": "Text is what the options do not tell, ignored if the question does not allow it.",
+                    "type": "string"
+                }
+            }
+        },
+        "CommentAttention": {
+            "type": "object",
+            "required": [
+                "options",
+                "status"
+            ],
+            "properties": {
+                "allowText": {
+                    "description": "AllowText allows a text besides the options.",
+                    "type": "boolean"
+                },
+                "answerId": {
+                    "description": "AnswerID is the reply answering the question, and AnswerOptionIDs are the options it chose, empty if it is only a text.",
+                    "type": "integer"
+                },
+                "answerOptionIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "askedUserIds": {
+                    "description": "AskedUserIDs are the members who can answer, empty for anyone who can comment.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "deadline": {
+                    "description": "Deadline is when the answer is needed. It is shown to the members, who can still answer after it.",
+                    "type": "string"
+                },
+                "multiple": {
+                    "description": "Multiple allows more than one option.",
+                    "type": "boolean"
+                },
+                "options": {
+                    "description": "Options are 2 to 5 answers to choose from.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/AttentionOption"
+                    }
+                },
+                "resolvedAt": {
+                    "type": "string"
+                },
+                "resolvedBy": {
+                    "description": "ResolvedBy is who answered or closed the question.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordWriter"
+                        }
+                    ]
+                },
+                "status": {
+                    "description": "Status is pending until the question is answered, withdrawn or replaced by a newer one.",
+                    "type": "string",
+                    "enum": [
+                        "pending",
+                        "answered",
+                        "withdrawn",
+                        "replaced"
+                    ]
+                }
+            }
+        },
         "CommentMention": {
             "type": "object",
             "required": [
@@ -12221,6 +12777,83 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "userId": {
+                    "type": "integer"
+                }
+            }
+        },
+        "CommentReport": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "outcome": {
+                    "description": "Outcome is how the task ended, only for ended and completed by default.",
+                    "type": "string",
+                    "enum": [
+                        "completed",
+                        "merged",
+                        "closed",
+                        "stopped",
+                        "dropped"
+                    ]
+                },
+                "status": {
+                    "description": "Status decides the stage of the task.",
+                    "type": "string",
+                    "enum": [
+                        "progress",
+                        "waiting",
+                        "ready",
+                        "blocked",
+                        "failed",
+                        "ended"
+                    ]
+                },
+                "url": {
+                    "description": "URL is an optional web address of the details.",
+                    "type": "string"
+                }
+            }
+        },
+        "CostlyTask": {
+            "type": "object",
+            "required": [
+                "durationSeconds",
+                "endedAt",
+                "interventions",
+                "recordUID",
+                "sentBack",
+                "tableUID",
+                "title",
+                "waitingSeconds"
+            ],
+            "properties": {
+                "durationSeconds": {
+                    "description": "DurationSeconds is the time from the creation to the end, or to now.",
+                    "type": "integer"
+                },
+                "endedAt": {
+                    "type": "string"
+                },
+                "interventions": {
+                    "type": "integer"
+                },
+                "recordUID": {
+                    "type": "string"
+                },
+                "sentBack": {
+                    "description": "SentBack is how often it was worked on and submitted again after a review.",
+                    "type": "integer"
+                },
+                "tableUID": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that.",
                     "type": "integer"
                 }
             }
@@ -12412,20 +13045,39 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "metadata": {
-                    "description": "Metadata is the type-specific configuration, e.g. select options or the formula expression.",
+                    "description": "Metadata is the type-specific configuration, e.g. select options or the formula expression.\nA relation field takes ` + "`" + `{\"tableUID\": \"...\", \"multiple\": true, \"twoWay\": false}` + "`" + `, twoWay adds a field linking back to the linked table.",
                     "type": "object",
                     "additionalProperties": true
+                },
+                "role": {
+                    "description": "Role is the part the field plays in a table of agent tasks, by which the reports of the agents find the fields to write. stage and outcome are\nsingle_select, report is long_text, ended_at is datetime, and the others are member fields.",
+                    "type": "string",
+                    "enum": [
+                        "stage",
+                        "outcome",
+                        "report",
+                        "ended_at",
+                        "progress_at",
+                        "stalled",
+                        "agent",
+                        "requester",
+                        "watchers",
+                        "mandate"
+                    ]
                 },
                 "type": {
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
+                        "relation",
                         "attachment",
                         "formula",
                         "created_by",
@@ -12433,6 +13085,18 @@ const docTemplate = `{
                         "updated_by",
                         "updated_at"
                     ]
+                },
+                "writers": {
+                    "description": "Writers restricts who can change the values, omitted for everyone who can edit the records.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "human",
+                            "bot",
+                            "workflow"
+                        ]
+                    }
                 }
             }
         },
@@ -12477,20 +13141,46 @@ const docTemplate = `{
                 "body"
             ],
             "properties": {
+                "answers": {
+                    "description": "Answers answers a pending question. The comment is a reply to it, whose body tells the options chosen and the text.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAnswers"
+                        }
+                    ]
+                },
+                "attention": {
+                    "description": "Attention is the options of the question, only for a question.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/AttentionInput"
+                        }
+                    ]
+                },
                 "body": {
-                    "description": "Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as \u003c@userID\u003e.",
+                    "description": "Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as \u003c@userID\u003e. It is not needed with answers.",
                     "type": "string"
                 },
                 "kind": {
-                    "description": "Kind must be comment if set, the other kinds are reserved.",
+                    "description": "Kind is comment by default. The bots write a report with report, whose body tells what is done or needed, and ask a question with attention, whose body\nis the question.",
                     "type": "string",
                     "enum": [
-                        "comment"
+                        "comment",
+                        "report",
+                        "attention"
                     ]
                 },
                 "replyToId": {
                     "description": "ReplyToID is the comment of the record replied to, omitted for a root comment.",
                     "type": "integer"
+                },
+                "report": {
+                    "description": "Report is the status of the task, only for a report.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentReport"
+                        }
+                    ]
                 }
             }
         },
@@ -12523,16 +13213,18 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "tableUID": {
-                    "description": "TableUID is the table used by the API template, or the table watched by the record and date triggers.",
+                    "description": "TableUID is the table used by the template, or the table watched by the record and date triggers.",
                     "type": "string"
                 },
                 "template": {
-                    "description": "Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID.",
+                    "description": "Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID.\nThe date_reached trigger has the templates task_stalled and task_waiting, which remind of the agent tasks without progress and of the ones waiting for a person.",
                     "type": "string",
                     "enum": [
                         "blank",
                         "create",
-                        "query"
+                        "query",
+                        "task_stalled",
+                        "task_waiting"
                     ]
                 },
                 "timezone": {
@@ -12619,6 +13311,99 @@ const docTemplate = `{
                 },
                 "updatedAt": {
                     "type": "string"
+                }
+            }
+        },
+        "CredentialResponse": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "binary": {
+                    "type": "boolean"
+                },
+                "body": {
+                    "type": "string"
+                },
+                "error": {
+                    "description": "Error is why there is no response or only a part of it. The server may have carried out the request.",
+                    "type": "string"
+                },
+                "headers": {
+                    "description": "Headers are the headers in lowercase, without the cookies.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "description": "Status is the status code, 0 if there is no response.",
+                    "type": "integer"
+                },
+                "truncated": {
+                    "description": "Truncated reports the body is longer than returned, and Binary that it is not a text and left out.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "CredentialUse": {
+            "type": "object",
+            "required": [
+                "createdAt",
+                "durationMs",
+                "error",
+                "finishedAt",
+                "id",
+                "method",
+                "recordUID",
+                "status",
+                "tableUID",
+                "title",
+                "url",
+                "userId"
+            ],
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "durationMs": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "finishedAt": {
+                    "description": "FinishedAt is null while the request is under way, or if the server stopped meanwhile.",
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "recordUID": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status is the status code, 0 without a response; Error is what went wrong.",
+                    "type": "integer"
+                },
+                "tableUID": {
+                    "description": "TableUID and RecordUID are the record which the request was for, Title is its title now, empty if it is deleted.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "description": "URL is the address without the values of the query.",
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "integer"
                 }
             }
         },
@@ -12765,6 +13550,22 @@ const docTemplate = `{
                 }
             }
         },
+        "DoneInbox": {
+            "type": "object",
+            "properties": {
+                "read": {
+                    "description": "Read keeps the record in the inbox if it needs an action, for opening the record.",
+                    "type": "boolean"
+                },
+                "recordUID": {
+                    "type": "string"
+                },
+                "tableUID": {
+                    "description": "TableUID and RecordUID identify the record. Without them it is all the records, of which only what needs no action is taken out.",
+                    "type": "string"
+                }
+            }
+        },
         "FetchRecords": {
             "type": "object",
             "required": [
@@ -12791,6 +13592,22 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": true
                 },
+                "role": {
+                    "description": "Role is the part the field plays in the agent tasks of the table for field.add, omitted for the ordinary fields.",
+                    "type": "string",
+                    "enum": [
+                        "stage",
+                        "outcome",
+                        "report",
+                        "ended_at",
+                        "progress_at",
+                        "stalled",
+                        "agent",
+                        "requester",
+                        "watchers",
+                        "mandate"
+                    ]
+                },
                 "shortcut": {
                     "description": "Shortcut is the optional shortcut of the new field for field.add.",
                     "allOf": [
@@ -12804,12 +13621,15 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
+                        "relation",
                         "attachment",
                         "formula",
                         "created_by",
@@ -12817,6 +13637,18 @@ const docTemplate = `{
                         "updated_by",
                         "updated_at"
                     ]
+                },
+                "writers": {
+                    "description": "Writers are the kinds of the writers who can change the values for field.add / field.set, all the kinds remove the restriction.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "human",
+                            "bot",
+                            "workflow"
+                        ]
+                    }
                 }
             }
         },
@@ -13461,11 +14293,13 @@ const docTemplate = `{
                     "description": "Type is inferred from the rows after the first row.",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ],
                     "allOf": [
                         {
@@ -13477,11 +14311,13 @@ const docTemplate = `{
                     "description": "TypeWithoutHeader is inferred from all the rows.",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ],
                     "allOf": [
                         {
@@ -13549,6 +14385,163 @@ const docTemplate = `{
                 "uid": {
                     "description": "UID identifies the import to start.",
                     "type": "string"
+                }
+            }
+        },
+        "InboxCountResp": {
+            "type": "object",
+            "required": [
+                "count",
+                "unread"
+            ],
+            "properties": {
+                "count": {
+                    "description": "Count is the number of the records in the inbox.",
+                    "type": "integer"
+                },
+                "unread": {
+                    "description": "Unread are the records with anything that is done once they are opened, at most 1000 of the latest ones.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InboxRecord"
+                    }
+                }
+            }
+        },
+        "InboxItem": {
+            "type": "object",
+            "required": [
+                "projectName",
+                "projectUID",
+                "reasons",
+                "recordUID",
+                "tableName",
+                "tableUID",
+                "title"
+            ],
+            "properties": {
+                "projectName": {
+                    "type": "string"
+                },
+                "projectUID": {
+                    "type": "string"
+                },
+                "reasons": {
+                    "description": "Reasons are why the user is told of it, the unread ones with the ones needing an action first, and then the latest of the others.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InboxReason"
+                    }
+                },
+                "recordUID": {
+                    "type": "string"
+                },
+                "tableName": {
+                    "type": "string"
+                },
+                "tableUID": {
+                    "type": "string"
+                },
+                "title": {
+                    "description": "Title is the text of the primary field.",
+                    "type": "string"
+                }
+            }
+        },
+        "InboxReason": {
+            "type": "object",
+            "required": [
+                "createdAt",
+                "type",
+                "unread"
+            ],
+            "properties": {
+                "actor": {
+                    "description": "Actor is the user or the workflow causing it, absent if it is the server.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordWriter"
+                        }
+                    ]
+                },
+                "comment": {
+                    "description": "Comment is the question, the mention or the report, absent if there is none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordComment"
+                        }
+                    ]
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "stageName": {
+                    "description": "StageName is the name of the stage of the task, only for waiting and ended.",
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "asked",
+                        "waiting",
+                        "mentioned",
+                        "assigned",
+                        "ended"
+                    ]
+                },
+                "unread": {
+                    "description": "Unread reports whether it is still in the inbox: the user has neither seen nor dismissed it, and what it asks for is not done.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "InboxRecord": {
+            "type": "object",
+            "required": [
+                "recordUID",
+                "tableUID"
+            ],
+            "properties": {
+                "recordUID": {
+                    "type": "string"
+                },
+                "tableUID": {
+                    "type": "string"
+                }
+            }
+        },
+        "InboxResp": {
+            "type": "object",
+            "required": [
+                "items",
+                "total",
+                "users",
+                "workflows"
+            ],
+            "properties": {
+                "items": {
+                    "description": "Items are the records, the ones needing an action first and then the latest.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/InboxItem"
+                    }
+                },
+                "total": {
+                    "description": "Total is the number of the records, regardless of limit and offset.",
+                    "type": "integer"
+                },
+                "users": {
+                    "description": "Users and Workflows are the ones referenced by the items.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/UserBrief"
+                    }
+                },
+                "workflows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/WorkflowName"
+                    }
                 }
             }
         },
@@ -13860,6 +14853,25 @@ const docTemplate = `{
                 }
             }
         },
+        "ListCredentialUsesResp": {
+            "type": "object",
+            "required": [
+                "items",
+                "nextCursor"
+            ],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CredentialUse"
+                    }
+                },
+                "nextCursor": {
+                    "description": "NextCursor is the cursor of the next page, 0 if there is none.",
+                    "type": "integer"
+                }
+            }
+        },
         "ListMyBotsResp": {
             "type": "object",
             "required": [
@@ -14063,6 +15075,53 @@ const docTemplate = `{
                 }
             }
         },
+        "NotificationSettings": {
+            "type": "object",
+            "required": [
+                "emailFrequency",
+                "muted",
+                "noEmail"
+            ],
+            "properties": {
+                "emailFrequency": {
+                    "description": "EmailFrequency is soon, or a digest every hour or every day, or never.",
+                    "type": "string",
+                    "enum": [
+                        "soon",
+                        "hourly",
+                        "daily",
+                        "never"
+                    ]
+                },
+                "muted": {
+                    "description": "Muted are the types which are not put in the inbox, and NoEmail are the ones which are not emailed.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "asked",
+                            "waiting",
+                            "mentioned",
+                            "assigned",
+                            "ended"
+                        ]
+                    }
+                },
+                "noEmail": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "asked",
+                            "waiting",
+                            "mentioned",
+                            "assigned",
+                            "ended"
+                        ]
+                    }
+                }
+            }
+        },
         "Operation": {
             "type": "object",
             "required": [
@@ -14078,6 +15137,19 @@ const docTemplate = `{
                 },
                 "command": {
                     "type": "string"
+                }
+            }
+        },
+        "PatchRecord": {
+            "type": "object",
+            "required": [
+                "data"
+            ],
+            "properties": {
+                "data": {
+                    "description": "Data are the cell values to change, keyed by field UID. The other fields keep their values, and null clears one.",
+                    "type": "object",
+                    "additionalProperties": true
                 }
             }
         },
@@ -14119,11 +15191,13 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ]
                 }
             }
@@ -14248,6 +15322,14 @@ const docTemplate = `{
                 "type"
             ],
             "properties": {
+                "action": {
+                    "description": "Action is what is asked for in record.action, the record itself is not changed.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProjectEventAction"
+                        }
+                    ]
+                },
                 "actor": {
                     "description": "Actor is the writer of the event.",
                     "allOf": [
@@ -14257,11 +15339,26 @@ const docTemplate = `{
                     ]
                 },
                 "addressed": {
-                    "description": "Addressed are the bots explicitly requested: mentioned by a comment, or newly put in a member field.",
+                    "description": "Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, whose question is answered or closed by another, or\nworking on the task of record.action.",
                     "type": "array",
                     "items": {
                         "type": "integer"
                     }
+                },
+                "agents": {
+                    "description": "Agents are the bots working on the task of the record, in its field with the role agent. An update of the field has the ones before and after it.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "attention": {
+                    "description": "Attention is the end of the question of attention.resolved, whose comment is Comment.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ProjectEventAttention"
+                        }
+                    ]
                 },
                 "changes": {
                     "description": "Changes are the fields of a record event: all the non-empty fields when created, the changed fields when updated.",
@@ -14299,7 +15396,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ref": {
-                    "description": "Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events.",
+                    "description": "Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events, the record for record.action.",
                     "type": "string"
                 },
                 "summary": {
@@ -14339,6 +15436,33 @@ const docTemplate = `{
                 }
             }
         },
+        "ProjectEventAction": {
+            "type": "object",
+            "required": [
+                "fieldLabel",
+                "fieldUID",
+                "name"
+            ],
+            "properties": {
+                "actionUID": {
+                    "description": "ActionUID is the action defined in the metadata of the field, e.g. actStop, actRetry and actReevaluate of the agent tasks. It is absent if a value is asked for.",
+                    "type": "string"
+                },
+                "fieldLabel": {
+                    "type": "string"
+                },
+                "fieldUID": {
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name is the name of the action or the text of the value when asked.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is the value asked for, absent for an action."
+                }
+            }
+        },
         "ProjectEventActor": {
             "type": "object",
             "required": [
@@ -14362,6 +15486,27 @@ const docTemplate = `{
                 "workflowId": {
                     "description": "WorkflowID is the workflow of a workflow writer.",
                     "type": "integer"
+                }
+            }
+        },
+        "ProjectEventAttention": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "answerId": {
+                    "description": "AnswerID is the comment ID of the reply answering the question, whose comment.created event with the answers comes before this one.",
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "Status is answered, withdrawn by the bot asking it, or replaced by a newer question.",
+                    "type": "string",
+                    "enum": [
+                        "answered",
+                        "withdrawn",
+                        "replaced"
+                    ]
                 }
             }
         },
@@ -14406,6 +15551,17 @@ const docTemplate = `{
                 "rootId"
             ],
             "properties": {
+                "answers": {
+                    "$ref": "#/definitions/CommentAnswers"
+                },
+                "attention": {
+                    "description": "Attention is the options and the state of a question, and Answers is the answer of a reply to one.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAttention"
+                        }
+                    ]
+                },
                 "deleted": {
                     "description": "Deleted reports the comment has been deleted, its body is no longer available.",
                     "type": "boolean"
@@ -14433,6 +15589,14 @@ const docTemplate = `{
                 },
                 "replyToId": {
                     "type": "integer"
+                },
+                "report": {
+                    "description": "Report is the status of a report, absent for the other kinds and the deleted reports.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentReport"
+                        }
+                    ]
                 },
                 "rootId": {
                     "type": "integer"
@@ -14580,6 +15744,58 @@ const docTemplate = `{
                 }
             }
         },
+        "ProjectTaskMetrics": {
+            "type": "object",
+            "required": [
+                "agents",
+                "previous",
+                "tables",
+                "tasks",
+                "total",
+                "weeks"
+            ],
+            "properties": {
+                "agents": {
+                    "description": "Agents are the bots which have worked on the tasks, the ones with the most tasks first.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TaskMetricsAgent"
+                    }
+                },
+                "previous": {
+                    "$ref": "#/definitions/TaskMetricsSummary"
+                },
+                "tables": {
+                    "description": "Tables are all the tables of agent tasks.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TaskTable"
+                    }
+                },
+                "tasks": {
+                    "description": "Tasks are the 10 tasks which have waited the longest for people.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/CostlyTask"
+                    }
+                },
+                "total": {
+                    "description": "Total is the whole time, and Previous the same time before it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/TaskMetricsSummary"
+                        }
+                    ]
+                },
+                "weeks": {
+                    "description": "Weeks are the weeks the newest first, also the ones without any task.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TaskMetricsWeek"
+                    }
+                }
+            }
+        },
         "PublishWorkflow": {
             "type": "object",
             "required": [
@@ -14665,8 +15881,15 @@ const docTemplate = `{
                         "like"
                     ]
                 },
+                "or": {
+                    "description": "Or are the alternatives, the condition is met if it or any of them is.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/QueryRecordsFilter"
+                    }
+                },
                 "value": {
-                    "description": "Value is a JSON array (e.g. ` + "`" + `[\"a\",\"b\"]` + "`" + `) for in / nin, and a single value for other operations.\nThe member, created_by and updated_by fields take user IDs, and ` + "`" + `@me` + "`" + ` stands for the requester.",
+                    "description": "Value is a JSON array (e.g. ` + "`" + `[\"a\",\"b\"]` + "`" + `) for in / nin, and a single value for other operations.\nThe member, created_by and updated_by fields take user IDs, and ` + "`" + `@me` + "`" + ` stands for the requester. The relation fields take record UIDs.",
                     "type": "string"
                 }
             }
@@ -14697,6 +15920,26 @@ const docTemplate = `{
                         "asc",
                         "desc"
                     ]
+                }
+            }
+        },
+        "RecordAttention": {
+            "type": "object",
+            "required": [
+                "askedUserIds",
+                "commentId"
+            ],
+            "properties": {
+                "askedUserIds": {
+                    "description": "AskedUserIDs are the members who can answer, empty for anyone who can comment.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "commentId": {
+                    "description": "CommentID is the comment ID of the question.",
+                    "type": "integer"
                 }
             }
         },
@@ -14759,6 +16002,22 @@ const docTemplate = `{
                 "recordUID"
             ],
             "properties": {
+                "answers": {
+                    "description": "Answers is the answer of a reply to a question, whose body is the same as text. It is absent for the other replies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAnswers"
+                        }
+                    ]
+                },
+                "attention": {
+                    "description": "Attention is the options and the state of a question, whose text is the body. It is absent for the other kinds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAttention"
+                        }
+                    ]
+                },
                 "author": {
                     "description": "Author is the user or the workflow writing the comment.",
                     "allOf": [
@@ -14788,7 +16047,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "kind": {
-                    "description": "Kind is comment, the other kinds are reserved.",
+                    "description": "Kind is comment, report for the reports of the bots about their tasks, or attention for their questions.",
                     "type": "string",
                     "enum": [
                         "comment",
@@ -14818,6 +16077,14 @@ const docTemplate = `{
                     "description": "ReplyToID is the comment replied to, 0 for the roots.",
                     "type": "integer"
                 },
+                "report": {
+                    "description": "Report is the status of a report, absent for the other kinds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentReport"
+                        }
+                    ]
+                },
                 "rootId": {
                     "description": "RootID is the root comment of a reply, 0 for the roots.",
                     "type": "integer"
@@ -14827,15 +16094,31 @@ const docTemplate = `{
         "RecordCommentCountsResp": {
             "type": "object",
             "required": [
-                "counts"
+                "attentions",
+                "counts",
+                "requests"
             ],
             "properties": {
+                "attentions": {
+                    "description": "Attentions are the pending questions keyed by record UID, the records without one are omitted.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/RecordAttention"
+                    }
+                },
                 "counts": {
                     "description": "Counts are the comment counts keyed by record UID, the records without comments are omitted.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "integer",
                         "format": "int64"
+                    }
+                },
+                "requests": {
+                    "description": "Requests are the requests not answered yet keyed by record UID, the records without one are omitted.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/RecordRequest"
                     }
                 }
             }
@@ -14869,6 +16152,80 @@ const docTemplate = `{
                 },
                 "oldValue": {
                     "description": "OldValue is the cell value before the change, absent if empty."
+                }
+            }
+        },
+        "RecordLink": {
+            "type": "object",
+            "required": [
+                "path"
+            ],
+            "properties": {
+                "path": {
+                    "description": "Path is relative to the site.",
+                    "type": "string"
+                }
+            }
+        },
+        "RecordReference": {
+            "type": "object",
+            "required": [
+                "link",
+                "title"
+            ],
+            "properties": {
+                "link": {
+                    "description": "Link is the link looked up.",
+                    "type": "string"
+                },
+                "stage": {
+                    "description": "Stage is the stage of an agent task, absent for the other records.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ReferenceStage"
+                        }
+                    ]
+                },
+                "title": {
+                    "description": "Title is the text of the primary field, the UID of the record if it is empty.",
+                    "type": "string"
+                }
+            }
+        },
+        "RecordRequest": {
+            "type": "object",
+            "required": [
+                "by",
+                "createdAt",
+                "fieldUID",
+                "name"
+            ],
+            "properties": {
+                "actionUID": {
+                    "description": "ActionUID is the action of the field, absent if another value is asked for.",
+                    "type": "string"
+                },
+                "by": {
+                    "description": "By is who asks.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordWriter"
+                        }
+                    ]
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "fieldUID": {
+                    "description": "FieldUID is the field asked about.",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name is the name of the action or the text of the value when asked.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is the value asked for, absent for an action."
                 }
             }
         },
@@ -14918,6 +16275,22 @@ const docTemplate = `{
                 "rootId"
             ],
             "properties": {
+                "answers": {
+                    "description": "Answers is the answer of a reply to a question, absent for the other replies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAnswers"
+                        }
+                    ]
+                },
+                "attention": {
+                    "description": "Attention is the options and the state of a question, absent for the other kinds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentAttention"
+                        }
+                    ]
+                },
                 "editedAt": {
                     "type": "string",
                     "x-nullable": true
@@ -14941,6 +16314,14 @@ const docTemplate = `{
                 },
                 "replyToId": {
                     "type": "integer"
+                },
+                "report": {
+                    "description": "Report is the status of a report, absent for the other kinds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/CommentReport"
+                        }
+                    ]
                 },
                 "rootId": {
                     "type": "integer"
@@ -15043,6 +16424,54 @@ const docTemplate = `{
                 }
             }
         },
+        "ReferenceStage": {
+            "type": "object",
+            "required": [
+                "color",
+                "name",
+                "uid"
+            ],
+            "properties": {
+                "color": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "uid": {
+                    "description": "UID is e.g. optWorking or optEnded, it does not change when the option is renamed.",
+                    "type": "string"
+                }
+            }
+        },
+        "RequestRecord": {
+            "type": "object",
+            "required": [
+                "fieldUID"
+            ],
+            "properties": {
+                "actionUID": {
+                    "description": "ActionUID is one of the actions in the metadata of the field, offered with the current value.",
+                    "type": "string"
+                },
+                "fieldUID": {
+                    "description": "FieldUID is the field, e.g. the stage of a task.",
+                    "type": "string"
+                },
+                "value": {
+                    "description": "Value is the value asked for instead of an action, in the same format as the record data."
+                }
+            }
+        },
+        "ResolveAttention": {
+            "type": "object",
+            "properties": {
+                "answerId": {
+                    "description": "AnswerID is the text reply answering the question, omitted to withdraw the question.",
+                    "type": "integer"
+                }
+            }
+        },
         "ResolveFieldOptions": {
             "type": "object",
             "required": [
@@ -15085,6 +16514,21 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "integer"
+                    }
+                }
+            }
+        },
+        "ResolveReferences": {
+            "type": "object",
+            "required": [
+                "links"
+            ],
+            "properties": {
+                "links": {
+                    "description": "Links are the links from getRecordReference, at most 100.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
                     }
                 }
             }
@@ -15136,18 +16580,6 @@ const docTemplate = `{
                 },
                 "user": {
                     "$ref": "#/definitions/UserBrief"
-                }
-            }
-        },
-        "ResumeWebhook": {
-            "type": "object",
-            "required": [
-                "skipBacklog"
-            ],
-            "properties": {
-                "skipBacklog": {
-                    "description": "SkipBacklog drops the pending events and continues from the current position.",
-                    "type": "boolean"
                 }
             }
         },
@@ -15229,6 +16661,22 @@ const docTemplate = `{
                     "description": "Position is the order of the field in the table, starting from 0. The first field is the primary field.",
                     "type": "integer"
                 },
+                "role": {
+                    "description": "Role is the part the field plays in a table of agent tasks, absent for the ordinary fields.",
+                    "type": "string",
+                    "enum": [
+                        "stage",
+                        "outcome",
+                        "report",
+                        "ended_at",
+                        "progress_at",
+                        "stalled",
+                        "agent",
+                        "requester",
+                        "watchers",
+                        "mandate"
+                    ]
+                },
                 "shortcut": {
                     "description": "Shortcut generates the cell values from the other fields, it is absent if the values are edited by the users.",
                     "allOf": [
@@ -15246,12 +16694,15 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
+                        "relation",
                         "attachment",
                         "formula",
                         "created_by",
@@ -15267,6 +16718,18 @@ const docTemplate = `{
                 "updatedAt": {
                     "description": "UpdatedAt is the time the field was last updated.",
                     "type": "string"
+                },
+                "writers": {
+                    "description": "Writers are the kinds of the writers who can change the values, absent for everyone who can edit the records.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "human",
+                            "bot",
+                            "workflow"
+                        ]
+                    }
                 }
             }
         },
@@ -15274,12 +16737,15 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "text",
+                "long_text",
                 "single_select",
                 "multi_select",
                 "datetime",
                 "number",
                 "checkbox",
                 "member",
+                "url",
+                "relation",
                 "attachment",
                 "formula",
                 "created_by",
@@ -15290,12 +16756,15 @@ const docTemplate = `{
             ],
             "x-enum-varnames": [
                 "TextFieldType",
+                "LongTextFieldType",
                 "SingleSelectFieldType",
                 "MultiSelectFieldType",
                 "DateTimeFieldType",
                 "NumberFieldType",
                 "CheckboxFieldType",
                 "MemberFieldType",
+                "URLFieldType",
+                "RelationFieldType",
                 "AttachmentFieldType",
                 "FormulaFieldType",
                 "CreatedByFieldType",
@@ -15330,6 +16799,14 @@ const docTemplate = `{
                 "updatedAt"
             ],
             "properties": {
+                "attention": {
+                    "description": "Attention is the pending question of a bot on the record, absent if there is none; it is always absent for the public shares.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordAttention"
+                        }
+                    ]
+                },
                 "commentCount": {
                     "description": "CommentCount is the number of the comments, absent if none; it is always absent for the public shares.",
                     "type": "integer"
@@ -15350,6 +16827,14 @@ const docTemplate = `{
                     "description": "Data is the cell values keyed by field UID, the system fields are not in it.",
                     "type": "object",
                     "additionalProperties": true
+                },
+                "request": {
+                    "description": "Request is what has been asked of the writer of a field, absent if there is nothing or it has been answered; it is always absent for the public shares.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/RecordRequest"
+                        }
+                    ]
                 },
                 "tableUID": {
                     "description": "TableUID is the table of the record.",
@@ -15559,11 +17044,13 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
-                        "checkbox"
+                        "checkbox",
+                        "url"
                     ]
                 },
                 "secrets": {
@@ -15590,43 +17077,6 @@ const docTemplate = `{
                 },
                 "version": {
                     "description": "Version is the version of the shortcut, e.g. 1.0.0.",
-                    "type": "string"
-                }
-            }
-        },
-        "SaveWebhook": {
-            "type": "object",
-            "required": [
-                "description",
-                "eventTypes",
-                "tableUIDs",
-                "url"
-            ],
-            "properties": {
-                "description": {
-                    "description": "Description is an optional note of at most 200 characters.",
-                    "type": "string"
-                },
-                "enabled": {
-                    "description": "Enabled pauses the webhook when false and resumes it from where it stopped when true, it is ignored when creating.",
-                    "type": "boolean"
-                },
-                "eventTypes": {
-                    "description": "EventTypes are the event types delivered, empty for all; a prefix such as record.* is expanded.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "tableUIDs": {
-                    "description": "TableUIDs are the tables delivered, empty for all.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "url": {
-                    "description": "URL is the http or https address receiving the events.",
                     "type": "string"
                 }
             }
@@ -15673,6 +17123,41 @@ const docTemplate = `{
                     }
                 },
                 "updatedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "SendCredentialRequest": {
+            "type": "object",
+            "required": [
+                "recordUID",
+                "tableUID",
+                "url"
+            ],
+            "properties": {
+                "body": {
+                    "description": "Body is the text of the request, at most 1 MiB.",
+                    "type": "string"
+                },
+                "headers": {
+                    "description": "Headers are the headers besides the credential.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "method": {
+                    "description": "Method is GET by default.",
+                    "type": "string"
+                },
+                "recordUID": {
+                    "type": "string"
+                },
+                "tableUID": {
+                    "description": "TableUID and RecordUID are the record which the request is for, e.g. a task.",
+                    "type": "string"
+                },
+                "url": {
                     "type": "string"
                 }
             }
@@ -16202,6 +17687,7 @@ const docTemplate = `{
             "required": [
                 "allowPasswordSignIn",
                 "allowSignUp",
+                "emailNotifications",
                 "loginNotice",
                 "passwordMinLength",
                 "providers",
@@ -16213,6 +17699,10 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "allowSignUp": {
+                    "type": "boolean"
+                },
+                "emailNotifications": {
+                    "description": "EmailNotifications reports whether the notifications are emailed.",
                     "type": "boolean"
                 },
                 "loginNotice": {
@@ -16298,12 +17788,14 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
-                        "member"
+                        "member",
+                        "url"
                     ]
                 }
             }
@@ -16401,6 +17893,162 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/SLView"
                     }
+                }
+            }
+        },
+        "TaskMetrics": {
+            "type": "object",
+            "required": [
+                "durationSeconds",
+                "interventions",
+                "sentBack",
+                "waitingSeconds"
+            ],
+            "properties": {
+                "durationSeconds": {
+                    "description": "DurationSeconds is the time from the creation to the end, or to now.",
+                    "type": "integer"
+                },
+                "interventions": {
+                    "type": "integer"
+                },
+                "sentBack": {
+                    "description": "SentBack is how often it was worked on and submitted again after a review.",
+                    "type": "integer"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that.",
+                    "type": "integer"
+                }
+            }
+        },
+        "TaskMetricsAgent": {
+            "type": "object",
+            "required": [
+                "completed",
+                "durationSeconds",
+                "ended",
+                "sentBack",
+                "userId",
+                "waitingSeconds",
+                "withPeople"
+            ],
+            "properties": {
+                "completed": {
+                    "type": "integer"
+                },
+                "durationSeconds": {
+                    "type": "integer"
+                },
+                "ended": {
+                    "description": "Ended is the number of the tasks, and Completed the ones completed or merged.",
+                    "type": "integer"
+                },
+                "sentBack": {
+                    "description": "SentBack is the total of the tasks.",
+                    "type": "integer"
+                },
+                "userId": {
+                    "description": "UserID is the bot, 0 for the tasks of nobody.",
+                    "type": "integer"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds and DurationSeconds are the averages of the ended tasks.",
+                    "type": "integer"
+                },
+                "withPeople": {
+                    "description": "WithPeople is the number of the ended tasks which have needed people.",
+                    "type": "integer"
+                }
+            }
+        },
+        "TaskMetricsSummary": {
+            "type": "object",
+            "required": [
+                "completed",
+                "durationSeconds",
+                "ended",
+                "sentBack",
+                "waitingSeconds",
+                "withPeople"
+            ],
+            "properties": {
+                "completed": {
+                    "type": "integer"
+                },
+                "durationSeconds": {
+                    "type": "integer"
+                },
+                "ended": {
+                    "description": "Ended is the number of the tasks, and Completed the ones completed or merged.",
+                    "type": "integer"
+                },
+                "sentBack": {
+                    "description": "SentBack is the total of the tasks.",
+                    "type": "integer"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds and DurationSeconds are the averages of the ended tasks.",
+                    "type": "integer"
+                },
+                "withPeople": {
+                    "description": "WithPeople is the number of the ended tasks which have needed people.",
+                    "type": "integer"
+                }
+            }
+        },
+        "TaskMetricsWeek": {
+            "type": "object",
+            "required": [
+                "completed",
+                "durationSeconds",
+                "ended",
+                "sentBack",
+                "start",
+                "waitingSeconds",
+                "withPeople"
+            ],
+            "properties": {
+                "completed": {
+                    "type": "integer"
+                },
+                "durationSeconds": {
+                    "type": "integer"
+                },
+                "ended": {
+                    "description": "Ended is the number of the tasks, and Completed the ones completed or merged.",
+                    "type": "integer"
+                },
+                "sentBack": {
+                    "description": "SentBack is the total of the tasks.",
+                    "type": "integer"
+                },
+                "start": {
+                    "description": "Start is the Monday, e.g. 2026-12-21.",
+                    "type": "string"
+                },
+                "waitingSeconds": {
+                    "description": "WaitingSeconds and DurationSeconds are the averages of the ended tasks.",
+                    "type": "integer"
+                },
+                "withPeople": {
+                    "description": "WithPeople is the number of the ended tasks which have needed people.",
+                    "type": "integer"
+                }
+            }
+        },
+        "TaskTable": {
+            "type": "object",
+            "required": [
+                "name",
+                "uid"
+            ],
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "uid": {
+                    "type": "string"
                 }
             }
         },
@@ -16641,12 +18289,21 @@ const docTemplate = `{
                 "timeoutSeconds"
             ],
             "properties": {
+                "apiFormat": {
+                    "description": "APIFormat is the API the server offers, openai_chat_completions if empty.",
+                    "type": "string",
+                    "enum": [
+                        "openai_chat_completions",
+                        "openai_responses",
+                        "anthropic_messages"
+                    ]
+                },
                 "apiKey": {
-                    "description": "APIKey replaces the saved one, empty keeps the saved one.",
+                    "description": "APIKey replaces the saved one, empty keeps the saved one unless BaseURL changes.",
                     "type": "string"
                 },
                 "baseURL": {
-                    "description": "BaseURL is the API root including the version, e.g. https://api.openai.com/v1.",
+                    "description": "BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for anthropic_messages.",
                     "type": "string"
                 },
                 "clearAPIKey": {
@@ -16778,12 +18435,15 @@ const docTemplate = `{
                     "type": "string",
                     "enum": [
                         "text",
+                        "long_text",
                         "single_select",
                         "multi_select",
                         "datetime",
                         "number",
                         "checkbox",
                         "member",
+                        "url",
+                        "relation",
                         "attachment",
                         "formula",
                         "created_by",
@@ -16791,6 +18451,18 @@ const docTemplate = `{
                         "updated_by",
                         "updated_at"
                     ]
+                },
+                "writers": {
+                    "description": "Writers replaces the kinds of the writers who can change the values, all the kinds remove the restriction. It needs the manage permission, and bots can not change it.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "human",
+                            "bot",
+                            "workflow"
+                        ]
+                    }
                 }
             }
         },
@@ -16821,6 +18493,56 @@ const docTemplate = `{
                 },
                 "password": {
                     "description": "Nil preserves the password, an empty string disables it.",
+                    "type": "string"
+                }
+            }
+        },
+        "UpdateMailSettings": {
+            "type": "object",
+            "required": [
+                "enabled",
+                "fromAddress",
+                "fromName",
+                "host",
+                "port",
+                "security",
+                "username"
+            ],
+            "properties": {
+                "clearPassword": {
+                    "description": "ClearPassword removes the saved password, it is ignored if Password is given.",
+                    "type": "boolean"
+                },
+                "enabled": {
+                    "description": "Enabled reports whether the emails are sent, the server and the sender are required then.",
+                    "type": "boolean"
+                },
+                "fromAddress": {
+                    "type": "string"
+                },
+                "fromName": {
+                    "type": "string"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "password": {
+                    "description": "Password replaces the saved one, empty keeps the saved one unless Host changes.",
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "security": {
+                    "description": "Security is tls (usually port 465), starttls (usually port 587) or none.",
+                    "type": "string",
+                    "enum": [
+                        "tls",
+                        "starttls",
+                        "none"
+                    ]
+                },
+                "username": {
                     "type": "string"
                 }
             }
@@ -16990,6 +18712,14 @@ const docTemplate = `{
                         "ru"
                     ]
                 },
+                "notifications": {
+                    "description": "Notifications replaces all the settings of the notifications.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/NotificationSettings"
+                        }
+                    ]
+                },
                 "theme": {
                     "type": "string",
                     "enum": [
@@ -17126,6 +18856,7 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "language",
+                "notifications",
                 "theme"
             ],
             "properties": {
@@ -17143,6 +18874,14 @@ const docTemplate = `{
                         "fr",
                         "de",
                         "ru"
+                    ]
+                },
+                "notifications": {
+                    "description": "Notifications is what the user is told of, and how.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/NotificationSettings"
+                        }
                     ]
                 },
                 "theme": {
@@ -17174,197 +18913,6 @@ const docTemplate = `{
                         "gallery",
                         "form"
                     ]
-                }
-            }
-        },
-        "Webhook": {
-            "type": "object",
-            "required": [
-                "createdAt",
-                "description",
-                "disabledAt",
-                "eventTypes",
-                "failingSince",
-                "failureCount",
-                "lastDeliveryAt",
-                "lastStatusCode",
-                "nextAttemptAt",
-                "secretPrefix",
-                "status",
-                "tableUIDs",
-                "uid",
-                "updatedAt",
-                "url"
-            ],
-            "properties": {
-                "createdAt": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "disabledAt": {
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "eventTypes": {
-                    "description": "EventTypes are the event types delivered, empty for all.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "failingSince": {
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "failureCount": {
-                    "description": "FailureCount is the number of the consecutive failures of the next event.",
-                    "type": "integer"
-                },
-                "lastDeliveryAt": {
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "lastStatusCode": {
-                    "type": "integer"
-                },
-                "nextAttemptAt": {
-                    "description": "NextAttemptAt is when a failing webhook retries.",
-                    "type": "string",
-                    "x-nullable": true
-                },
-                "secretPrefix": {
-                    "description": "SecretPrefix tells the secret apart, e.g. whsec_AbCd.",
-                    "type": "string"
-                },
-                "status": {
-                    "description": "Status is active, failing (retrying the next event), paused by a manager, or disabled after failing too many times.",
-                    "type": "string",
-                    "enum": [
-                        "active",
-                        "failing",
-                        "paused",
-                        "disabled"
-                    ]
-                },
-                "tableUIDs": {
-                    "description": "TableUIDs are the tables delivered, empty for all; the deleted tables are kept.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "uid": {
-                    "type": "string"
-                },
-                "updatedAt": {
-                    "type": "string"
-                },
-                "url": {
-                    "type": "string"
-                }
-            }
-        },
-        "WebhookDeliveriesResp": {
-            "type": "object",
-            "required": [
-                "items",
-                "nextCursor"
-            ],
-            "properties": {
-                "items": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/WebhookDelivery"
-                    }
-                },
-                "nextCursor": {
-                    "description": "NextCursor reads the older deliveries, 0 if there are none.",
-                    "type": "integer"
-                }
-            }
-        },
-        "WebhookDelivery": {
-            "type": "object",
-            "required": [
-                "attempt",
-                "createdAt",
-                "durationMs",
-                "error",
-                "eventId",
-                "eventType",
-                "id",
-                "status",
-                "statusCode",
-                "trigger",
-                "uid"
-            ],
-            "properties": {
-                "attempt": {
-                    "description": "Attempt is the number of the automatic attempt of the event, 0 for the others.",
-                    "type": "integer"
-                },
-                "createdAt": {
-                    "type": "string"
-                },
-                "durationMs": {
-                    "type": "integer"
-                },
-                "error": {
-                    "type": "string"
-                },
-                "eventId": {
-                    "type": "string"
-                },
-                "eventType": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "integer"
-                },
-                "responseBody": {
-                    "description": "ResponseBody is the first 4 KiB of the response, only in the single delivery.",
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string",
-                    "enum": [
-                        "succeeded",
-                        "failed",
-                        "skipped"
-                    ]
-                },
-                "statusCode": {
-                    "type": "integer"
-                },
-                "trigger": {
-                    "type": "string",
-                    "enum": [
-                        "auto",
-                        "manual",
-                        "test"
-                    ]
-                },
-                "uid": {
-                    "description": "UID is the Sayrud-Delivery-Id header.",
-                    "type": "string"
-                }
-            }
-        },
-        "WebhookWithSecret": {
-            "type": "object",
-            "required": [
-                "secret",
-                "webhook"
-            ],
-            "properties": {
-                "secret": {
-                    "description": "Secret signs the deliveries, it can not be read again.",
-                    "type": "string"
-                },
-                "webhook": {
-                    "$ref": "#/definitions/Webhook"
                 }
             }
         },
@@ -17762,7 +19310,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "widget": {
-                    "description": "Widget is value, number, select, text, email, password, credential, table, filters, sort, fieldMapping, conditions, headers, body, status or branches.",
+                    "description": "Widget is value, number, select, checkboxes, text, email, password, credential, table, bot, bots, filters, sort, fieldMapping, conditions, headers, body, status or branches.",
                     "type": "string"
                 }
             }
@@ -17861,6 +19409,7 @@ const docTemplate = `{
                     "enum": [
                         "pending",
                         "running",
+                        "waiting",
                         "succeeded",
                         "failed"
                     ]
@@ -18642,6 +20191,7 @@ const docTemplate = `{
                     "enum": [
                         "queued",
                         "running",
+                        "waiting",
                         "succeeded",
                         "failed",
                         "rejected"
@@ -18673,6 +20223,7 @@ const docTemplate = `{
             "enum": [
                 "queued",
                 "running",
+                "waiting",
                 "succeeded",
                 "failed",
                 "rejected"
@@ -18680,6 +20231,7 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "WorkflowRunQueued",
                 "WorkflowRunRunning",
+                "WorkflowRunWaiting",
                 "WorkflowRunSucceeded",
                 "WorkflowRunFailed",
                 "WorkflowRunRejected"
@@ -18826,7 +20378,7 @@ const docTemplate = `{
                     }
                 },
                 "type": {
-                    "description": "Type is a built-in module (query, create, update, condition, response, email, http, comment) or an installed plugin (plugin:\u003cid\u003e).",
+                    "description": "Type is a built-in module (query, create, update, condition, response, email, http, comment, agent, ask) or an installed plugin (plugin:\u003cid\u003e).",
                     "type": "string"
                 }
             }
@@ -18904,13 +20456,18 @@ const docTemplate = `{
                         "succeeded",
                         "failed",
                         "skipped",
-                        "planned"
+                        "planned",
+                        "waiting"
                     ]
                 },
                 "stepID": {
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                },
+                "waitUntil": {
+                    "description": "WaitUntil is when a waiting step gives up.",
                     "type": "string"
                 }
             }
@@ -19019,7 +20576,7 @@ const docTemplate = `{
     },
     "securityDefinitions": {
         "BearerAuth": {
-            "description": "A personal access token as ` + "`" + `Bearer sat_...` + "`" + `, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.\nTokens act as their user within the granted scopes: GET and HEAD need ` + "`" + `read` + "`" + `, the other methods need ` + "`" + `write` + "`" + `, except the read-only POST of querying and fetching records and resolving field options. The event stream needs ` + "`" + `events` + "`" + ` only.\nThe MCP server at ` + "`" + `/_/mcp` + "`" + ` accepts tokens only, and offers the tools of their scopes: ` + "`" + `read` + "`" + ` and ` + "`" + `write` + "`" + ` like the REST API, and ` + "`" + `events` + "`" + ` for the event stream. See docs/mcp.md.\nTokens can not call the admin console, the account, session, sign-in method and token routes, or the WebSockets.\nThey can not delete a project or transfer its ownership, create or delete the API keys of a workflow, create, test, update or delete a credential, or manage the webhooks either.\nThe record and comment creation and the record update accept an ` + "`" + `Idempotency-Key` + "`" + ` header: the retries with the same key of the same user within 24 hours get the first response with ` + "`" + `Idempotent-Replayed: true` + "`" + ` instead of writing again.",
+            "description": "A personal access token as ` + "`" + `Bearer sat_...` + "`" + `, created in the account settings or for a bot in the admin console. The web app signs in with the session cookie instead.\nTokens act as their user within the granted scopes: GET and HEAD need ` + "`" + `read` + "`" + `, the other methods need ` + "`" + `write` + "`" + `, except the read-only POST of querying and fetching records and resolving field options. The event stream needs ` + "`" + `events` + "`" + ` only.\nThe MCP server at ` + "`" + `/_/mcp` + "`" + ` accepts tokens only, and offers the tools of their scopes: ` + "`" + `read` + "`" + ` and ` + "`" + `write` + "`" + ` like the REST API, and ` + "`" + `events` + "`" + ` for the event stream. See docs/mcp.md.\nTokens can not call the admin console, the account, session, sign-in method, token and inbox routes, or the WebSockets.\nThey can not delete a project or transfer its ownership, create or delete the API keys of a workflow, or create, test, update or delete a credential either.\nThe record and comment creation, the record update and the record requests accept an ` + "`" + `Idempotency-Key` + "`" + ` header: the retries with the same key of the same user within 24 hours get the first response with ` + "`" + `Idempotent-Replayed: true` + "`" + ` instead of writing again.",
             "type": "apiKey",
             "name": "Authorization",
             "in": "header"

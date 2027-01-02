@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -147,17 +148,47 @@ func TestSystemSettings_SignIn(t *testing.T) {
 
 func TestParseUserSettings(t *testing.T) {
 	defaults := DefaultUserSettings()
-	require.Equal(t, UserSettings{Theme: ThemeLight, Language: i18n.LangZhCN}, defaults)
+	notifications := NotificationSettings{Muted: []NotificationType{}, NoEmail: []NotificationType{}, EmailFrequency: EmailHourly}
+	require.Equal(t, UserSettings{Theme: ThemeLight, Language: i18n.LangZhCN, Notifications: notifications}, defaults)
 
 	require.Equal(t, defaults, ParseUserSettings(nil, defaults))
-	require.Equal(t, UserSettings{Theme: ThemeDark, Language: i18n.LangZhCN}, ParseUserSettings([]byte(`{"theme":"dark"}`), defaults))
-	require.Equal(t, UserSettings{Theme: ThemeSystem, Language: i18n.LangZhCN}, ParseUserSettings([]byte(`{"theme":"system"}`), defaults))
+	require.Equal(t, UserSettings{Theme: ThemeDark, Language: i18n.LangZhCN, Notifications: notifications}, ParseUserSettings([]byte(`{"theme":"dark"}`), defaults))
+	require.Equal(t, UserSettings{Theme: ThemeSystem, Language: i18n.LangZhCN, Notifications: notifications}, ParseUserSettings([]byte(`{"theme":"system"}`), defaults))
 	require.Equal(t, defaults, ParseUserSettings([]byte(`{"theme":"purple"}`), defaults))
+}
+
+func TestNotificationSettings(t *testing.T) {
+	defaults := DefaultUserSettings()
+	got := ParseUserSettings([]byte(`{"notifications":{"muted":["ended"],"noEmail":["assigned"],"emailFrequency":"daily"}}`), defaults)
+	assert.Equal(t, NotificationSettings{Muted: []NotificationType{NotificationEnded}, NoEmail: []NotificationType{NotificationAssigned}, EmailFrequency: EmailDaily}, got.Notifications)
+	for _, raw := range []string{`{"emailFrequency":"weekly"}`, `{"muted":["liked"]}`, `{"noEmail":["liked"]}`} {
+		s := ParseUserSettings([]byte(`{"notifications":`+raw+`}`), defaults)
+		assert.Equal(t, defaults, s, raw)
+		require.NoError(t, json.Unmarshal([]byte(raw), &s.Notifications))
+		var e *i18n.Error
+		require.ErrorAs(t, s.Validate(), &e, raw)
+		assert.Equal(t, "settings::invalid_notifications", e.Key)
+	}
+
+	now := time.Now()
+	for frequency, delay := range map[string]time.Duration{EmailSoon: 2 * time.Minute, EmailHourly: time.Hour, EmailDaily: 24 * time.Hour} {
+		s := NotificationSettings{NoEmail: []NotificationType{NotificationEnded}, EmailFrequency: frequency}
+		assert.Equal(t, now.Add(delay), *s.EmailAt(NotificationAsked, now), frequency)
+		assert.Nil(t, s.EmailAt(NotificationEnded, now), frequency)
+	}
+	assert.Nil(t, NotificationSettings{EmailFrequency: EmailNever}.EmailAt(NotificationAsked, now))
+
+	ctx := context.Background()
+	store := NewSettingsStore(newTestDB(t, &Setting{}))
+	require.NoError(t, store.SaveUser(ctx, 7, got))
+	users, err := store.GetUsers(ctx, []int64{7, 8})
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]UserSettings{7: got, 8: defaults}, users)
 }
 
 func TestUserSettingsValidate(t *testing.T) {
 	for _, theme := range []string{ThemeLight, ThemeDark, ThemeSystem} {
-		require.NoError(t, UserSettings{Theme: theme, Language: i18n.LangEn}.Validate())
+		require.NoError(t, UserSettings{Theme: theme, Language: i18n.LangEn, Notifications: DefaultUserSettings().Notifications}.Validate())
 	}
 	require.Error(t, UserSettings{Theme: "", Language: i18n.LangZhCN}.Validate())
 	require.Error(t, UserSettings{Theme: "purple", Language: i18n.LangZhCN}.Validate())
@@ -177,9 +208,12 @@ func TestUserSettings_Language(t *testing.T) {
 func TestUserSettings_Apply(t *testing.T) {
 	current := UserSettings{Theme: ThemeDark, Language: i18n.LangEn}
 	language := i18n.LangZhCN
-	assert.Equal(t, UserSettings{Theme: ThemeDark, Language: i18n.LangZhCN}, current.Apply(nil, &language))
+	assert.Equal(t, UserSettings{Theme: ThemeDark, Language: i18n.LangZhCN}, current.Apply(nil, &language, nil))
 	theme := ThemeSystem
-	assert.Equal(t, UserSettings{Theme: ThemeSystem, Language: i18n.LangEn}, current.Apply(&theme, nil))
+	assert.Equal(t, UserSettings{Theme: ThemeSystem, Language: i18n.LangEn}, current.Apply(&theme, nil, nil))
+	notifications := NotificationSettings{EmailFrequency: EmailNever}
+	want := NotificationSettings{Muted: []NotificationType{}, NoEmail: []NotificationType{}, EmailFrequency: EmailNever}
+	assert.Equal(t, UserSettings{Theme: ThemeDark, Language: i18n.LangEn, Notifications: want}, current.Apply(nil, nil, &notifications))
 }
 
 func TestSystemSettingsValidate_Key(t *testing.T) {
@@ -217,7 +251,11 @@ func TestSystemSettings_LoginNotice(t *testing.T) {
 func TestSettingValues(t *testing.T) {
 	values, err := settingValues(UserSettings{Theme: ThemeDark, Language: i18n.LangEn})
 	require.NoError(t, err)
-	require.Equal(t, map[string]json.RawMessage{"theme": json.RawMessage(`"dark"`), "language": json.RawMessage(`"en"`)}, values)
+	require.Equal(t, map[string]json.RawMessage{
+		"theme":         json.RawMessage(`"dark"`),
+		"language":      json.RawMessage(`"en"`),
+		"notifications": json.RawMessage(`{"muted":null,"noEmail":null,"emailFrequency":""}`),
+	}, values)
 
 	require.JSONEq(t, `{"theme":"dark","other":1}`, string(settingsObject(map[string]json.RawMessage{
 		"theme": json.RawMessage(`"dark"`),
@@ -228,7 +266,7 @@ func TestSettingValues(t *testing.T) {
 func TestAISettingsStore(t *testing.T) {
 	ctx := context.Background()
 	store := NewSettingsStore(newTestDB(t, &Setting{}))
-	want := AISettings{Enabled: true, BaseURL: "https://api.openai.com/v1", Model: "test-model", SealedAPIKey: "sealed-key", TimeoutSeconds: 30}
+	want := AISettings{Enabled: true, APIFormat: AIFormatMessages, BaseURL: "https://api.anthropic.com", Model: "test-model", SealedAPIKey: "sealed-key", TimeoutSeconds: 30}
 	require.NoError(t, store.SaveAI(ctx, want))
 	got, err := store.GetAI(ctx)
 	require.NoError(t, err)
@@ -242,10 +280,12 @@ func TestParseAISettings(t *testing.T) {
 	require.Equal(t, defaults, ParseAISettings([]byte("not json"), defaults))
 
 	got := ParseAISettings([]byte(`{"enabled":true,"baseURL":"http://127.0.0.1:11434/v1/","model":" qwen3 ","sealedAPIKey":"x","timeoutSeconds":90}`), defaults)
-	require.Equal(t, AISettings{Enabled: true, BaseURL: "http://127.0.0.1:11434/v1", Model: "qwen3", SealedAPIKey: "x", TimeoutSeconds: 90}, got)
+	require.Equal(t, AISettings{Enabled: true, APIFormat: AIFormatChatCompletions, BaseURL: "http://127.0.0.1:11434/v1", Model: "qwen3", SealedAPIKey: "x", TimeoutSeconds: 90}, got, "the settings saved before there was a choice")
 	require.True(t, got.Configured())
 
-	got = ParseAISettings([]byte(`{"baseURL":"ftp://example.com","timeoutSeconds":9999}`), defaults)
+	require.Equal(t, AIFormatResponses, ParseAISettings([]byte(`{"apiFormat":"openai_responses"}`), defaults).APIFormat)
+	got = ParseAISettings([]byte(`{"apiFormat":"telepathy","baseURL":"ftp://example.com","timeoutSeconds":9999}`), defaults)
+	require.Equal(t, defaults.APIFormat, got.APIFormat)
 	require.Equal(t, defaults.BaseURL, got.BaseURL)
 	require.Equal(t, defaults.TimeoutSeconds, got.TimeoutSeconds)
 
@@ -256,8 +296,15 @@ func TestParseAISettings(t *testing.T) {
 }
 
 func TestAISettingsValidate(t *testing.T) {
-	require.NoError(t, AISettings{TimeoutSeconds: 60}.Validate())
-	require.NoError(t, AISettings{Enabled: true, BaseURL: "https://api.openai.com/v1", Model: "gpt-4o-mini", TimeoutSeconds: 60}.Validate())
+	require.NoError(t, AISettings{APIFormat: AIFormatChatCompletions, TimeoutSeconds: 60}.Validate())
+	for _, format := range aiFormats {
+		require.NoError(t, AISettings{Enabled: true, APIFormat: format, BaseURL: "https://api.example.com/v1", Model: "model", TimeoutSeconds: 60}.Validate())
+	}
+	for _, format := range []AIFormat{"", "telepathy"} {
+		var e *i18n.Error
+		require.ErrorAs(t, AISettings{APIFormat: format, TimeoutSeconds: 60}.Validate(), &e)
+		assert.Equal(t, "ai::invalid_format", e.Key)
+	}
 
 	for _, tc := range []struct {
 		s   AISettings
@@ -272,7 +319,38 @@ func TestAISettingsValidate(t *testing.T) {
 		{AISettings{TimeoutSeconds: AITimeoutSecondsMax + 1}, "ai::invalid_timeout"},
 	} {
 		var e *i18n.Error
+		tc.s.APIFormat = AIFormatChatCompletions
 		require.ErrorAs(t, tc.s.Validate(), &e, "%+v", tc.s)
 		assert.Equal(t, tc.key, e.Key, "%+v", tc.s)
+	}
+}
+
+func TestMailSettings(t *testing.T) {
+	ctx := context.Background()
+	store := NewSettingsStore(newTestDB(t, &Setting{}))
+	got, err := store.GetMail(ctx)
+	require.NoError(t, err)
+	require.Equal(t, DefaultMailSettings(), *got)
+	require.NoError(t, got.Validate(), "nothing is required until enabled")
+
+	ok := MailSettings{Enabled: true, Host: " smtp.example.com ", Port: 465, Security: "tls", Username: "sayrud", SealedPassword: "sealed", FromAddress: "sayrud@example.com ", FromName: "Sayrud\r\nBcc: x"}
+	require.NoError(t, ok.Validate())
+	require.NoError(t, store.SaveMail(ctx, ok))
+	got, err = store.GetMail(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, MailSettings{Enabled: true, Host: "smtp.example.com", Port: 465, Security: "tls", Username: "sayrud", SealedPassword: "sealed", FromAddress: "sayrud@example.com", FromName: "Sayrud Bcc: x"}, *got)
+
+	for key, change := range map[string]func(s *MailSettings){
+		"mail::too_long":         func(s *MailSettings) { s.Username = strings.Repeat("a", 256) },
+		"mail::host_required":    func(s *MailSettings) { s.Host = " " },
+		"mail::invalid_port":     func(s *MailSettings) { s.Port = 65536 },
+		"mail::invalid_security": func(s *MailSettings) { s.Security = "ssl" },
+		"mail::invalid_from":     func(s *MailSettings) { s.FromAddress = "Sayrud <sayrud@example.com>" },
+	} {
+		s := ok
+		change(&s)
+		var e *i18n.Error
+		require.ErrorAs(t, s.Validate(), &e, key)
+		assert.Equal(t, key, e.Key)
 	}
 }

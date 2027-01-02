@@ -7,6 +7,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"time"
 
@@ -27,17 +28,13 @@ import (
 // Recorder maps the record of the recordUID path parameter as *db.SLRecord, it must belong to the current table.
 func (schemalessRoute) Recorder(ctx context.Context, table *db.SLTable) error {
 	recordUID := ctx.Param("recordUID")
-	slRecord, err := db.SLRecords.GetByUID(ctx.Request().Context(), recordUID)
+	slRecord, err := db.SLRecords.GetByUID(ctx.Request().Context(), table.ID, recordUID)
 	if err != nil {
 		if errors.Is(err, db.ErrSLRecordNotFound) {
 			return ctx.ApiError(http.StatusNotFound, "record::not_found")
 		}
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to get sl record by UID")
 		return ctx.ApiServerError()
-	}
-
-	if slRecord.SLTableID != table.ID {
-		return ctx.ApiError(http.StatusNotFound, "record::not_found")
 	}
 
 	ctx.Map(slRecord)
@@ -74,6 +71,18 @@ func (schemalessRoute) ListRecords(ctx context.Context, table *db.SLTable) error
 	})
 }
 
+// toRecordFilters returns the conditions with their alternatives.
+func toRecordFilters(filters []form.QueryRecordsFilter) []db.QuerySLRecordsFilter {
+	return lo.Map(filters, func(item form.QueryRecordsFilter, _ int) db.QuerySLRecordsFilter {
+		return db.QuerySLRecordsFilter{
+			FieldUID:  item.FieldUID,
+			Operation: db.FilterOperation(item.Operation),
+			Value:     item.Value,
+			Or:        toRecordFilters(item.Or),
+		}
+	})
+}
+
 // QueryRecords
 // @Summary Query records
 // @Tags Records
@@ -92,13 +101,7 @@ func (schemalessRoute) ListRecords(ctx context.Context, table *db.SLTable) error
 // @Router /projects/{projectUID}/tables/{tableUID}/records/query [post]
 func (schemalessRoute) QueryRecords(ctx context.Context, user *db.User, table *db.SLTable, f form.QueryRecords) error {
 	slRecords, total, err := db.SLRecords.Query(ctx.Request().Context(), table.ID, db.QuerySLRecordsOptions{
-		Filter: lo.Map(f.Filter, func(item form.QueryRecordsFilter, _ int) db.QuerySLRecordsFilter {
-			return db.QuerySLRecordsFilter{
-				FieldUID:  item.FieldUID,
-				Operation: db.FilterOperation(item.Operation),
-				Value:     item.Value,
-			}
-		}),
+		Filter: toRecordFilters(f.Filter),
 		Order: lo.Map(f.Order, func(item form.QueryRecordsSort, _ int) db.QuerySLRecordsSort {
 			return db.QuerySLRecordsSort{
 				FieldUID: item.FieldUID,
@@ -163,22 +166,38 @@ func (schemalessRoute) GetRecord(ctx context.Context, table *db.SLTable, record 
 	return ctx.ApiSuccess(dto.ToRecord(table, record))
 }
 
-// recordErrorResponse returns the response of the record data validation errors, ok is false if the error is unexpected.
-func recordErrorResponse(err error) (statusCode int, msg string, ok bool) {
+// recordErrorResponse returns the response of the record validation errors, ok is false if the error is unexpected.
+func recordErrorResponse(err error) (statusCode int, key string, args []interface{}, ok bool) {
+	var opErr *collab.OperationError
 	switch {
+	case errors.Is(err, collab.ErrFieldNotWritable) && errors.As(err, &opErr):
+		return http.StatusForbidden, opErr.Key, opErr.Args, true
 	case errors.Is(err, routeutil.ErrFieldTypeMismatch):
-		return http.StatusBadRequest, "record::field_type_mismatch", true
+		return http.StatusBadRequest, "record::field_type_mismatch", nil, true
 	case errors.Is(err, db.ErrSLFieldNotFound):
-		return http.StatusBadRequest, "record::referenced_field_not_found", true
+		return http.StatusBadRequest, "record::referenced_field_not_found", nil, true
 	case errors.Is(err, routeutil.ErrInvalidAttachment):
-		return http.StatusBadRequest, "attachment::invalid_reference", true
+		return http.StatusBadRequest, "attachment::invalid_reference", nil, true
 	case errors.Is(err, routeutil.ErrFieldReadOnly):
-		return http.StatusBadRequest, "record::field_read_only", true
+		return http.StatusBadRequest, "record::field_read_only", nil, true
 	case errors.Is(err, routeutil.ErrInvalidMember):
-		return http.StatusBadRequest, "record::invalid_member", true
+		return http.StatusBadRequest, "record::invalid_member", nil, true
+	case errors.Is(err, routeutil.ErrNotBot):
+		return http.StatusBadRequest, "record::bots_only", nil, true
+	case errors.Is(err, routeutil.ErrInvalidLink):
+		return http.StatusBadRequest, "record::invalid_link", nil, true
 	default:
-		return 0, "", false
+		return 0, "", nil, false
 	}
+}
+
+// recordError responds with the error of writing the records, the unexpected ones are logged with the message.
+func recordError(ctx context.Context, err error, message string) error {
+	if statusCode, key, args, ok := recordErrorResponse(err); ok {
+		return ctx.ApiError(statusCode, key, args...)
+	}
+	logrus.WithContext(ctx.Request().Context()).WithError(err).Error(message)
+	return ctx.ApiServerError()
 }
 
 // CreateRecord
@@ -192,8 +211,8 @@ func recordErrorResponse(err error) (statusCode int, msg string, ok bool) {
 // @Param data body form.CreateRecord true "Record to create"
 // @Success 200 {object} dto.Record
 // @Header 200 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
-// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
+// @Failure 403 {string} string "Permission denied, or a field is restricted to other writers"
 // @Failure 404 {string} string "Project or table not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
 // @Failure 413 {string} string "Request body too large for an Idempotency-Key"
@@ -216,11 +235,7 @@ func (schemalessRoute) CreateRecord(ctx context.Context, hub *collab.Hub, user *
 		}
 		return []collab.RecordEvent{{Kind: collab.RecordCreated, Record: slRecord}}, nil
 	}, func() collab.DirtyScope { return collab.DirtyScope{Records: []string{slRecord.UID}} }); err != nil {
-		if statusCode, msg, ok := recordErrorResponse(err); ok {
-			return ctx.ApiError(statusCode, msg)
-		}
-		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to create sl record")
-		return ctx.ApiServerError()
+		return recordError(ctx, err, "Failed to create sl record")
 	}
 
 	notifyRecordsChange(ctx, hub, project, table, map[string][]string{slRecord.UID: dataKeys(slRecord.Data)}, true, origin.Writer())
@@ -240,8 +255,8 @@ func (schemalessRoute) CreateRecord(ctx context.Context, hub *collab.Hub, user *
 // @Param data body form.BatchCreateRecords true "Records to create"
 // @Success 200 {array} dto.Record
 // @Header 200 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
-// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
+// @Failure 403 {string} string "Permission denied, or a field is restricted to other writers"
 // @Failure 404 {string} string "Project or table not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
 // @Failure 413 {string} string "Request body too large for an Idempotency-Key"
@@ -274,11 +289,7 @@ func (schemalessRoute) BatchCreateRecords(ctx context.Context, hub *collab.Hub, 
 			return collab.RecordEvent{Kind: collab.RecordCreated, Record: r}
 		}), nil
 	}, func() collab.DirtyScope { return collab.DirtyScope{AllRecords: true} }); err != nil {
-		if statusCode, msg, ok := recordErrorResponse(err); ok {
-			return ctx.ApiError(statusCode, msg)
-		}
-		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to batch create sl records")
-		return ctx.ApiServerError()
+		return recordError(ctx, err, "Failed to batch create sl records")
 	}
 
 	notifyRecordsChange(ctx, hub, project, table, lo.SliceToMap(slRecords, func(r *db.SLRecord) (string, []string) { return r.UID, dataKeys(r.Data) }), true, origin.Writer())
@@ -298,8 +309,8 @@ func (schemalessRoute) BatchCreateRecords(ctx context.Context, hub *collab.Hub, 
 // @Param data body form.UpdateRecord true "Record data"
 // @Success 204 "No Content"
 // @Header 204 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
-// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project or invalid Idempotency-Key"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
+// @Failure 403 {string} string "Permission denied, or a field is restricted to other writers"
 // @Failure 404 {string} string "Project, table or record not found"
 // @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
 // @Failure 413 {string} string "Request body too large for an Idempotency-Key"
@@ -330,16 +341,56 @@ func (schemalessRoute) UpdateRecord(ctx context.Context, hub *collab.Hub, user *
 		updated.SetUpdatedBy(origin.Writer())
 		return []collab.RecordEvent{{Kind: collab.RecordUpdated, Record: &updated, Previous: latest.Data, Fields: changed}}, nil
 	}, func() collab.DirtyScope { return collab.DirtyScope{Records: []string{record.UID}} }); err != nil {
-		if statusCode, msg, ok := recordErrorResponse(err); ok {
-			return ctx.ApiError(statusCode, msg)
-		}
-		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to update sl record")
-		return ctx.ApiServerError()
+		return recordError(ctx, err, "Failed to update sl record")
 	}
 
 	notifyRecordsChange(ctx, hub, project, table, map[string][]string{record.UID: changed}, false, origin.Writer())
 
 	return ctx.Status(http.StatusNoContent)
+}
+
+// PatchRecord
+// @Summary Change some fields of a record
+// @Tags Records
+// @Description The fields left out keep their values, also the ones others are writing at the same time.
+// @Accept json
+// @Produce json
+// @Param projectUID path string true "Project UID"
+// @Param tableUID path string true "Table UID"
+// @Param recordUID path string true "Record UID"
+// @Param Idempotency-Key header string false "Replays the first response to the retries with the same key of the user within 24 hours, 1–255 visible ASCII characters"
+// @Param data body form.PatchRecord true "Values to change"
+// @Success 204 "No Content"
+// @Header 204 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
+// @Failure 400 {string} string "Field not found, value mismatches the field type, read-only field, user out of the project, missing linked record or invalid Idempotency-Key"
+// @Failure 403 {string} string "Permission denied, or a field is restricted to other writers"
+// @Failure 404 {string} string "Project, table or record not found"
+// @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
+// @Failure 413 {string} string "Request body too large for an Idempotency-Key"
+// @Failure 422 {string} string "The Idempotency-Key has been used for a different request"
+// @Failure 500 {string} string "Internal server error"
+// @ID patchRecord
+// @Router /projects/{projectUID}/tables/{tableUID}/records/{recordUID} [patch]
+func (schemalessRoute) PatchRecord(ctx context.Context, hub *collab.Hub, user *db.User, project *db.Project, table *db.SLTable, record *db.SLRecord, f form.PatchRecord) error {
+	options := collab.BatchOptions{Origin: collab.Origin{UserID: user.ID}}
+	if err := hub.Batch(ctx.Request().Context(), project, []*db.SLTable{table}, options, func(b *collab.Batch) error {
+		_, err := patchRecord(b, table, record.UID, f.Data)
+		return err
+	}); err != nil {
+		if errors.Is(err, db.ErrSLRecordNotFound) {
+			return ctx.ApiError(http.StatusNotFound, "record::not_found")
+		}
+		return recordError(ctx, err, "Failed to patch sl record")
+	}
+	return ctx.Status(http.StatusNoContent)
+}
+
+// patchRecord changes the values of the record in the batch, the other ones stay.
+func patchRecord(b *collab.Batch, table *db.SLTable, recordUID string, values map[string]interface{}) (*db.SLRecord, error) {
+	return b.UpdateRecord(table, recordUID, func(current map[string]interface{}) map[string]interface{} {
+		maps.Copy(current, values)
+		return current
+	})
 }
 
 // DeleteRecord

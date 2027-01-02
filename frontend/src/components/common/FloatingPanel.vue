@@ -23,7 +23,7 @@ const props = withDefaults(
   { placement: 'bottom', offset: 4, closeOnOutside: true },
 )
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [reason: 'outside' | 'escape'] }>()
 
 const el = ref<HTMLElement>()
 const pos = ref({ left: props.anchor.x, top: props.anchor.y })
@@ -53,14 +53,14 @@ function onPointerDown(e: PointerEvent) {
   if (el.value?.contains(target)) return
   // The dropdowns and date panels of Arco are mounted on body, clicking them should not close the panel.
   if ((target as Element).closest?.('.arco-trigger-popup, .arco-modal-container, .arco-image-preview, .floating-panel')) return
-  emit('close')
+  emit('close', 'outside')
 }
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     if (document.querySelector('.arco-image-preview:not(.arco-image-preview-hide)')) return
     e.stopPropagation()
-    emit('close')
+    emit('close', 'escape')
   }
 }
 

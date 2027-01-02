@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import type { Attachment, SLField } from '../src/types/bitable.ts'
@@ -40,6 +41,17 @@ test('invalid formulas and division by zero report errors', () => {
   assert.ok(invalid.error)
   assert.throws(() => invalid.run(() => null), FormulaError)
   assert.throws(() => compileFormula('1 / 0').run(() => null), { code: '#DIV/0!' })
+})
+
+test('dates are counted and moved in hours, the same as the backend', () => {
+  const cases = JSON.parse(readFileSync(new URL('../../internal/workflow/testdata/formula_dates.json', import.meta.url), 'utf8')) as [string, unknown][]
+  for (const [exp, want] of cases) assert.equal(compileFormula(exp).run(() => null), want, exp)
+  assert.throws(() => compileFormula('DATEDIF("2026-01-01", "2026-01-02", "W")').run(() => null), FormulaError)
+})
+
+test('formulas tell whether they read the current time', () => {
+  for (const exp of ['NOW()', 'IF({a} > 1, 1 + today(), 2)', '-DATEDIF({a}, NOW(), "H")']) assert.equal(compileFormula(exp).readsClock, true, exp)
+  for (const exp of ['{now}', 'YEAR({a})', '"NOW()"', 'NOW(']) assert.equal(compileFormula(exp).readsClock, false, exp)
 })
 
 test('RANDSTR generates alphanumeric strings with the requested length', () => {

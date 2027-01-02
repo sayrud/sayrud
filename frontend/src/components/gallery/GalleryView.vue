@@ -38,7 +38,7 @@ async function add() {
         :max-fields="8"
         show-empty
         class="gallery-card"
-        @open="store.expandRecord(r.uid, uids)"
+        @open="(comments) => store.expandRecord(r.uid, uids, comments)"
       />
       <button v-if="store.canEdit" class="add-card" @click="add"><Plus :size="20" /> {{ t('grid.addRecord') }}</button>
     </div>

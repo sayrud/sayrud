@@ -1,0 +1,60 @@
+{
+  "type": "agent",
+  "order": 42,
+  "category": "logic",
+  "label": "workflow.step.agent",
+  "description": "workflow.step.agentDesc",
+  "icon": "bot",
+  "color": "#7f3bf5",
+  "idBase": "agent",
+  "flows": ["async", "background"],
+  "branches": true,
+  "branchLabels": { "then": "workflow.agent.done", "else": "workflow.agent.notDone" },
+  "tableKey": "tableUID",
+  "defaults": { "recordUID": { "kind": "var", "var": "" }, "task": { "kind": "template", "template": "" }, "timeout": 1, "unit": "days" },
+  "outputs": [
+    { "key": "done", "label": "workflow.vars.done", "kind": "boolean" },
+    { "key": "status", "label": "workflow.vars.result", "kind": "string" },
+    { "key": "outcome", "label": "workflow.vars.outcome", "kind": "string" },
+    { "key": "report", "label": "workflow.vars.report", "kind": "string" },
+    { "key": "url", "label": "workflow.vars.reportURL", "kind": "string" }
+  ],
+  "summary": { "template": "workflow.node.agentSummary", "args": { "table": "table:tableUID" }, "requires": "tableUID", "fallback": "workflow.node.noTable" },
+  "sections": [
+    {
+      "title": "workflow.query.table",
+      "fields": [{ "key": "tableUID", "widget": "table", "required": true, "placeholder": "workflow.query.selectTable" }]
+    },
+    {
+      "title": "workflow.write.recordUID",
+      "description": "workflow.agent.recordHelp",
+      "showIf": "tableUID",
+      "fields": [{ "key": "recordUID", "widget": "value", "required": true }]
+    },
+    {
+      "title": "workflow.agent.bot",
+      "showIf": "tableUID",
+      "fields": [{ "key": "botID", "widget": "bot" }]
+    },
+    {
+      "title": "workflow.agent.task",
+      "description": "workflow.agent.taskHelp",
+      "showIf": "tableUID",
+      "fields": [{ "key": "task", "widget": "value", "required": true, "multiline": true }]
+    },
+    {
+      "title": "workflow.wait.timeout",
+      "description": "workflow.agent.timeoutHelp",
+      "extra": {
+        "key": "unit",
+        "widget": "select",
+        "options": [
+          { "value": "minutes", "label": "workflow.wait.minutes" },
+          { "value": "hours", "label": "workflow.wait.hours" },
+          { "value": "days", "label": "workflow.wait.days" }
+        ]
+      },
+      "fields": [{ "key": "timeout", "widget": "number", "min": 1, "max": 43200, "required": true }]
+    }
+  ]
+}

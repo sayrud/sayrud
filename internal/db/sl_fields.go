@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cockroachdb/errors"
+	"github.com/samber/lo"
 	"github.com/thanhpk/randstr"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -25,9 +26,9 @@ type SLFieldsStore interface {
 	// GetByID returns the field with the given ID.
 	// It returns ErrSLFieldNotFound if the field does not exist.
 	GetByID(ctx context.Context, fieldID int64) (*SLField, error)
-	// GetByUID returns the field with the given UID.
+	// GetByUID returns the field of the table with the given UID, which another table may have as well.
 	// It returns ErrSLFieldNotFound if the field does not exist.
-	GetByUID(ctx context.Context, fieldUID string) (*SLField, error)
+	GetByUID(ctx context.Context, tableID int64, fieldUID string) (*SLField, error)
 	// Create creates a new field in the table.
 	// It returns ErrUnexpectedType if the field type is unknown, and ErrSLFieldExists if the UID has been used in the table.
 	Create(ctx context.Context, options CreateSLFieldOptions) (*SLField, error)
@@ -39,6 +40,8 @@ type SLFieldsStore interface {
 	SetMetadata(ctx context.Context, fieldID int64, metadata SLFieldMetadata) error
 	// SetShortcut replaces the shortcut of the field, nil removes it.
 	SetShortcut(ctx context.Context, fieldID int64, shortcut *FieldShortcut) error
+	// SetWriters replaces the kinds of the writers of the field, nil removes the restriction.
+	SetWriters(ctx context.Context, fieldID int64, writers FieldWriters) error
 	// SetPosition sets the position of the field, the fields at or after the position are moved back by one.
 	SetPosition(ctx context.Context, fieldID int64, position int64) error
 	// Move moves the field to the zero-based index among the table fields, and renumbers all the field positions.
@@ -47,6 +50,8 @@ type SLFieldsStore interface {
 	DeleteByID(ctx context.Context, fieldID int64) error
 	// Count returns the number of fields in the table.
 	Count(ctx context.Context, tableID int64) (int64, error)
+	// ListRelations returns the relation fields of the project whose linked table exists, in creation order.
+	ListRelations(ctx context.Context, projectID int64) ([]*SLRelation, error)
 	// CountByShortcutID returns the number of the fields using each shortcut, keyed by shortcut ID.
 	CountByShortcutID(ctx context.Context) (map[string]int64, error)
 }
@@ -82,6 +87,10 @@ type SLField struct {
 	Position int
 	// Shortcut generates the cell values from the other fields, nil means the values are edited by the users.
 	Shortcut *FieldShortcut `gorm:"type:jsonb"`
+	// Writers are the kinds of the writers who can change the values, NULL for everyone who can edit the records.
+	Writers FieldWriters `gorm:"type:jsonb"`
+	// Role is the part the field plays in the agent tasks of the table, empty for the ordinary fields.
+	Role FieldRole `gorm:"type:varchar(16);not null;default:''"`
 }
 
 func (slField *SLField) BeforeCreate(_ *gorm.DB) error {
@@ -120,6 +129,10 @@ type CreateSLFieldOptions struct {
 	Position int
 	// Shortcut is the optional shortcut of the field.
 	Shortcut *FieldShortcut
+	// Writers restricts who can change the values.
+	Writers FieldWriters
+	// Role is the part the field plays in the agent tasks.
+	Role FieldRole
 }
 
 var (
@@ -131,6 +144,12 @@ var (
 func (db *slFields) Create(ctx context.Context, options CreateSLFieldOptions) (*SLField, error) {
 	if !options.Type.Check() {
 		return nil, ErrUnexpectedType
+	}
+	if err := CheckFieldRole(options.Role, options.Type); err != nil {
+		return nil, err
+	}
+	if err := CheckFieldActions(options.Metadata); err != nil {
+		return nil, err
 	}
 	if md, ok := options.Metadata.(map[string]interface{}); ok {
 		if err := PrepareSelectMetadata(ctx, db.DB, options.SLTableID, options.UID, options.Type, md); err != nil {
@@ -146,6 +165,8 @@ func (db *slFields) Create(ctx context.Context, options CreateSLFieldOptions) (*
 		Metadata:  datatypes.NewJSONType(options.Metadata),
 		Position:  options.Position,
 		Shortcut:  options.Shortcut,
+		Writers:   options.Writers,
+		Role:      options.Role,
 	}
 	if err := db.WithContext(ctx).Create(slField).Error; err != nil {
 		if dbutil.IsUniqueViolation(err, "idx_sl_table_id_uid") {
@@ -161,8 +182,8 @@ func (db *slFields) GetByID(ctx context.Context, fieldID int64) (*SLField, error
 	return db.getBy(ctx, "id = ?", fieldID)
 }
 
-func (db *slFields) GetByUID(ctx context.Context, fieldUID string) (*SLField, error) {
-	return db.getBy(ctx, "uid = ?", fieldUID)
+func (db *slFields) GetByUID(ctx context.Context, tableID int64, fieldUID string) (*SLField, error) {
+	return db.getBy(ctx, "sl_table_id = ? AND uid = ?", tableID, fieldUID)
 }
 
 func (db *slFields) getBy(ctx context.Context, where string, args ...interface{}) (*SLField, error) {
@@ -174,6 +195,40 @@ func (db *slFields) getBy(ctx context.Context, where string, args ...interface{}
 		return nil, err
 	}
 	return &slField, nil
+}
+
+// SLRelation is a relation field with its table and the linked table.
+type SLRelation struct {
+	Field  *SLField
+	Table  *SLTable
+	Target *SLTable
+}
+
+func (db *slFields) ListRelations(ctx context.Context, projectID int64) ([]*SLRelation, error) {
+	var fields []*SLField
+	if err := db.WithContext(ctx).Model(&SLField{}).Where("type = ?", RelationFieldType).
+		Where("sl_table_id IN (?)", db.WithContext(ctx).Model(&SLTable{}).Select("id").Where("project_id = ?", projectID)).
+		Order("id ASC").Find(&fields).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	if len(fields) == 0 {
+		return nil, nil
+	}
+
+	var tables []*SLTable
+	if err := db.WithContext(ctx).Model(&SLTable{}).Where("project_id = ?", projectID).Find(&tables).Error; err != nil {
+		return nil, errors.Wrap(err, "find tables")
+	}
+	byID := lo.KeyBy(tables, func(t *SLTable) int64 { return t.ID })
+	byUID := lo.KeyBy(tables, func(t *SLTable) string { return t.UID })
+	relations := make([]*SLRelation, 0, len(fields))
+	for _, field := range fields {
+		table, target := byID[field.SLTableID], byUID[RelationOf(field).TableUID]
+		if table != nil && target != nil {
+			relations = append(relations, &SLRelation{Field: field, Table: table, Target: target})
+		}
+	}
+	return relations, nil
 }
 
 func (db *slFields) SetLabel(ctx context.Context, fieldID int64, label string) error {
@@ -204,6 +259,9 @@ func (db *slFields) SetMetadata(ctx context.Context, fieldID int64, metadata SLF
 }
 
 func (db *slFields) prepareMetadata(ctx context.Context, fieldID int64, typ SLFieldType, metadata SLFieldMetadata) error {
+	if err := CheckFieldActions(metadata); err != nil {
+		return err
+	}
 	md, ok := metadata.(map[string]interface{})
 	if !ok || md["optionsReference"] == nil {
 		return nil
@@ -223,6 +281,12 @@ func (db *slFields) prepareMetadata(ctx context.Context, fieldID int64, typ SLFi
 func (db *slFields) SetShortcut(ctx context.Context, fieldID int64, shortcut *FieldShortcut) error {
 	return db.set(ctx, fieldID, map[string]interface{}{
 		"shortcut": shortcut,
+	})
+}
+
+func (db *slFields) SetWriters(ctx context.Context, fieldID int64, writers FieldWriters) error {
+	return db.set(ctx, fieldID, map[string]interface{}{
+		"writers": writers,
 	})
 }
 

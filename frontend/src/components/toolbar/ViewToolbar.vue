@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ArrowUpDown,
+  ChartColumn,
   ChevronDown,
   ChevronUp,
   EyeOff,
@@ -15,7 +16,7 @@ import {
   Undo2,
   X,
 } from '@lucide/vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useBaseStore } from '@/stores/base'
@@ -34,6 +35,9 @@ const { t } = useI18n()
 const props = defineProps<{ view: SLView }>()
 const emit = defineEmits<{ addRecord: [] }>()
 const store = useBaseStore()
+
+const TaskMetricsDrawer = defineAsyncComponent(() => import('@/components/base/TaskMetricsDrawer.vue'))
+const metricsVisible = ref(false)
 
 type Panel = 'fields' | 'filter' | 'sort' | 'group' | 'kanban' | null
 const open = ref<Panel>(null)
@@ -213,6 +217,12 @@ function deleteSelected() {
 
     <span class="spacer" />
 
+    <template v-if="store.hasTasks && !isForm">
+      <a-tooltip :content="t('taskMetrics.title')" mini>
+        <button class="icon-btn" :aria-label="t('taskMetrics.title')" @click="metricsVisible = true"><ChartColumn :size="16" /></button>
+      </a-tooltip>
+      <TaskMetricsDrawer v-if="metricsVisible" v-model:visible="metricsVisible" />
+    </template>
     <template v-if="store.canEdit">
       <a-tooltip :content="t('toolbar.undo')" mini>
         <button class="icon-btn" :disabled="!store.undoStack.length" @click="store.undo()"><Undo2 :size="16" /></button>

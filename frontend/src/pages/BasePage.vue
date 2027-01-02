@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Message } from '@arco-design/web-vue'
 import { IconLock } from '@arco-design/web-vue/es/icon'
-import { CloudOff, Eye, House, KeyRound, LoaderCircle, PanelLeftOpen, Share2, ShieldCheck, Webhook } from '@lucide/vue'
+import { CloudOff, Eye, House, KeyRound, LoaderCircle, PanelLeftOpen, Share2, ShieldCheck } from '@lucide/vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -11,8 +11,10 @@ import { sharesApi } from '@/api/share'
 
 import ShareDialog from '@/components/base/ShareDialog.vue'
 import TableSidebar from '@/components/base/TableSidebar.vue'
+import TaskHealth from '@/components/base/TaskHealth.vue'
 import AppearanceIcon from '@/components/common/AppearanceIcon.vue'
 import AppearancePicker from '@/components/common/AppearancePicker.vue'
+import InboxButton from '@/components/common/InboxButton.vue'
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import UserMenu from '@/components/common/UserMenu.vue'
@@ -33,7 +35,6 @@ import type { Appearance } from '@/utils/appearance'
 
 const WorkflowEditor = defineAsyncComponent(() => import('@/components/workflow/WorkflowEditor.vue'))
 const ProjectCredentialsPage = defineAsyncComponent(() => import('@/components/base/ProjectCredentialsPage.vue'))
-const ProjectWebhooksPage = defineAsyncComponent(() => import('@/components/base/ProjectWebhooksPage.vue'))
 
 const { t } = useI18n()
 
@@ -61,8 +62,7 @@ const publicError = ref('')
 const projectUID = computed(() => String(route.params.projectUID ?? ''))
 const workflowUID = computed(() => String(route.params.workflowUID ?? ''))
 const credentialsPage = computed(() => route.name === 'base-credentials')
-const webhooksPage = computed(() => route.name === 'base-webhooks')
-const projectPage = computed(() => !!workflowUID.value || credentialsPage.value || webhooksPage.value)
+const projectPage = computed(() => !!workflowUID.value || credentialsPage.value)
 const shareToken = ref('')
 const publicPage = computed(() => store.isPublic || !!shareToken.value)
 const view = computed(() => store.activeView)
@@ -141,7 +141,7 @@ async function sync(reload = false) {
     if (store.isPublic && store.project) rememberShareToken(store.project.uid, shareToken.value)
     // Project tools are private and do not switch the active table.
     if (projectPage.value) {
-      if (store.isPublic || !store.canEdit || (webhooksPage.value && !store.canManage)) router.replace(pageLocation())
+      if (store.isPublic || !store.canEdit) router.replace(pageLocation())
       return
     }
     const tableUID = requestedTable || store.sharedRootTableUID || store.tables[0]?.uid
@@ -151,7 +151,10 @@ async function sync(reload = false) {
       return
     }
     await store.openTable(tableUID, String(route.params.viewUID || '') || undefined)
-    if (legacyToken || route.params.tableUID !== tableUID || route.params.viewUID !== store.activeViewUID) {
+    // The links of the inbox and the emails open a record, which leaves the address once it is opened.
+    const linkedRecord = String(route.query.record ?? '')
+    if (linkedRecord) openLinkedRecord(tableUID, linkedRecord)
+    if (linkedRecord || legacyToken || route.params.tableUID !== tableUID || route.params.viewUID !== store.activeViewUID) {
       router.replace(pageLocation(tableUID, store.activeViewUID))
     }
   } catch (e) {
@@ -172,7 +175,12 @@ async function sync(reload = false) {
   }
 }
 
-watch(() => [route.name, route.params.projectUID, route.params.shareToken, route.params.tableUID, route.params.viewUID, route.params.workflowUID], () => sync(), { immediate: true })
+function openLinkedRecord(tableUID: string, recordUID: string) {
+  if (store.recordMap.has(recordUID)) store.openRecord(tableUID, recordUID, true)
+  else Message.warning(t('inbox.recordGone'))
+}
+
+watch(() => [route.name, route.params.projectUID, route.params.shareToken, route.params.tableUID, route.params.viewUID, route.params.workflowUID, route.query.record], () => sync(), { immediate: true })
 
 watch(
   () => [store.project?.uid, store.canEdit, store.isPublic] as const,
@@ -183,7 +191,7 @@ watch(
   },
   { immediate: true },
 )
-// Opening a record of another table, e.g. from a mention, switches the page to its table first.
+// Opening a record of another table, e.g. a linked one, switches the page to its table first.
 watch(() => store.recordRequest, (request) => {
   if (request && request.tableUID !== store.activeTableUID) router.push(pageLocation(request.tableUID))
 })
@@ -376,42 +384,34 @@ onBeforeUnmount(() => {
         </span>
       </template>
       <span class="spacer" />
-      <template v-if="!store.accessDenied && store.project">
-        <div class="members">
-          <a-tooltip v-for="m in otherMembers.slice(0, 5)" :key="m.memberId" :content="m.isBot ? `${m.name} · ${t('common.bot')}` : m.name">
-            <UserAvatar :name="m.name" :color="m.color" :avatar-url="m.avatarUrl" :size="28" :bot="m.isBot" class="member" />
-          </a-tooltip>
-          <a-avatar v-if="otherMembers.length > 5" :size="28" class="member more">+{{ otherMembers.length - 5 }}</a-avatar>
+      <div v-if="!store.accessDenied && store.project" class="members">
+        <a-tooltip v-for="m in otherMembers.slice(0, 5)" :key="m.memberId" :content="m.isBot ? `${m.name} · ${t('common.bot')}` : m.name">
+          <UserAvatar :name="m.name" :color="m.color" :avatar-url="m.avatarUrl" :size="28" :bot="m.isBot" class="member" />
+        </a-tooltip>
+        <a-avatar v-if="otherMembers.length > 5" :size="28" class="member more">+{{ otherMembers.length - 5 }}</a-avatar>
+      </div>
+      <template v-if="!publicPage">
+        <div class="tools">
+          <template v-if="!store.accessDenied && store.project">
+            <a-tooltip v-if="store.canEdit" :content="t('credentialPage.title')" position="bottom" mini>
+              <button
+                class="icon-btn"
+                :class="{ active: credentialsPage }"
+                :aria-label="t('credentialPage.title')"
+                :aria-current="credentialsPage ? 'page' : undefined"
+                @click="router.push({ name: 'base-credentials', params: { projectUID: store.project?.uid } })"
+              >
+                <KeyRound :size="16" />
+              </button>
+            </a-tooltip>
+          </template>
+          <InboxButton />
         </div>
-        <a-button
-          v-if="store.canEdit && !publicPage"
-          type="text"
-          size="small"
-          class="credential-trigger"
-          :aria-label="t('credentialPage.title')"
-          :aria-current="credentialsPage ? 'page' : undefined"
-          @click="router.push({ name: 'base-credentials', params: { projectUID: store.project?.uid } })"
-        >
-          <template #icon><KeyRound :size="14" /></template>
-          <span class="credential-text">{{ t('credentialPage.title') }}</span>
-        </a-button>
-        <a-button
-          v-if="store.canManage && !publicPage"
-          type="text"
-          size="small"
-          class="credential-trigger"
-          :aria-label="t('webhookPage.title')"
-          :aria-current="webhooksPage ? 'page' : undefined"
-          @click="router.push({ name: 'base-webhooks', params: { projectUID: store.project?.uid } })"
-        >
-          <template #icon><Webhook :size="14" /></template>
-          <span class="credential-text">{{ t('webhookPage.title') }}</span>
-        </a-button>
-        <a-button v-if="!publicPage" size="small" type="primary" :disabled="!store.project" @click="shareVisible = true">
+        <a-button v-if="!store.accessDenied && store.project" size="small" type="primary" @click="shareVisible = true">
           <template #icon><Share2 :size="14" /></template>{{ t('share.share') }}
         </a-button>
+        <UserMenu />
       </template>
-      <UserMenu v-if="!publicPage" />
     </header>
 
     <main v-if="passwordRequired" class="password-gate" aria-labelledby="password-title">
@@ -444,14 +444,8 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else class="base-body">
-      <TableSidebar v-if="!sidebarCollapsed" v-model:width="sidebarWidth" :active-workflow-uid="workflowUID" :credentials-active="credentialsPage || webhooksPage" @select="selectTable" @select-workflow="selectWorkflow" @collapse="sidebarCollapsed = true" />
-      <main v-if="webhooksPage && store.project && store.canManage && !publicPage" class="main">
-        <Suspense>
-          <ProjectWebhooksPage :key="store.project.uid" :project-uid="store.project.uid" :tables="store.tables" :sidebar-collapsed="sidebarCollapsed" @expand-sidebar="sidebarCollapsed = false" />
-          <template #fallback><div class="loading"><a-spin :size="28" /></div></template>
-        </Suspense>
-      </main>
-      <main v-else-if="credentialsPage && store.project && store.canEdit && !publicPage" class="main">
+      <TableSidebar v-if="!sidebarCollapsed" v-model:width="sidebarWidth" :active-workflow-uid="workflowUID" :credentials-active="credentialsPage" @select="selectTable" @select-workflow="selectWorkflow" @collapse="sidebarCollapsed = true" />
+      <main v-if="credentialsPage && store.project && store.canEdit && !publicPage" class="main">
         <Suspense>
           <ProjectCredentialsPage :key="store.project.uid" :project-uid="store.project.uid" :can-manage="store.canManage" :sidebar-collapsed="sidebarCollapsed" @expand-sidebar="sidebarCollapsed = false" />
           <template #fallback><div class="loading"><a-spin :size="28" /></div></template>
@@ -472,6 +466,7 @@ onBeforeUnmount(() => {
           <ViewTabs v-if="store.activeTableUID" class="tabs" @select="selectView" />
         </div>
         <ViewToolbar v-if="view && !store.loadingTable" :view="view" @add-record="addRecord" />
+        <TaskHealth v-if="view && view.type !== 'form' && !store.loadingTable" />
         <div class="view-area">
           <div v-if="store.loadingTable || store.loadingProject" class="loading"><a-spin :size="28" /></div>
           <template v-else-if="view">
@@ -545,8 +540,7 @@ onBeforeUnmount(() => {
     padding: 0 12px 0 8px;
   }
   .sync-text,
-  .members,
-  .credential-text {
+  .members {
     display: none;
   }
 }
@@ -651,11 +645,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
 }
-.credential-trigger.arco-btn {
-  color: var(--text-caption);
-}
-.credential-trigger.arco-btn:hover {
-  color: var(--text-title);
+/* The number on the inbox reaches over its button. */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 4px;
 }
 .member {
   margin-left: -6px;

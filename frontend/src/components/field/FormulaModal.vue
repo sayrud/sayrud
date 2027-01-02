@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { ChevronDown, ChevronRight } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useBaseStore } from '@/stores/base'
 import type { SLField } from '@/types/bitable'
 import { TableContext } from '@/utils/engine'
-import { compileFormula, expFromDisplay, expToDisplay, formulaCategoryLabel, FUNCTIONS, type FormulaCategory } from '@/utils/formula'
+import { compileFormula, expFromDisplay, expToDisplay, formulaCategoryLabel, FUNCTIONS, linkedRefs, type FormulaCategory } from '@/utils/formula'
+import { linkedTableOf } from '@/utils/linkedTables'
 import FieldTypeIcon from './FieldTypeIcon.vue'
 
 const { t } = useI18n()
@@ -19,18 +21,21 @@ const textarea = ref<HTMLTextAreaElement>()
 const hover = ref<{ title: string; usage: string; desc: string } | null>(null)
 
 const refFields = computed(() => store.fields.filter((f) => f.uid !== props.fieldUID))
+const linkedFieldsOf = (f: SLField) => linkedTableOf(f)?.fields ?? []
+/** Relation field whose linked fields are listed. */
+const expanded = ref('')
 
 watch(
   () => props.visible,
   (v) => {
     if (!v) return
-    text.value = expToDisplay(props.exp, store.fields)
+    text.value = expToDisplay(props.exp, store.fields, linkedFieldsOf)
     nextTick(() => textarea.value?.focus())
   },
   { immediate: true },
 )
 
-const parsed = computed(() => expFromDisplay(text.value, store.fields))
+const parsed = computed(() => expFromDisplay(text.value, store.fields, linkedFieldsOf))
 
 const validation = computed(() => {
   if (!text.value.trim()) return { ok: false, message: '' }
@@ -118,16 +123,31 @@ function confirm() {
       <div class="picker">
         <div class="picker-list">
           <div class="group-title">{{ t('formulaModal.fields') }}</div>
-          <div
-            v-for="f in refFields"
-            :key="f.uid"
-            class="picker-item"
-            @mouseenter="hover = { title: f.label, usage: `[${f.label}]`, desc: t('formulaModal.fieldRefDesc') }"
-            @click="insert(`[${f.label}]`)"
-          >
-            <FieldTypeIcon :type="f.type" />
-            <span class="ellipsis">{{ f.label }}</span>
-          </div>
+          <template v-for="f in refFields" :key="f.uid">
+            <div
+              class="picker-item"
+              @mouseenter="hover = { title: f.label, usage: `[${f.label}]`, desc: f.type === 'relation' ? t('formulaModal.relationRefDesc') : t('formulaModal.fieldRefDesc') }"
+              @click="insert(`[${f.label}]`)"
+            >
+              <FieldTypeIcon :type="f.type" />
+              <span class="ellipsis picker-label">{{ f.label }}</span>
+              <button v-if="f.type === 'relation'" type="button" class="icon-btn sm" :title="t('formulaModal.linkedFields')" :aria-label="t('formulaModal.linkedFields')" @click.stop="expanded = expanded === f.uid ? '' : f.uid">
+                <component :is="expanded === f.uid ? ChevronDown : ChevronRight" :size="14" />
+              </button>
+            </div>
+            <template v-if="expanded === f.uid">
+              <div
+                v-for="linked in linkedRefs(f, linkedFieldsOf(f))"
+                :key="linked.ref"
+                class="picker-item linked"
+                @mouseenter="hover = { title: linked.label, usage: `[${linked.label}]`, desc: linked.field ? t('formulaModal.linkedFieldDesc') : t('formulaModal.linkedCountDesc') }"
+                @click="insert(`[${linked.label}]`)"
+              >
+                <FieldTypeIcon :type="linked.field?.type ?? 'number'" />
+                <span class="ellipsis">{{ linked.label.slice(f.label.length + 1) }}</span>
+              </div>
+            </template>
+          </template>
           <template v-for="[cat, names] in groups" :key="cat">
             <div class="group-title">{{ t('formulaModal.categoryFunctions', { category: formulaCategoryLabel(cat) }) }}</div>
             <div
@@ -218,6 +238,12 @@ function confirm() {
   padding: 0 8px;
   border-radius: 6px;
   cursor: pointer;
+}
+.picker-item.linked {
+  padding-left: 28px;
+}
+.picker-label {
+  flex: 1;
 }
 .picker-item:hover {
   background: var(--fill-hover);

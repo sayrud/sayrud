@@ -19,6 +19,7 @@ export enum DbSLRecordChangeKind {
 export enum WorkflowRunStatus {
   WorkflowRunQueued = "queued",
   WorkflowRunRunning = "running",
+  WorkflowRunWaiting = "waiting",
   WorkflowRunSucceeded = "succeeded",
   WorkflowRunFailed = "failed",
   WorkflowRunRejected = "rejected",
@@ -33,12 +34,15 @@ export enum SLImportStatus {
 
 export enum SLFieldType {
   TextFieldType = "text",
+  LongTextFieldType = "long_text",
   SingleSelectFieldType = "single_select",
   MultiSelectFieldType = "multi_select",
   DateTimeFieldType = "datetime",
   NumberFieldType = "number",
   CheckboxFieldType = "checkbox",
   MemberFieldType = "member",
+  URLFieldType = "url",
+  RelationFieldType = "relation",
   AttachmentFieldType = "attachment",
   FormulaFieldType = "formula",
   CreatedByFieldType = "created_by",
@@ -119,9 +123,14 @@ export interface AddProjectMember {
 }
 
 export interface AdminAISettings {
+  /** APIFormat is the API the server offers. */
+  apiFormat:
+    | "openai_chat_completions"
+    | "openai_responses"
+    | "anthropic_messages";
   /** APIKeySet reports whether an API key is saved and readable. */
   apiKeySet: boolean;
-  /** BaseURL is the API root including the version, e.g. https://api.openai.com/v1. */
+  /** BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for anthropic_messages. */
   baseURL: string;
   /** Enabled reports whether the global AI model is enabled. */
   enabled: boolean;
@@ -219,6 +228,24 @@ export interface AdminFieldShortcut {
   version: string;
 }
 
+export interface AdminMailSettings {
+  /** Enabled reports whether the emails are sent. */
+  enabled: boolean;
+  /** ExternalURLSet is false if the external URL of the site is not set, no notification is emailed as it would link to nothing. */
+  externalURLSet: boolean;
+  fromAddress: string;
+  fromName: string;
+  host: string;
+  /** PasswordSet reports whether a password is saved and readable. */
+  passwordSet: boolean;
+  port: number;
+  /** SecretsReady is false if auth.secret_key is not configured, the password can not be saved. */
+  secretsReady: boolean;
+  /** Security is tls (usually port 465), starttls (usually port 587) or none. */
+  security: "tls" | "starttls" | "none";
+  username: string;
+}
+
 export interface AdminOverview {
   activeSessions: number;
   projects: number;
@@ -302,6 +329,27 @@ export interface Attachment {
   size: number;
   uid: string;
   url: string;
+}
+
+export interface AttentionInput {
+  /** AllowText allows a text besides the options. */
+  allowText?: boolean;
+  /** AskedUserIDs are the members who can answer, empty for anyone who can comment. */
+  askedUserIds?: number[];
+  /** Deadline is when the answer is needed. It is shown to the members, who can still answer after it. */
+  deadline?: string;
+  /** Multiple allows more than one option. */
+  multiple?: boolean;
+  /** Options are 2 to 5 answers to choose from. */
+  options: AttentionOption[];
+}
+
+export interface AttentionOption {
+  /** Description tells more about the option. */
+  description?: string;
+  /** ID is unique in the question, the position from 1 if not given. */
+  id: string;
+  title: string;
 }
 
 export interface AuthProviderBrief {
@@ -388,9 +436,62 @@ export interface Changeset {
   tableUID: string;
 }
 
+export interface CommentAnswers {
+  /** AttentionID is the comment ID of the question. */
+  attentionId: number;
+  /** OptionIDs are the options chosen, exactly one unless the question allows more. */
+  optionIds: string[];
+  /** Text is what the options do not tell, ignored if the question does not allow it. */
+  text?: string;
+}
+
+export interface CommentAttention {
+  /** AllowText allows a text besides the options. */
+  allowText?: boolean;
+  /** AnswerID is the reply answering the question, and AnswerOptionIDs are the options it chose, empty if it is only a text. */
+  answerId?: number;
+  answerOptionIds?: string[];
+  /** AskedUserIDs are the members who can answer, empty for anyone who can comment. */
+  askedUserIds?: number[];
+  /** Deadline is when the answer is needed. It is shown to the members, who can still answer after it. */
+  deadline?: string;
+  /** Multiple allows more than one option. */
+  multiple?: boolean;
+  /** Options are 2 to 5 answers to choose from. */
+  options: AttentionOption[];
+  resolvedAt?: string;
+  /** ResolvedBy is who answered or closed the question. */
+  resolvedBy?: RecordWriter;
+  /** Status is pending until the question is answered, withdrawn or replaced by a newer one. */
+  status: "pending" | "answered" | "withdrawn" | "replaced";
+}
+
 export interface CommentMention {
   isBot?: boolean;
   userId: number;
+}
+
+export interface CommentReport {
+  /** Outcome is how the task ended, only for ended and completed by default. */
+  outcome?: "completed" | "merged" | "closed" | "stopped" | "dropped";
+  /** Status decides the stage of the task. */
+  status: "progress" | "waiting" | "ready" | "blocked" | "failed" | "ended";
+  /** URL is an optional web address of the details. */
+  url?: string;
+}
+
+export interface CostlyTask {
+  /** DurationSeconds is the time from the creation to the end, or to now. */
+  durationSeconds: number;
+  endedAt: string;
+  interventions: number;
+  recordUID: string;
+  /** SentBack is how often it was worked on and submitted again after a review. */
+  sentBack: number;
+  tableUID: string;
+  title: string;
+  /** WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that. */
+  waitingSeconds: number;
 }
 
 export interface CreateAccessToken {
@@ -447,22 +548,45 @@ export interface CreateBotResp {
 
 export interface CreateField {
   label: string;
-  /** Metadata is the type-specific configuration, e.g. select options or the formula expression. */
+  /**
+   * Metadata is the type-specific configuration, e.g. select options or the formula expression.
+   * A relation field takes `{"tableUID": "...", "multiple": true, "twoWay": false}`, twoWay adds a field linking back to the linked table.
+   */
   metadata?: Record<string, any>;
+  /**
+   * Role is the part the field plays in a table of agent tasks, by which the reports of the agents find the fields to write. stage and outcome are
+   * single_select, report is long_text, ended_at is datetime, and the others are member fields.
+   */
+  role?:
+    | "stage"
+    | "outcome"
+    | "report"
+    | "ended_at"
+    | "progress_at"
+    | "stalled"
+    | "agent"
+    | "requester"
+    | "watchers"
+    | "mandate";
   type:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
     | "member"
+    | "url"
+    | "relation"
     | "attachment"
     | "formula"
     | "created_by"
     | "created_at"
     | "updated_by"
     | "updated_at";
+  /** Writers restricts who can change the values, omitted for everyone who can edit the records. */
+  writers?: ("human" | "bot" | "workflow")[];
 }
 
 export interface CreateFields {
@@ -479,12 +603,21 @@ export interface CreateRecord {
 }
 
 export interface CreateRecordComment {
-  /** Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as <@userID>. */
+  /** Answers answers a pending question. The comment is a reply to it, whose body tells the options chosen and the text. */
+  answers?: CommentAnswers;
+  /** Attention is the options of the question, only for a question. */
+  attention?: AttentionInput;
+  /** Body is the Markdown text of at most 10000 characters, a member of the project is mentioned as <@userID>. It is not needed with answers. */
   body: string;
-  /** Kind must be comment if set, the other kinds are reserved. */
-  kind?: "comment";
+  /**
+   * Kind is comment by default. The bots write a report with report, whose body tells what is done or needed, and ask a question with attention, whose body
+   * is the question.
+   */
+  kind?: "comment" | "report" | "attention";
   /** ReplyToID is the comment of the record replied to, omitted for a root comment. */
   replyToId?: number;
+  /** Report is the status of the task, only for a report. */
+  report?: CommentReport;
 }
 
 export interface CreateTable {
@@ -496,10 +629,13 @@ export interface CreateWorkflow {
   description: string;
   /** Name is the display name of the workflow. */
   name: string;
-  /** TableUID is the table used by the API template, or the table watched by the record and date triggers. */
+  /** TableUID is the table used by the template, or the table watched by the record and date triggers. */
   tableUID?: string;
-  /** Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID. */
-  template: "blank" | "create" | "query";
+  /**
+   * Template is the template of the API trigger: blank, create or query, the latter two generate the default spec from the table of TableUID.
+   * The date_reached trigger has the templates task_stalled and task_waiting, which remind of the agent tasks without progress and of the ones waiting for a person.
+   */
+  template: "blank" | "create" | "query" | "task_stalled" | "task_waiting";
   /** Timezone is the creator's time zone, e.g. Asia/Shanghai, used by the formulas and the schedule trigger. */
   timezone?: string;
   /** TriggerType is the trigger type, an empty value creates a blank workflow without a trigger type chosen yet. */
@@ -533,6 +669,38 @@ export interface Credential {
   type: string;
   uid: string;
   updatedAt: string;
+}
+
+export interface CredentialResponse {
+  binary?: boolean;
+  body?: string;
+  /** Error is why there is no response or only a part of it. The server may have carried out the request. */
+  error?: string;
+  /** Headers are the headers in lowercase, without the cookies. */
+  headers?: Record<string, string>;
+  /** Status is the status code, 0 if there is no response. */
+  status: number;
+  /** Truncated reports the body is longer than returned, and Binary that it is not a text and left out. */
+  truncated?: boolean;
+}
+
+export interface CredentialUse {
+  createdAt: string;
+  durationMs: number;
+  error: string;
+  /** FinishedAt is null while the request is under way, or if the server stopped meanwhile. */
+  finishedAt?: string | null;
+  id: number;
+  method: string;
+  recordUID: string;
+  /** Status is the status code, 0 without a response; Error is what went wrong. */
+  status: number;
+  /** TableUID and RecordUID are the record which the request was for, Title is its title now, empty if it is deleted. */
+  tableUID: string;
+  title: string;
+  /** URL is the address without the values of the query. */
+  url: string;
+  userId: number;
 }
 
 export interface DebugWorkflow {
@@ -575,6 +743,14 @@ export interface DirtyScope {
   views?: boolean;
 }
 
+export interface DoneInbox {
+  /** Read keeps the record in the inbox if it needs an action, for opening the record. */
+  read?: boolean;
+  recordUID?: string;
+  /** TableUID and RecordUID identify the record. Without them it is all the records, of which only what needs no action is taken out. */
+  tableUID?: string;
+}
+
 export interface FetchRecords {
   uids: string[];
 }
@@ -584,23 +760,40 @@ export interface FieldAttrs {
   label?: string;
   /** Metadata is the type-specific configuration, e.g. select options or the formula expression. */
   metadata?: Record<string, any>;
+  /** Role is the part the field plays in the agent tasks of the table for field.add, omitted for the ordinary fields. */
+  role?:
+    | "stage"
+    | "outcome"
+    | "report"
+    | "ended_at"
+    | "progress_at"
+    | "stalled"
+    | "agent"
+    | "requester"
+    | "watchers"
+    | "mandate";
   /** Shortcut is the optional shortcut of the new field for field.add. */
   shortcut?: FieldShortcut;
   /** Type is the type of the field, the values are converted for field.setType. */
   type?:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
     | "member"
+    | "url"
+    | "relation"
     | "attachment"
     | "formula"
     | "created_by"
     | "created_at"
     | "updated_by"
     | "updated_at";
+  /** Writers are the kinds of the writers who can change the values for field.add / field.set, all the kinds remove the restriction. */
+  writers?: ("human" | "bot" | "workflow")[];
 }
 
 export interface FieldShortcut {
@@ -819,19 +1012,23 @@ export interface ImportColumnSchema {
   /** Type is inferred from the rows after the first row. */
   type:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
-    | "checkbox";
+    | "checkbox"
+    | "url";
   /** TypeWithoutHeader is inferred from all the rows. */
   typeWithoutHeader:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
-    | "checkbox";
+    | "checkbox"
+    | "url";
 }
 
 export interface ImportSheet {
@@ -852,6 +1049,53 @@ export interface ImportUpload {
   sheets: ImportSheet[];
   /** UID identifies the import to start. */
   uid: string;
+}
+
+export interface InboxCountResp {
+  /** Count is the number of the records in the inbox. */
+  count: number;
+  /** Unread are the records with anything that is done once they are opened, at most 1000 of the latest ones. */
+  unread: InboxRecord[];
+}
+
+export interface InboxItem {
+  projectName: string;
+  projectUID: string;
+  /** Reasons are why the user is told of it, the unread ones with the ones needing an action first, and then the latest of the others. */
+  reasons: InboxReason[];
+  recordUID: string;
+  tableName: string;
+  tableUID: string;
+  /** Title is the text of the primary field. */
+  title: string;
+}
+
+export interface InboxReason {
+  /** Actor is the user or the workflow causing it, absent if it is the server. */
+  actor?: RecordWriter;
+  /** Comment is the question, the mention or the report, absent if there is none. */
+  comment?: RecordComment;
+  createdAt: string;
+  /** StageName is the name of the stage of the task, only for waiting and ended. */
+  stageName?: string;
+  type: "asked" | "waiting" | "mentioned" | "assigned" | "ended";
+  /** Unread reports whether it is still in the inbox: the user has neither seen nor dismissed it, and what it asks for is not done. */
+  unread: boolean;
+}
+
+export interface InboxRecord {
+  recordUID: string;
+  tableUID: string;
+}
+
+export interface InboxResp {
+  /** Items are the records, the ones needing an action first and then the latest. */
+  items: InboxItem[];
+  /** Total is the number of the records, regardless of limit and offset. */
+  total: number;
+  /** Users and Workflows are the ones referenced by the items. */
+  users: UserBrief[];
+  workflows: WorkflowName[];
 }
 
 export interface InspectFieldShortcut {
@@ -957,6 +1201,12 @@ export interface ListChangesetsResp {
   hasMore: boolean;
 }
 
+export interface ListCredentialUsesResp {
+  items: CredentialUse[];
+  /** NextCursor is the cursor of the next page, 0 if there is none. */
+  nextCursor: number;
+}
+
 export interface ListMyBotsResp {
   bots: Bot[];
   /** CanCreate reports whether the member may create another bot now. */
@@ -1023,9 +1273,22 @@ export interface NavigationPosition {
   uid: string;
 }
 
+export interface NotificationSettings {
+  /** EmailFrequency is soon, or a digest every hour or every day, or never. */
+  emailFrequency: "soon" | "hourly" | "daily" | "never";
+  /** Muted are the types which are not put in the inbox, and NoEmail are the ones which are not emailed. */
+  muted: ("asked" | "waiting" | "mentioned" | "assigned" | "ended")[];
+  noEmail: ("asked" | "waiting" | "mentioned" | "assigned" | "ended")[];
+}
+
 export interface Operation {
   actions: Action[];
   command: string;
+}
+
+export interface PatchRecord {
+  /** Data are the cell values to change, keyed by field UID. The other fields keep their values, and null clears one. */
+  data: Record<string, any>;
 }
 
 export interface PreviewFieldShortcut {
@@ -1040,11 +1303,13 @@ export interface PreviewFieldShortcut {
   /** Type is the unsaved type of the field. */
   type:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
-    | "checkbox";
+    | "checkbox"
+    | "url";
 }
 
 export interface Profile {
@@ -1081,10 +1346,19 @@ export interface Project {
 }
 
 export interface ProjectEvent {
+  /** Action is what is asked for in record.action, the record itself is not changed. */
+  action?: ProjectEventAction;
   /** Actor is the writer of the event. */
   actor: ProjectEventActor;
-  /** Addressed are the bots explicitly requested: mentioned by a comment, or newly put in a member field. */
+  /**
+   * Addressed are the bots explicitly requested: mentioned by a comment, newly put in a member field, whose question is answered or closed by another, or
+   * working on the task of record.action.
+   */
   addressed: number[];
+  /** Agents are the bots working on the task of the record, in its field with the role agent. An update of the field has the ones before and after it. */
+  agents?: number[];
+  /** Attention is the end of the question of attention.resolved, whose comment is Comment. */
+  attention?: ProjectEventAttention;
   /** Changes are the fields of a record event: all the non-empty fields when created, the changed fields when updated. */
   changes?: ProjectEventChange[];
   /** Comment is the current structure of the comment of a comment event. */
@@ -1099,7 +1373,7 @@ export interface ProjectEvent {
   projectUID: string;
   /** RecordUID is the record of the event, absent for table.deleted. */
   recordUID?: string;
-  /** Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events. */
+  /** Ref is the API path of the full content relative to /_: the event itself for the record events, the comment for the comment events, the record for record.action. */
   ref?: string;
   /** Summary is the event as text in the language of the request, truncated to 500 characters. */
   summary: string;
@@ -1122,6 +1396,17 @@ export interface ProjectEvent {
     | "record.action";
 }
 
+export interface ProjectEventAction {
+  /** ActionUID is the action defined in the metadata of the field, e.g. actStop, actRetry and actReevaluate of the agent tasks. It is absent if a value is asked for. */
+  actionUID?: string;
+  fieldLabel: string;
+  fieldUID: string;
+  /** Name is the name of the action or the text of the value when asked. */
+  name: string;
+  /** Value is the value asked for, absent for an action. */
+  value?: any;
+}
+
 export interface ProjectEventActor {
   /** Kind is human, bot, workflow, or system for the writes of the server itself. */
   kind: "human" | "bot" | "workflow" | "system";
@@ -1129,6 +1414,13 @@ export interface ProjectEventActor {
   userId?: number;
   /** WorkflowID is the workflow of a workflow writer. */
   workflowId?: number;
+}
+
+export interface ProjectEventAttention {
+  /** AnswerID is the comment ID of the reply answering the question, whose comment.created event with the answers comes before this one. */
+  answerId?: number;
+  /** Status is answered, withdrawn by the bot asking it, or replaced by a newer question. */
+  status: "answered" | "withdrawn" | "replaced";
 }
 
 export interface ProjectEventChange {
@@ -1144,6 +1436,9 @@ export interface ProjectEventChange {
 }
 
 export interface ProjectEventComment {
+  answers?: CommentAnswers;
+  /** Attention is the options and the state of a question, and Answers is the answer of a reply to one. */
+  attention?: CommentAttention;
   /** Deleted reports the comment has been deleted, its body is no longer available. */
   deleted: boolean;
   editedAt?: string | null;
@@ -1151,6 +1446,8 @@ export interface ProjectEventComment {
   kind: "comment" | "report" | "attention";
   mentions: ProjectEventMention[];
   replyToId: number;
+  /** Report is the status of a report, absent for the other kinds and the deleted reports. */
+  report?: CommentReport;
   rootId: number;
 }
 
@@ -1198,6 +1495,20 @@ export interface ProjectMember {
   user: UserBrief;
 }
 
+export interface ProjectTaskMetrics {
+  /** Agents are the bots which have worked on the tasks, the ones with the most tasks first. */
+  agents: TaskMetricsAgent[];
+  previous: TaskMetricsSummary;
+  /** Tables are all the tables of agent tasks. */
+  tables: TaskTable[];
+  /** Tasks are the 10 tasks which have waited the longest for people. */
+  tasks: CostlyTask[];
+  /** Total is the whole time, and Previous the same time before it. */
+  total: TaskMetricsSummary;
+  /** Weeks are the weeks the newest first, also the ones without any task. */
+  weeks: TaskMetricsWeek[];
+}
+
 export interface PublishWorkflow {
   /** DraftVersion is the draft version to publish, 409 is returned if the draft has changed. */
   draftVersion: number;
@@ -1221,9 +1532,11 @@ export interface QueryRecords {
 export interface QueryRecordsFilter {
   fieldUID: string;
   operation: "eq" | "neq" | "gt" | "lt" | "gte" | "lte" | "in" | "nin" | "like";
+  /** Or are the alternatives, the condition is met if it or any of them is. */
+  or?: QueryRecordsFilter[];
   /**
    * Value is a JSON array (e.g. `["a","b"]`) for in / nin, and a single value for other operations.
-   * The member, created_by and updated_by fields take user IDs, and `@me` stands for the requester.
+   * The member, created_by and updated_by fields take user IDs, and `@me` stands for the requester. The relation fields take record UIDs.
    */
   value: string;
 }
@@ -1235,6 +1548,13 @@ export interface QueryRecordsGroup {
 export interface QueryRecordsSort {
   fieldUID: string;
   order?: "asc" | "desc";
+}
+
+export interface RecordAttention {
+  /** AskedUserIDs are the members who can answer, empty for anyone who can comment. */
+  askedUserIds: number[];
+  /** CommentID is the comment ID of the question. */
+  commentId: number;
 }
 
 export interface RecordChange {
@@ -1251,6 +1571,10 @@ export interface RecordChange {
 }
 
 export interface RecordComment {
+  /** Answers is the answer of a reply to a question, whose body is the same as text. It is absent for the other replies. */
+  answers?: CommentAnswers;
+  /** Attention is the options and the state of a question, whose text is the body. It is absent for the other kinds. */
+  attention?: CommentAttention;
   /** Author is the user or the workflow writing the comment. */
   author: RecordWriter;
   /** Body is the Markdown text with mentions as `<@userID>`, empty if deleted. */
@@ -1263,7 +1587,7 @@ export interface RecordComment {
   editedAt?: string;
   /** ID is the comment ID, used to reply to, edit and delete it. */
   id: number;
-  /** Kind is comment, the other kinds are reserved. */
+  /** Kind is comment, report for the reports of the bots about their tasks, or attention for their questions. */
   kind: "comment" | "report" | "attention";
   /** Mentions are the users mentioned by the body. */
   mentions: CommentMention[];
@@ -1273,13 +1597,19 @@ export interface RecordComment {
   replies?: RecordComment[];
   /** ReplyToID is the comment replied to, 0 for the roots. */
   replyToId?: number;
+  /** Report is the status of a report, absent for the other kinds. */
+  report?: CommentReport;
   /** RootID is the root comment of a reply, 0 for the roots. */
   rootId?: number;
 }
 
 export interface RecordCommentCountsResp {
+  /** Attentions are the pending questions keyed by record UID, the records without one are omitted. */
+  attentions: Record<string, RecordAttention>;
   /** Counts are the comment counts keyed by record UID, the records without comments are omitted. */
   counts: Record<string, number>;
+  /** Requests are the requests not answered yet keyed by record UID, the records without one are omitted. */
+  requests: Record<string, RecordRequest>;
 }
 
 export interface RecordFieldChange {
@@ -1295,6 +1625,34 @@ export interface RecordFieldChange {
   oldValue?: any;
 }
 
+export interface RecordLink {
+  /** Path is relative to the site. */
+  path: string;
+}
+
+export interface RecordReference {
+  /** Link is the link looked up. */
+  link: string;
+  /** Stage is the stage of an agent task, absent for the other records. */
+  stage?: ReferenceStage;
+  /** Title is the text of the primary field, the UID of the record if it is empty. */
+  title: string;
+}
+
+export interface RecordRequest {
+  /** ActionUID is the action of the field, absent if another value is asked for. */
+  actionUID?: string;
+  /** By is who asks. */
+  by: RecordWriter;
+  createdAt: string;
+  /** FieldUID is the field asked about. */
+  fieldUID: string;
+  /** Name is the name of the action or the text of the value when asked. */
+  name: string;
+  /** Value is the value asked for, absent for an action. */
+  value?: any;
+}
+
 export interface RecordTimelineChange {
   fieldLabel?: string;
   fieldType?: SLFieldType;
@@ -1306,11 +1664,17 @@ export interface RecordTimelineChange {
 }
 
 export interface RecordTimelineComment {
+  /** Answers is the answer of a reply to a question, absent for the other replies. */
+  answers?: CommentAnswers;
+  /** Attention is the options and the state of a question, absent for the other kinds. */
+  attention?: CommentAttention;
   editedAt?: string | null;
   id: number;
   kind: "comment" | "report" | "attention";
   mentions: CommentMention[];
   replyToId: number;
+  /** Report is the status of a report, absent for the other kinds. */
+  report?: CommentReport;
   rootId: number;
 }
 
@@ -1347,6 +1711,27 @@ export interface RecordWriter {
   workflowId?: number;
 }
 
+export interface ReferenceStage {
+  color: number;
+  name: string;
+  /** UID is e.g. optWorking or optEnded, it does not change when the option is renamed. */
+  uid: string;
+}
+
+export interface RequestRecord {
+  /** ActionUID is one of the actions in the metadata of the field, offered with the current value. */
+  actionUID?: string;
+  /** FieldUID is the field, e.g. the stage of a task. */
+  fieldUID: string;
+  /** Value is the value asked for instead of an action, in the same format as the record data. */
+  value?: any;
+}
+
+export interface ResolveAttention {
+  /** AnswerID is the text reply answering the question, omitted to withdraw the question. */
+  answerId?: number;
+}
+
 export interface ResolveFieldOptions {
   data: Record<string, any>;
   fieldUID: string;
@@ -1357,6 +1742,11 @@ export interface ResolveFieldOptions {
 export interface ResolveMembers {
   userIDs: number[];
   workflowIDs: number[];
+}
+
+export interface ResolveReferences {
+  /** Links are the links from getRecordReference, at most 100. */
+  links: string[];
 }
 
 export interface ResolvedLinkShare {
@@ -1374,11 +1764,6 @@ export interface ResolvedUser {
   /** Left reports whether the user was a collaborator and has been removed from the project. */
   left: boolean;
   user: UserBrief;
-}
-
-export interface ResumeWebhook {
-  /** SkipBacklog drops the pending events and continues from the current position. */
-  skipBacklog: boolean;
 }
 
 export interface RollbackWorkflow {
@@ -1407,6 +1792,18 @@ export interface SLField {
   metadata: Record<string, any>;
   /** Position is the order of the field in the table, starting from 0. The first field is the primary field. */
   position: number;
+  /** Role is the part the field plays in a table of agent tasks, absent for the ordinary fields. */
+  role?:
+    | "stage"
+    | "outcome"
+    | "report"
+    | "ended_at"
+    | "progress_at"
+    | "stalled"
+    | "agent"
+    | "requester"
+    | "watchers"
+    | "mandate";
   /** Shortcut generates the cell values from the other fields, it is absent if the values are edited by the users. */
   shortcut?: FieldShortcut;
   /** TableUID is the table of the field. */
@@ -1414,12 +1811,15 @@ export interface SLField {
   /** Type is the type of the field. */
   type:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
     | "member"
+    | "url"
+    | "relation"
     | "attachment"
     | "formula"
     | "created_by"
@@ -1430,9 +1830,13 @@ export interface SLField {
   uid: string;
   /** UpdatedAt is the time the field was last updated. */
   updatedAt: string;
+  /** Writers are the kinds of the writers who can change the values, absent for everyone who can edit the records. */
+  writers?: ("human" | "bot" | "workflow")[];
 }
 
 export interface SLRecord {
+  /** Attention is the pending question of a bot on the record, absent if there is none; it is always absent for the public shares. */
+  attention?: RecordAttention;
   /** CommentCount is the number of the comments, absent if none; it is always absent for the public shares. */
   commentCount?: number;
   /** CreatedAt is the creation time, the values of the created_at fields. */
@@ -1441,6 +1845,8 @@ export interface SLRecord {
   createdBy?: RecordWriter;
   /** Data is the cell values keyed by field UID, the system fields are not in it. */
   data: Record<string, any>;
+  /** Request is what has been asked of the writer of a field, absent if there is nothing or it has been answered; it is always absent for the public shares. */
+  request?: RecordRequest;
   /** TableUID is the table of the record. */
   tableUID: string;
   /** UID is the record UID, unique in the table. */
@@ -1507,11 +1913,13 @@ export interface SaveFieldShortcut {
   /** ResultType is the type of the fields the shortcut can be attached to. */
   resultType:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
-    | "checkbox";
+    | "checkbox"
+    | "url";
   /** Secrets are the new credential values keyed by credential key, the omitted or empty ones keep the saved values. */
   secrets?: Record<string, string>;
   /** Sections are the form fields configured in the field editor and passed to execute as the params. */
@@ -1522,19 +1930,6 @@ export interface SaveFieldShortcut {
   timeout?: number;
   /** Version is the version of the shortcut, e.g. 1.0.0. */
   version: string;
-}
-
-export interface SaveWebhook {
-  /** Description is an optional note of at most 200 characters. */
-  description: string;
-  /** Enabled pauses the webhook when false and resumes it from where it stopped when true, it is ignored when creating. */
-  enabled?: boolean;
-  /** EventTypes are the event types delivered, empty for all; a prefix such as record.* is expanded. */
-  eventTypes: string[];
-  /** TableUIDs are the tables delivered, empty for all. */
-  tableUIDs: string[];
-  /** URL is the http or https address receiving the events. */
-  url: string;
 }
 
 export interface SaveWorkflowDraft {
@@ -1549,6 +1944,19 @@ export interface SaveWorkflowDraftResp {
   draftVersion: number;
   issues: WorkflowIssue[];
   updatedAt: string;
+}
+
+export interface SendCredentialRequest {
+  /** Body is the text of the request, at most 1 MiB. */
+  body?: string;
+  /** Headers are the headers besides the credential. */
+  headers?: Record<string, string>;
+  /** Method is GET by default. */
+  method?: string;
+  recordUID: string;
+  /** TableUID and RecordUID are the record which the request is for, e.g. a task. */
+  tableUID: string;
+  url: string;
 }
 
 export interface SetAuthProviderPositions {
@@ -1725,6 +2133,8 @@ export interface SiteInfo {
   /** AllowPasswordSignIn being false shows only the third-party sign-in on the sign-in page, admins can still use a password. */
   allowPasswordSignIn: boolean;
   allowSignUp: boolean;
+  /** EmailNotifications reports whether the notifications are emailed. */
+  emailNotifications: boolean;
   /** LoginNotice is the plain text shown above the sign-in form, empty if hidden. */
   loginNotice: string;
   passwordMinLength: number;
@@ -1760,12 +2170,14 @@ export interface StartImportColumn {
   /** Type is the type of the new field. */
   type?:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
-    | "member";
+    | "member"
+    | "url";
 }
 
 export interface SystemSettings {
@@ -1797,6 +2209,64 @@ export interface TableSnapshot {
   rev: number;
   table: SLTable;
   views: SLView[];
+}
+
+export interface TaskMetrics {
+  /** DurationSeconds is the time from the creation to the end, or to now. */
+  durationSeconds: number;
+  interventions: number;
+  /** SentBack is how often it was worked on and submitted again after a review. */
+  sentBack: number;
+  /** WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that. */
+  waitingSeconds: number;
+}
+
+export interface TaskMetricsAgent {
+  completed: number;
+  durationSeconds: number;
+  /** Ended is the number of the tasks, and Completed the ones completed or merged. */
+  ended: number;
+  /** SentBack is the total of the tasks. */
+  sentBack: number;
+  /** UserID is the bot, 0 for the tasks of nobody. */
+  userId: number;
+  /** WaitingSeconds and DurationSeconds are the averages of the ended tasks. */
+  waitingSeconds: number;
+  /** WithPeople is the number of the ended tasks which have needed people. */
+  withPeople: number;
+}
+
+export interface TaskMetricsSummary {
+  completed: number;
+  durationSeconds: number;
+  /** Ended is the number of the tasks, and Completed the ones completed or merged. */
+  ended: number;
+  /** SentBack is the total of the tasks. */
+  sentBack: number;
+  /** WaitingSeconds and DurationSeconds are the averages of the ended tasks. */
+  waitingSeconds: number;
+  /** WithPeople is the number of the ended tasks which have needed people. */
+  withPeople: number;
+}
+
+export interface TaskMetricsWeek {
+  completed: number;
+  durationSeconds: number;
+  /** Ended is the number of the tasks, and Completed the ones completed or merged. */
+  ended: number;
+  /** SentBack is the total of the tasks. */
+  sentBack: number;
+  /** Start is the Monday, e.g. 2026-12-21. */
+  start: string;
+  /** WaitingSeconds and DurationSeconds are the averages of the ended tasks. */
+  waitingSeconds: number;
+  /** WithPeople is the number of the ended tasks which have needed people. */
+  withPeople: number;
+}
+
+export interface TaskTable {
+  name: string;
+  uid: string;
 }
 
 export interface TestAISettingsResp {
@@ -1879,9 +2349,14 @@ export interface UnlockLinkShare {
 }
 
 export interface UpdateAISettings {
-  /** APIKey replaces the saved one, empty keeps the saved one. */
+  /** APIFormat is the API the server offers, openai_chat_completions if empty. */
+  apiFormat?:
+    | "openai_chat_completions"
+    | "openai_responses"
+    | "anthropic_messages";
+  /** APIKey replaces the saved one, empty keeps the saved one unless BaseURL changes. */
   apiKey?: string;
-  /** BaseURL is the API root including the version, e.g. https://api.openai.com/v1. */
+  /** BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for anthropic_messages. */
   baseURL: string;
   /** ClearAPIKey removes the saved API key, it is ignored if APIKey is given. */
   clearAPIKey?: boolean;
@@ -1927,18 +2402,23 @@ export interface UpdateField {
   metadata?: Record<string, any>;
   type?:
     | "text"
+    | "long_text"
     | "single_select"
     | "multi_select"
     | "datetime"
     | "number"
     | "checkbox"
     | "member"
+    | "url"
+    | "relation"
     | "attachment"
     | "formula"
     | "created_by"
     | "created_at"
     | "updated_by"
     | "updated_at";
+  /** Writers replaces the kinds of the writers who can change the values, all the kinds remove the restriction. It needs the manage permission, and bots can not change it. */
+  writers?: ("human" | "bot" | "workflow")[];
 }
 
 export interface UpdateFieldPosition {
@@ -1951,6 +2431,22 @@ export interface UpdateLinkShare {
   includeChildren: boolean;
   /** Nil preserves the password, an empty string disables it. */
   password?: string;
+}
+
+export interface UpdateMailSettings {
+  /** ClearPassword removes the saved password, it is ignored if Password is given. */
+  clearPassword?: boolean;
+  /** Enabled reports whether the emails are sent, the server and the sender are required then. */
+  enabled: boolean;
+  fromAddress: string;
+  fromName: string;
+  host: string;
+  /** Password replaces the saved one, empty keeps the saved one unless Host changes. */
+  password?: string;
+  port: number;
+  /** Security is tls (usually port 465), starttls (usually port 587) or none. */
+  security: "tls" | "starttls" | "none";
+  username: string;
 }
 
 export interface UpdatePassword {
@@ -2021,6 +2517,8 @@ export interface UpdateUserSettings {
     | "fr"
     | "de"
     | "ru";
+  /** Notifications replaces all the settings of the notifications. */
+  notifications?: NotificationSettings;
   theme?: "light" | "dark" | "system";
 }
 
@@ -2073,6 +2571,8 @@ export interface UserSettings {
     | "fr"
     | "de"
     | "ru";
+  /** Notifications is what the user is told of, and how. */
+  notifications: NotificationSettings;
   /** Theme is the appearance of the user interface. */
   theme: "light" | "dark" | "system";
 }
@@ -2081,60 +2581,6 @@ export interface ViewAttrs {
   config?: Record<string, any>;
   name?: string;
   type?: "grid" | "kanban" | "gallery" | "form";
-}
-
-export interface Webhook {
-  createdAt: string;
-  description: string;
-  disabledAt?: string | null;
-  /** EventTypes are the event types delivered, empty for all. */
-  eventTypes: string[];
-  failingSince?: string | null;
-  /** FailureCount is the number of the consecutive failures of the next event. */
-  failureCount: number;
-  lastDeliveryAt?: string | null;
-  lastStatusCode: number;
-  /** NextAttemptAt is when a failing webhook retries. */
-  nextAttemptAt?: string | null;
-  /** SecretPrefix tells the secret apart, e.g. whsec_AbCd. */
-  secretPrefix: string;
-  /** Status is active, failing (retrying the next event), paused by a manager, or disabled after failing too many times. */
-  status: "active" | "failing" | "paused" | "disabled";
-  /** TableUIDs are the tables delivered, empty for all; the deleted tables are kept. */
-  tableUIDs: string[];
-  uid: string;
-  updatedAt: string;
-  url: string;
-}
-
-export interface WebhookDeliveriesResp {
-  items: WebhookDelivery[];
-  /** NextCursor reads the older deliveries, 0 if there are none. */
-  nextCursor: number;
-}
-
-export interface WebhookDelivery {
-  /** Attempt is the number of the automatic attempt of the event, 0 for the others. */
-  attempt: number;
-  createdAt: string;
-  durationMs: number;
-  error: string;
-  eventId: string;
-  eventType: string;
-  id: number;
-  /** ResponseBody is the first 4 KiB of the response, only in the single delivery. */
-  responseBody?: string;
-  status: "succeeded" | "failed" | "skipped";
-  statusCode: number;
-  trigger: "auto" | "manual" | "test";
-  /** UID is the Sayrud-Delivery-Id header. */
-  uid: string;
-}
-
-export interface WebhookWithSecret {
-  /** Secret signs the deliveries, it can not be read again. */
-  secret: string;
-  webhook: Webhook;
 }
 
 export interface Workflow {
@@ -2273,7 +2719,7 @@ export interface WorkflowFieldDef {
   /** ShowIf is another field of the same config; this field is hidden while that one is empty. */
   showIf?: string;
   suffix?: string;
-  /** Widget is value, number, select, text, email, password, credential, table, filters, sort, fieldMapping, conditions, headers, body, status or branches. */
+  /** Widget is value, number, select, checkboxes, text, email, password, credential, table, bot, bots, filters, sort, fieldMapping, conditions, headers, body, status or branches. */
   widget: string;
 }
 
@@ -2309,7 +2755,7 @@ export interface WorkflowJob {
   finishedAt: string;
   flowID: string;
   id: number;
-  status: "pending" | "running" | "succeeded" | "failed";
+  status: "pending" | "running" | "waiting" | "succeeded" | "failed";
   trace: WorkflowTraceStep[];
   uncertain: boolean;
 }
@@ -2566,7 +3012,13 @@ export interface WorkflowRun {
   /** Request, Event, Response, Trace and Error are only returned in the detail, Event is the trigger data of a background trigger. */
   request?: object;
   response?: object;
-  status: "queued" | "running" | "succeeded" | "failed" | "rejected";
+  status:
+    | "queued"
+    | "running"
+    | "waiting"
+    | "succeeded"
+    | "failed"
+    | "rejected";
   statusCode: number;
   trace?: WorkflowTraceStep[];
   /** Trigger is the source of the run: http, debug, or the trigger type of a background trigger. */
@@ -2625,7 +3077,7 @@ export interface WorkflowStep {
   name?: string;
   /** Then is the branch of a branching module taken when it matches. */
   then?: WorkflowStep[];
-  /** Type is a built-in module (query, create, update, condition, response, email, http, comment) or an installed plugin (plugin:<id>). */
+  /** Type is a built-in module (query, create, update, condition, response, email, http, comment, agent, ask) or an installed plugin (plugin:<id>). */
   type: string;
 }
 
@@ -2651,9 +3103,11 @@ export interface WorkflowTraceStep {
   output?: object;
   /** Reused means an async retry reused the output of the previous successful attempt. */
   reused?: boolean;
-  status: "succeeded" | "failed" | "skipped" | "planned";
+  status: "succeeded" | "failed" | "skipped" | "planned" | "waiting";
   stepID: string;
   type: string;
+  /** WaitUntil is when a waiting step gives up. */
+  waitUntil?: string;
 }
 
 export interface WorkflowTrigger {
@@ -2748,6 +3202,12 @@ export type ListAdminHubPackagesData = HubPackagesResp;
 export type GetAdminHubPackageData = HubPackageDetail;
 
 export type CheckAdminHubUpdatesData = HubUpdatesResp;
+
+export type GetAdminMailSettingsData = AdminMailSettings;
+
+export type UpdateAdminMailSettingsData = AdminMailSettings;
+
+export type TestAdminMailSettingsData = any;
 
 export type GetAdminOverviewData = AdminOverview;
 
@@ -2869,6 +3329,12 @@ export type RevokeAccessTokenData = any;
 /** @format binary */
 export type GetAvatarData = File;
 
+export type ListInboxData = InboxResp;
+
+export type CountInboxData = InboxCountResp;
+
+export type DoneInboxData = any;
+
 export type ListProjectsData = ListProjectsResp;
 
 export type CreateProjectData = Project;
@@ -2893,6 +3359,10 @@ export type GetCredentialData = Credential;
 export type UpdateCredentialData = Credential;
 
 export type DeleteCredentialData = any;
+
+export type SendCredentialRequestData = CredentialResponse;
+
+export type ListCredentialUsesData = ListCredentialUsesResp;
 
 export type ListProjectEventsData = ProjectEventsResp;
 
@@ -2982,6 +3452,8 @@ export type UpdateRecordData = any;
 
 export type DeleteRecordData = any;
 
+export type PatchRecordData = any;
+
 export type ListRecordChangesData = ListRecordChangesResp;
 
 export type GetRecordChangeData = RecordChange;
@@ -2995,6 +3467,14 @@ export type GetRecordCommentData = RecordComment;
 export type UpdateRecordCommentData = RecordComment;
 
 export type DeleteRecordCommentData = any;
+
+export type ResolveRecordAttentionData = RecordComment;
+
+export type GetRecordReferenceData = RecordLink;
+
+export type RequestRecordData = RecordRequest;
+
+export type GetRecordTaskMetricsData = TaskMetrics;
 
 export type GetRecordTimelineData = RecordTimelineResp;
 
@@ -3010,27 +3490,7 @@ export type GetTableSnapshotData = TableSnapshot;
 
 export type ListViewsData = SLView[];
 
-export type ListWebhooksData = Webhook[];
-
-export type CreateWebhookData = WebhookWithSecret;
-
-export type GetWebhookData = Webhook;
-
-export type UpdateWebhookData = Webhook;
-
-export type DeleteWebhookData = any;
-
-export type ListWebhookDeliveriesData = WebhookDeliveriesResp;
-
-export type GetWebhookDeliveryData = WebhookDelivery;
-
-export type RetryWebhookDeliveryData = WebhookDelivery;
-
-export type ResumeWebhookData = Webhook;
-
-export type RegenerateWebhookSecretData = WebhookWithSecret;
-
-export type TestWebhookData = WebhookDelivery;
+export type GetTaskMetricsData = ProjectTaskMetrics;
 
 export type ListWorkflowModulesData = WorkflowModules;
 
@@ -3065,6 +3525,8 @@ export type RollbackWorkflowData = PublishWorkflowResp;
 export type ListWorkflowRunsData = ListWorkflowRunsResp;
 
 export type GetWorkflowRunData = WorkflowRun;
+
+export type ResolveReferencesData = RecordReference[];
 
 export type CreateSetupAdminData = Profile;
 
@@ -3303,7 +3765,7 @@ export class Api<
       }),
 
     /**
-     * @description Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one. It updates the global AI model configuration immediately.
+     * @description Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one unless the API URL changes. It updates the global AI model configuration immediately.
      *
      * @tags Admin - AI
      * @name UpdateAdminAiSettings
@@ -3326,7 +3788,7 @@ export class Api<
       }),
 
     /**
-     * @description Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given.
+     * @description Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given and the API URL is the saved one.
      *
      * @tags Admin - AI
      * @name TestAdminAiSettings
@@ -3910,6 +4372,69 @@ export class Api<
         query: query,
         secure: true,
         format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Requires the admin. The password is not returned.
+     *
+     * @tags Admin - Mail
+     * @name GetAdminMailSettings
+     * @summary Get the mail settings
+     * @request GET:/admin/mail
+     * @secure
+     */
+    getAdminMailSettings: (params: RequestParams = {}) =>
+      this.request<GetAdminMailSettingsData, string>({
+        path: `/admin/mail`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Requires the admin. The SMTP server sends the notifications of the users. The password is encrypted by auth.secret_key, empty keeps the saved one unless the host changes.
+     *
+     * @tags Admin - Mail
+     * @name UpdateAdminMailSettings
+     * @summary Update the mail settings
+     * @request PUT:/admin/mail
+     * @secure
+     */
+    updateAdminMailSettings: (
+      data: UpdateMailSettings,
+      params: RequestParams = {},
+    ) =>
+      this.request<UpdateAdminMailSettingsData, string>({
+        path: `/admin/mail`,
+        method: "PUT",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Requires the admin. Send a test email to the address of the admin with the unsaved settings, the saved password is used if it is not given and the host is the saved one.
+     *
+     * @tags Admin - Mail
+     * @name TestAdminMailSettings
+     * @summary Test the mail settings
+     * @request POST:/admin/mail/test
+     * @secure
+     */
+    testAdminMailSettings: (
+      data: UpdateMailSettings,
+      params: RequestParams = {},
+    ) =>
+      this.request<TestAdminMailSettingsData, string>({
+        path: `/admin/mail/test`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
         ...params,
       }),
 
@@ -5063,6 +5588,90 @@ export class Api<
         ...params,
       }),
   };
+  inbox = {
+    /**
+     * @description Return the records of all the projects the user is told of: the pending questions, the tasks waiting for the user, the mentions, the assignments and the ended tasks. The first two stay unread until the reason is gone, the others until the record is opened. What has been read is kept for 30 days. The latest come first, after the ones needing an action among the unread.
+     *
+     * @tags Inbox
+     * @name ListInbox
+     * @summary List the inbox of the signed-in user
+     * @request GET:/inbox
+     * @secure
+     */
+    listInbox: (
+      query?: {
+        /** unread by default, or also what has been read: all, or only the mentions and the questions with mentioned */
+        filter?: "unread" | "all" | "mentioned";
+        /** Maximum number of records, defaults to 20 and at most 100 */
+        limit?: number;
+        /** Number of records to skip */
+        offset?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ListInboxData, string>({
+        path: `/inbox`,
+        method: "GET",
+        query: query,
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Return the number of the records in the inbox, and the ones to report as read once they are opened.
+     *
+     * @tags Inbox
+     * @name CountInbox
+     * @summary Count the inbox of the signed-in user
+     * @request GET:/inbox/count
+     * @secure
+     */
+    countInbox: (params: RequestParams = {}) =>
+      this.request<CountInboxData, string>({
+        path: `/inbox/count`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Take a record out of the inbox of the signed-in user, or everything which needs no action. A record comes back with the next reason.
+     *
+     * @tags Inbox
+     * @name DoneInbox
+     * @summary Take records out of the inbox
+     * @request POST:/inbox/done
+     * @secure
+     */
+    doneInbox: (data: DoneInbox, params: RequestParams = {}) =>
+      this.request<DoneInboxData, string>({
+        path: `/inbox/done`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        ...params,
+      }),
+
+    /**
+     * @description Upgrade to WebSocket to be told when the inbox of the signed-in user changes, in any project. Messages are JSON `{type, reqId, data}`. Client: PING. Server: HELLO, INBOX, PONG, ERROR. INBOX has the new notifications in `notices`, and in `more` the number of the ones left out. Without them something is taken out, count again.
+     *
+     * @tags Inbox
+     * @name FollowInbox
+     * @summary Follow the inbox over WebSocket
+     * @request GET:/inbox/ws
+     * @secure
+     */
+    followInbox: (params: RequestParams = {}) =>
+      this.request<any, void | string>({
+        path: `/inbox/ws`,
+        method: "GET",
+        secure: true,
+        ...params,
+      }),
+  };
   projects = {
     /**
      * @description List the projects owned by or shared with the signed-in user, with the number of tables in each project.
@@ -5339,6 +5948,58 @@ export class Api<
       }),
 
     /**
+     * @description Send a request to a service with an http credential, which the caller never sees: it is added to the request, and removed from the response. Only the bots chosen in the credential can use it, for its hosts and methods. Each use is recorded with the record it is for. Redirects are not followed. A failure after the request is sent is told in error with status 200, as the service may have carried it out.
+     *
+     * @tags Credentials
+     * @name SendCredentialRequest
+     * @summary Send an HTTP request with a credential
+     * @request POST:/projects/{projectUID}/credentials/{credentialUID}/requests
+     * @secure
+     */
+    sendCredentialRequest: (
+      projectUid: string,
+      credentialUid: string,
+      data: SendCredentialRequest,
+      params: RequestParams = {},
+    ) =>
+      this.request<SendCredentialRequestData, string>({
+        path: `/projects/${projectUid}/credentials/${credentialUid}/requests`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description The requests sent with an http credential in the last 180 days, the newest first.
+     *
+     * @tags Credentials
+     * @name ListCredentialUses
+     * @summary List the uses of a credential
+     * @request GET:/projects/{projectUID}/credentials/{credentialUID}/uses
+     * @secure
+     */
+    listCredentialUses: (
+      projectUid: string,
+      credentialUid: string,
+      query?: {
+        /** nextCursor of the previous page */
+        cursor?: number;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.request<ListCredentialUsesData, string>({
+        path: `/projects/${projectUid}/credentials/${credentialUid}/uses`,
+        method: "GET",
+        query: query,
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
      * @description Return the events after the cursor in commit order: the record and comment changes and the table deletions, for agents and integrations to follow the project. Without after, the read starts from the current position and only returns newer events; every response carries next, pass it as after to continue. hasMore means read again at once. With wait, the request waits up to that many seconds for new events when there are none (long polling), and returns an empty page on timeout. A token needs the events scope. An expired cursor responds 410 with the current and the earliest positions in data.
      *
      * @tags Events
@@ -5356,6 +6017,8 @@ export class Api<
         types?: string;
         /** Comma-separated table UIDs, up to 50, the deleted tables included */
         tables?: string;
+        /** me: only the events addressed to the calling bot or about its tasks */
+        agent?: "me";
         /** Exclude the events written by the caller */
         excludeSelf?: boolean;
         /** Number of events, 1 to 1000, 100 by default */
@@ -5860,7 +6523,7 @@ export class Api<
       }),
 
     /**
-     * @description Return the comment counts of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.
+     * @description Return the comment counts, the pending questions and the requests of the records in the table, e.g. to catch up after the WebSocket reconnects.
      *
      * @tags Record comments
      * @name ListRecordCommentCounts
@@ -5954,7 +6617,7 @@ export class Api<
       }),
 
     /**
-     * @description Update the label, type or metadata of the field. Existing record values are kept as is when the type changes.
+     * @description Update the label, type or metadata of the field. Existing record values are kept as is when the type changes, unless the field is or becomes a relation field, whose values are converted from or to the titles of the linked records.
      *
      * @tags Fields
      * @name UpdateField
@@ -6278,6 +6941,31 @@ export class Api<
       }),
 
     /**
+     * @description The fields left out keep their values, also the ones others are writing at the same time.
+     *
+     * @tags Records
+     * @name PatchRecord
+     * @summary Change some fields of a record
+     * @request PATCH:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}
+     * @secure
+     */
+    patchRecord: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      data: PatchRecord,
+      params: RequestParams = {},
+    ) =>
+      this.request<PatchRecordData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}`,
+        method: "PATCH",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        ...params,
+      }),
+
+    /**
      * @description Return the creation and field changes of an existing record, newest first, with the field labels when written. Deleted records return 404. The consecutive updates of the same writer within 5 minutes are merged into one entry, keeping the earliest previous value and the latest value of each field; the fields changed back are dropped. The writes of the server, e.g. field shortcuts and type conversions, are not recorded, and the system fields never appear.
      *
      * @tags Record history
@@ -6362,7 +7050,7 @@ export class Api<
       }),
 
     /**
-     * @description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots. Mention a member with <@userID>, the online members mentioned are told over WebSocket.
+     * @description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots. Mention a member with <@userID>, the people mentioned are told in their inboxes. The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage, the latest report and the outcome of the record in the same transaction. They ask questions with attention as well: a record has one pending question at most, a newer one replaces it, and its task waits for the answer. A question is answered by a reply with answers, only by the members asked if there are any, and only the first answer counts. The reports, the questions and the answers can not be edited afterwards.
      *
      * @tags Record comments
      * @name CreateRecordComment
@@ -6412,7 +7100,7 @@ export class Api<
       }),
 
     /**
-     * @description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told.
+     * @description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports, the questions and the answers can not be edited.
      *
      * @tags Record comments
      * @name UpdateRecordComment
@@ -6458,6 +7146,105 @@ export class Api<
         path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/comments/${commentId}`,
         method: "DELETE",
         secure: true,
+        ...params,
+      }),
+
+    /**
+     * @description Close the pending question of the bot: it is answered by the text reply of answerId, or withdrawn without it. The task goes back to the stage before the question. A question closed before is returned as it is.
+     *
+     * @tags Record comments
+     * @name ResolveRecordAttention
+     * @summary Close a question
+     * @request POST:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/comments/{commentID}/resolve
+     * @secure
+     */
+    resolveRecordAttention: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      commentId: number,
+      data: ResolveAttention,
+      params: RequestParams = {},
+    ) =>
+      this.request<ResolveRecordAttentionData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/comments/${commentId}/resolve`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description The link opens the record for the members of the project. Everyone else signed in to the site can only look up its title and stage with the link, so it can be used in the tables of other projects. The path is relative to the site.
+     *
+     * @tags Records
+     * @name GetRecordReference
+     * @summary Get a link referring to a record
+     * @request GET:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/reference
+     * @secure
+     */
+    getRecordReference: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<GetRecordReferenceData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/reference`,
+        method: "GET",
+        secure: true,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Ask the bots or the workflows writing a field for one of its actions, such as stopping a task, or for another value of the field. The record is not changed: a record.action event tells the ones writing the field, and the record shows the request until the field changes or a bot or a workflow comments on the record, except by a report of progress. A newer request replaces the previous one. Any member may ask.
+     *
+     * @tags Records
+     * @name RequestRecord
+     * @summary Ask for an action on a record
+     * @request POST:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/requests
+     * @secure
+     */
+    requestRecord: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      data: RequestRecord,
+      params: RequestParams = {},
+    ) =>
+      this.request<RequestRecordData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/requests`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description How long the task has taken and has waited for people, up to now if it has not ended, and how often it needed them.
+     *
+     * @tags Records
+     * @name GetRecordTaskMetrics
+     * @summary Get the metrics of an agent task
+     * @request GET:/projects/{projectUID}/tables/{tableUID}/records/{recordUID}/task-metrics
+     * @secure
+     */
+    getRecordTaskMetrics: (
+      projectUid: string,
+      tableUid: string,
+      recordUid: string,
+      params: RequestParams = {},
+    ) =>
+      this.request<GetRecordTaskMetricsData, string>({
+        path: `/projects/${projectUid}/tables/${tableUid}/records/${recordUid}/task-metrics`,
+        method: "GET",
+        secure: true,
+        format: "json",
         ...params,
       }),
 
@@ -6632,254 +7419,30 @@ export class Api<
       }),
 
     /**
-     * @description Only the managers can manage the webhooks, in the web app: an access token gets 403. A webhook posts each event of the stream as JSON in order, with the headers Sayrud-Event-Id, Sayrud-Event-Type, Sayrud-Delivery-Id and Sayrud-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of t + "." + body with the secret>. Receivers should compute the signature over the raw body, compare it in constant time, accept any v1 value, reject a t more than 5 minutes away from now, and deduplicate by Sayrud-Event-Id since a delivery may be repeated. A response other than 2xx is a failure, redirects are not followed; the event is retried after 10s, 1m, 5m, 15m, 30m, 1h, 2h, 4h, 8h, 12h, 24h and 24h (±10%), and the webhook is disabled after the 13th consecutive failure.
+     * @description How much attention the agent tasks of the project have taken from the people, by the week in which they ended. The averages and the shares are of all the tasks which have ended, also the ones which were stopped.
      *
-     * @tags Webhooks
-     * @name ListWebhooks
-     * @summary List the webhooks of a project
-     * @request GET:/projects/{projectUID}/webhooks
+     * @tags Projects
+     * @name GetTaskMetrics
+     * @summary Get the metrics of the agent tasks
+     * @request GET:/projects/{projectUID}/task-metrics
      * @secure
      */
-    listWebhooks: (projectUid: string, params: RequestParams = {}) =>
-      this.request<ListWebhooksData, string>({
-        path: `/projects/${projectUid}/webhooks`,
-        method: "GET",
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description The webhook starts from the current position of the stream. The secret is returned only once.
-     *
-     * @tags Webhooks
-     * @name CreateWebhook
-     * @summary Create a webhook
-     * @request POST:/projects/{projectUID}/webhooks
-     * @secure
-     */
-    createWebhook: (
+    getTaskMetrics: (
       projectUid: string,
-      data: SaveWebhook,
-      params: RequestParams = {},
-    ) =>
-      this.request<CreateWebhookData, string>({
-        path: `/projects/${projectUid}/webhooks`,
-        method: "POST",
-        body: data,
-        secure: true,
-        type: ContentType.Json,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Webhooks
-     * @name GetWebhook
-     * @summary Get a webhook
-     * @request GET:/projects/{projectUID}/webhooks/{webhookUID}
-     * @secure
-     */
-    getWebhook: (
-      projectUid: string,
-      webhookUid: string,
-      params: RequestParams = {},
-    ) =>
-      this.request<GetWebhookData, string>({
-        path: `/projects/${projectUid}/webhooks/${webhookUid}`,
-        method: "GET",
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Change the configuration, the pending events are delivered with it. enabled false pauses the webhook, true resumes it from where it stopped.
-     *
-     * @tags Webhooks
-     * @name UpdateWebhook
-     * @summary Update a webhook
-     * @request PUT:/projects/{projectUID}/webhooks/{webhookUID}
-     * @secure
-     */
-    updateWebhook: (
-      projectUid: string,
-      webhookUid: string,
-      data: SaveWebhook,
-      params: RequestParams = {},
-    ) =>
-      this.request<UpdateWebhookData, string>({
-        path: `/projects/${projectUid}/webhooks/${webhookUid}`,
-        method: "PUT",
-        body: data,
-        secure: true,
-        type: ContentType.Json,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description The deliveries of the webhook are deleted with it.
-     *
-     * @tags Webhooks
-     * @name DeleteWebhook
-     * @summary Delete a webhook
-     * @request DELETE:/projects/{projectUID}/webhooks/{webhookUID}
-     * @secure
-     */
-    deleteWebhook: (
-      projectUid: string,
-      webhookUid: string,
-      params: RequestParams = {},
-    ) =>
-      this.request<DeleteWebhookData, string>({
-        path: `/projects/${projectUid}/webhooks/${webhookUid}`,
-        method: "DELETE",
-        secure: true,
-        ...params,
-      }),
-
-    /**
-     * @description The deliveries are kept as long as the events, the newest first, without the response bodies.
-     *
-     * @tags Webhooks
-     * @name ListWebhookDeliveries
-     * @summary List the deliveries of a webhook
-     * @request GET:/projects/{projectUID}/webhooks/{webhookUID}/deliveries
-     * @secure
-     */
-    listWebhookDeliveries: (
-      projectUid: string,
-      webhookUid: string,
       query?: {
-        /** nextCursor of the previous page */
-        cursor?: number;
-        /** Number of deliveries, 20 by default and at most 100 */
-        limit?: number;
+        /** Number of the weeks up to the current one, 1 to 26, 8 by default */
+        weeks?: number;
+        /** UID of a table of agent tasks, all of them if absent */
+        table?: string;
+        /** Time zone of the weeks, which start on Monday, e.g. Asia/Shanghai; UTC by default */
+        timezone?: string;
       },
       params: RequestParams = {},
     ) =>
-      this.request<ListWebhookDeliveriesData, string>({
-        path: `/projects/${projectUid}/webhooks/${webhookUid}/deliveries`,
+      this.request<GetTaskMetricsData, string>({
+        path: `/projects/${projectUid}/task-metrics`,
         method: "GET",
         query: query,
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * No description
-     *
-     * @tags Webhooks
-     * @name GetWebhookDelivery
-     * @summary Get a delivery of a webhook
-     * @request GET:/projects/{projectUID}/webhooks/{webhookUID}/deliveries/{deliveryID}
-     * @secure
-     */
-    getWebhookDelivery: (
-      projectUid: string,
-      webhookUid: string,
-      deliveryId: number,
-      params: RequestParams = {},
-    ) =>
-      this.request<GetWebhookDeliveryData, string>({
-        path: `/projects/${projectUid}/webhooks/${webhookUid}/deliveries/${deliveryId}`,
-        method: "GET",
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Send the event of the delivery again now as a new manual delivery, the position and the failures of the webhook stay the same.
-     *
-     * @tags Webhooks
-     * @name RetryWebhookDelivery
-     * @summary Retry a delivery of a webhook
-     * @request POST:/projects/{projectUID}/webhooks/{webhookUID}/deliveries/{deliveryID}/retry
-     * @secure
-     */
-    retryWebhookDelivery: (
-      projectUid: string,
-      webhookUid: string,
-      deliveryId: number,
-      params: RequestParams = {},
-    ) =>
-      this.request<RetryWebhookDeliveryData, string>({
-        path: `/projects/${projectUid}/webhooks/${webhookUid}/deliveries/${deliveryId}/retry`,
-        method: "POST",
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Enable a paused, retrying or disabled webhook, clear its failures and deliver at once; skipBacklog continues from the current position.
-     *
-     * @tags Webhooks
-     * @name ResumeWebhook
-     * @summary Resume the deliveries of a webhook
-     * @request POST:/projects/{projectUID}/webhooks/{webhookUID}/resume
-     * @secure
-     */
-    resumeWebhook: (
-      projectUid: string,
-      webhookUid: string,
-      data: ResumeWebhook,
-      params: RequestParams = {},
-    ) =>
-      this.request<ResumeWebhookData, string>({
-        path: `/projects/${projectUid}/webhooks/${webhookUid}/resume`,
-        method: "POST",
-        body: data,
-        secure: true,
-        type: ContentType.Json,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description The old secret stops working at once. The new secret is returned only once.
-     *
-     * @tags Webhooks
-     * @name RegenerateWebhookSecret
-     * @summary Regenerate the secret of a webhook
-     * @request POST:/projects/{projectUID}/webhooks/{webhookUID}/secret
-     * @secure
-     */
-    regenerateWebhookSecret: (
-      projectUid: string,
-      webhookUid: string,
-      params: RequestParams = {},
-    ) =>
-      this.request<RegenerateWebhookSecretData, string>({
-        path: `/projects/${projectUid}/webhooks/${webhookUid}/secret`,
-        method: "POST",
-        secure: true,
-        format: "json",
-        ...params,
-      }),
-
-    /**
-     * @description Post a signed {"type": "ping"} request now and return its delivery, the stream is not affected.
-     *
-     * @tags Webhooks
-     * @name TestWebhook
-     * @summary Send a test request to a webhook
-     * @request POST:/projects/{projectUID}/webhooks/{webhookUID}/test
-     * @secure
-     */
-    testWebhook: (
-      projectUid: string,
-      webhookUid: string,
-      params: RequestParams = {},
-    ) =>
-      this.request<TestWebhookData, string>({
-        path: `/projects/${projectUid}/webhooks/${webhookUid}/test`,
-        method: "POST",
         secure: true,
         format: "json",
         ...params,
@@ -6922,7 +7485,7 @@ export class Api<
       }),
 
     /**
-     * @description Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later. The API trigger starts from a blank template, or the draft which creates or queries the records of a table.
+     * @description Create a workflow with the trigger, an empty trigger creates a blank workflow whose trigger is chosen later. The API trigger starts from a blank template, or the draft which creates or queries the records of a table. The date trigger can start from the draft reminding of the agent tasks of a table, which has the fields with the roles stage and progress_at.
      *
      * @tags Workflows
      * @name CreateWorkflow
@@ -7300,6 +7863,27 @@ export class Api<
         path: `/projects/${projectUid}/ws`,
         method: "GET",
         secure: true,
+        ...params,
+      }),
+  };
+  references = {
+    /**
+     * @description Returns the current titles and stages of the records, nothing else, also from the projects which the caller has no access to. The links which do not refer to a record of the site, or whose record is deleted, are left out.
+     *
+     * @tags Records
+     * @name ResolveReferences
+     * @summary Look up the records which links refer to
+     * @request POST:/references
+     * @secure
+     */
+    resolveReferences: (data: ResolveReferences, params: RequestParams = {}) =>
+      this.request<ResolveReferencesData, string>({
+        path: `/references`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: ContentType.Json,
+        format: "json",
         ...params,
       }),
   };

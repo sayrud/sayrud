@@ -63,9 +63,9 @@ func tokenRoutesTestDB(t *testing.T) *gorm.DB {
 		&db.User{}, &db.UserSession{}, &db.AccessToken{}, &db.IdempotencyKey{}, &db.Setting{}, &db.AuthProvider{}, &db.UserIdentity{},
 		&db.Project{}, &db.ProjectMember{},
 		&db.SLTable{}, &db.SLField{}, &db.SLRecord{}, &db.SLView{}, &db.SLChangeset{}, &db.SLRecordChange{}, &db.SLRecordComment{},
-		&db.CustomFieldShortcut{}, &db.SLShortcutJob{}, &db.SLImport{}, &db.ProjectEventStream{}, &db.ProjectEvent{}, &db.Webhook{}, &db.WebhookDelivery{},
+		&db.CustomFieldShortcut{}, &db.SLShortcutJob{}, &db.SLImport{}, &db.ProjectEventStream{}, &db.ProjectEvent{}, &db.Notification{},
 		&db.File{},
-		&db.Workflow{}, &db.WorkflowRevision{}, &db.WorkflowRun{}, &db.WorkflowJob{}, &db.WorkflowKey{}, &db.Credential{}, &db.WorkflowPlugin{},
+		&db.Workflow{}, &db.WorkflowRevision{}, &db.WorkflowRun{}, &db.WorkflowJob{}, &db.WorkflowKey{}, &db.Credential{}, &db.CredentialUse{}, &db.WorkflowPlugin{},
 	))
 
 	users, sessions, tokens, keys, projects, members := db.Users, db.UserSessions, db.AccessTokens, db.IdempotencyKeys, db.Projects, db.ProjectMembers
@@ -233,7 +233,7 @@ func TestBotTokenIdempotentWrites(t *testing.T) {
 		response := f.send(true, http.MethodPost, comments, `{"body":"done"}`, "Idempotency-Key", "run-1-comment")
 		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	}
-	record, err := db.SLRecords.GetByUID(ctx, created.Data.UID)
+	record, err := db.SLRecords.GetByUID(ctx, table.ID, created.Data.UID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), record.CommentCount)
 

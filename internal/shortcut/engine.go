@@ -433,9 +433,9 @@ func (e *Engine) process(ctx context.Context, job *db.SLShortcutJob) {
 		return
 	}
 
-	record, err := db.NewSLRecordsStore(e.db).GetByUID(ctx, job.RecordUID)
-	if err != nil || record.SLTableID != table.ID {
-		if err == nil || errors.Is(err, db.ErrSLRecordNotFound) {
+	record, err := db.NewSLRecordsStore(e.db).GetByUID(ctx, table.ID, job.RecordUID)
+	if err != nil {
+		if errors.Is(err, db.ErrSLRecordNotFound) {
 			e.finish(ctx, target, job)
 			return
 		}

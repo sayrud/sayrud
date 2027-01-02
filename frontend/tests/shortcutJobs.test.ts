@@ -8,6 +8,7 @@ import { ref } from 'vue'
 
 import type { ShortcutJob } from '../src/api/shortcut.ts'
 import type { useBaseStore } from '../src/stores/base.ts'
+import * as linkedTables from '../src/utils/linkedTables.ts'
 
 const source = readFileSync(new URL('../src/stores/base.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
@@ -69,6 +70,7 @@ test('shortcut job refreshes never overwrite newer requests, pushes or table ses
     '@/collab/socket': { ProjectSocket: Socket },
     '@/collab/tableSync': { TableSync: Sync },
     '@/stores/auth': { useAuthStore: () => ({}) },
+    '@/stores/inbox': { useInboxStore: () => ({ viewing: null }) },
     '@/stores/projectWorkflows': { useProjectWorkflowsStore: () => ({ load: async (uid: string) => { navigationLoads.push(uid) } }) },
     '@/i18n': { i18n: { global: { locale } }, t: (key: string) => key },
     '@/utils/role': { roleAtLeast: () => true },
@@ -79,6 +81,7 @@ test('shortcut job refreshes never overwrite newer requests, pushes or table ses
       addResolved() {},
       unresolvedIds: () => ({ userIds: [], workflowIds: [] }),
     },
+    '@/utils/linkedTables': linkedTables,
   }
   const module = { exports: {} as { useBaseStore: typeof useBaseStore } }
   new Function('require', 'module', 'exports', compiled)((id: string) => dependencies[id] ?? (id.startsWith('@/') ? {} : require(id)), module, module.exports)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"net/http"
 	"strconv"
 
@@ -49,6 +50,7 @@ func (schemalessRoute) Commenter(ctx context.Context, record *db.SLRecord) error
 
 // commentErrorKey returns the status and the message of the comment validation errors, ok is false if the error is unexpected.
 func commentErrorKey(err error) (statusCode int, key string, args []interface{}, ok bool) {
+	var resolved *collab.AttentionResolvedError
 	switch {
 	case errors.Is(err, collab.ErrCommentEmpty):
 		return http.StatusBadRequest, "comment::body_required", nil, true
@@ -58,6 +60,26 @@ func commentErrorKey(err error) (statusCode int, key string, args []interface{},
 		return http.StatusBadRequest, "comment::invalid_mention", nil, true
 	case errors.Is(err, collab.ErrCommentDeleted):
 		return http.StatusBadRequest, "comment::deleted", nil, true
+	case errors.Is(err, collab.ErrReportByBotsOnly):
+		return http.StatusForbidden, "comment::report_bots_only", nil, true
+	case errors.Is(err, collab.ErrCommentNotEditable):
+		return http.StatusBadRequest, "comment::not_editable", nil, true
+	case errors.Is(err, db.ErrInvalidReport):
+		return http.StatusBadRequest, "comment::invalid_report", nil, true
+	case errors.Is(err, collab.ErrAskedByPerson):
+		return http.StatusForbidden, "comment::ask_bots_only", nil, true
+	case errors.Is(err, collab.ErrNotAsked):
+		return http.StatusForbidden, "comment::not_asked", nil, true
+	case errors.Is(err, collab.ErrNotAsker):
+		return http.StatusForbidden, "comment::close_own_only", nil, true
+	case errors.Is(err, db.ErrInvalidAttention):
+		return http.StatusBadRequest, "comment::invalid_attention", nil, true
+	case errors.Is(err, db.ErrInvalidAnswer):
+		return http.StatusBadRequest, "comment::invalid_answer", nil, true
+	case errors.As(err, &resolved) && resolved.By != "":
+		return http.StatusConflict, "comment::attention_answered", []interface{}{resolved.By}, true
+	case resolved != nil:
+		return http.StatusConflict, "comment::attention_closed", nil, true
 	case errors.Is(err, db.ErrSLRecordCommentNotFound):
 		return http.StatusNotFound, "comment::not_found", nil, true
 	case errors.Is(err, db.ErrSLRecordNotFound):
@@ -125,7 +147,7 @@ func (schemalessRoute) ListComments(ctx context.Context, record *db.SLRecord) er
 // ListCommentCounts
 // @Summary List the comment counts of the records
 // @Tags Record comments
-// @Description Return the comment counts of the records with comments in the table, e.g. to catch up after the WebSocket reconnects.
+// @Description Return the comment counts, the pending questions and the requests of the records in the table, e.g. to catch up after the WebSocket reconnects.
 // @Produce json
 // @Param projectUID path string true "Project UID"
 // @Param tableUID path string true "Table UID"
@@ -136,19 +158,40 @@ func (schemalessRoute) ListComments(ctx context.Context, record *db.SLRecord) er
 // @ID listRecordCommentCounts
 // @Router /projects/{projectUID}/tables/{tableUID}/comment-counts [get]
 func (schemalessRoute) ListCommentCounts(ctx context.Context, table *db.SLTable) error {
-	counts, err := db.SLRecords.CommentCounts(ctx.Request().Context(), table.ID)
+	records, err := db.SLRecords.ListMarked(ctx.Request().Context(), table.ID)
 	if err != nil {
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to list comment counts")
 		return ctx.ApiServerError()
 	}
-	return ctx.ApiSuccess(dto.RecordCommentCountsResp{Counts: counts})
+	resp := dto.RecordCommentCountsResp{
+		Counts:     make(map[string]int64, len(records)),
+		Attentions: map[string]*db.RecordAttention{},
+		Requests:   map[string]*db.RecordRequest{},
+	}
+	for _, record := range records {
+		if record.CommentCount > 0 {
+			resp.Counts[record.UID] = record.CommentCount
+		}
+		if record.Attention != nil {
+			resp.Attentions[record.UID] = record.Attention
+		}
+		if record.Request != nil {
+			resp.Requests[record.UID] = record.Request
+		}
+	}
+	return ctx.ApiSuccess(resp)
 }
 
 // CreateComment
 // @Summary Comment on a record
 // @Tags Record comments
 // @Description Post a root comment or a reply, the replies of a reply belong to the same root. Any member of the project may comment, including the viewers and the bots.
-// @Description Mention a member with <@userID>, the online members mentioned are told over WebSocket.
+// @Description Mention a member with <@userID>, the people mentioned are told in their inboxes.
+// @Description The bots who can edit the records also write reports about their tasks, with kind and report. In a table of agent tasks a report updates the stage,
+// @Description the latest report and the outcome of the record in the same transaction.
+// @Description They ask questions with attention as well: a record has one pending question at most, a newer one replaces it, and its task waits for the answer.
+// @Description A question is answered by a reply with answers, only by the members asked if there are any, and only the first answer counts.
+// @Description The reports, the questions and the answers can not be edited afterwards.
 // @Accept json
 // @Produce json
 // @Param projectUID path string true "Project UID"
@@ -158,29 +201,53 @@ func (schemalessRoute) ListCommentCounts(ctx context.Context, table *db.SLTable)
 // @Param data body form.CreateRecordComment true "Comment"
 // @Success 200 {object} collab.Comment
 // @Header 200 {string} Idempotent-Replayed "true if the response is replayed for the Idempotency-Key"
-// @Failure 400 {string} string "Empty or too long body, unsupported kind, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key"
-// @Failure 403 {string} string "Permission denied"
+// @Failure 400 {string} string "Empty or too long body, unsupported kind, invalid report, question or answer, deleted comment replied to, user mentioned out of the project or invalid Idempotency-Key"
+// @Failure 403 {string} string "Permission denied, a report or a question not written by a bot, or a question for others"
 // @Failure 404 {string} string "Project, table, record or comment replied to not found"
-// @Failure 409 {string} string "A request with the same Idempotency-Key is in progress"
+// @Failure 409 {string} string "The question has been answered or closed, or a request with the same Idempotency-Key is in progress"
 // @Failure 413 {string} string "Request body too large for an Idempotency-Key"
 // @Failure 422 {string} string "The Idempotency-Key has been used for a different request"
 // @Failure 500 {string} string "Internal server error"
 // @ID createRecordComment
 // @Router /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/comments [post]
-func (schemalessRoute) CreateComment(ctx context.Context, hub *collab.Hub, user *db.User, project *db.Project, table *db.SLTable, record *db.SLRecord, f form.CreateRecordComment) error {
-	if f.Kind != "" && f.Kind != string(db.SLRecordCommentKindComment) {
+func (schemalessRoute) CreateComment(ctx context.Context, hub *collab.Hub, user *db.User, role db.ProjectRole, project *db.Project, table *db.SLTable, record *db.SLRecord, f form.CreateRecordComment) error {
+	c := ctx.Request().Context()
+	origin := collab.Origin{UserID: user.ID}
+	kind := cmp.Or(db.SLRecordCommentKind(f.Kind), db.SLRecordCommentKindComment)
+	switch {
+	case !lo.Contains([]db.SLRecordCommentKind{db.SLRecordCommentKindComment, db.SLRecordCommentKindReport, db.SLRecordCommentKindAttention}, kind):
 		return ctx.ApiError(http.StatusBadRequest, "comment::unsupported_kind")
+	case (f.Report != nil) != (kind == db.SLRecordCommentKindReport) || (f.Report != nil && f.ReplyToID != 0):
+		return ctx.ApiError(http.StatusBadRequest, "comment::invalid_report")
+	case (f.Attention != nil) != (kind == db.SLRecordCommentKindAttention) || (f.Attention != nil && f.ReplyToID != 0):
+		return ctx.ApiError(http.StatusBadRequest, "comment::invalid_attention")
+	case f.Answers != nil && (kind != db.SLRecordCommentKindComment || (f.ReplyToID != 0 && f.ReplyToID != f.Answers.AttentionID)):
+		return ctx.ApiError(http.StatusBadRequest, "comment::invalid_answer")
+	case kind != db.SLRecordCommentKindComment && !role.AtLeast(db.ProjectRoleEditor):
+		// The reports and the questions change the stage of the task.
+		return ctx.ApiError(http.StatusForbidden, roleDeniedKeys[db.ProjectRoleEditor])
 	}
-	comment, err := hub.CreateComment(ctx.Request().Context(), project, table, record, collab.Origin{UserID: user.ID}, collab.CommentOptions{
-		Body:      f.Body,
-		ReplyToID: f.ReplyToID,
-	})
+
+	var comment *collab.Comment
+	var err error
+	switch {
+	case f.Report != nil:
+		comment, err = hub.CreateReport(c, project, table, record, origin, f.Body, *f.Report)
+	case f.Attention != nil:
+		comment, err = hub.Ask(c, project, table, record, origin, f.Body, *f.Attention)
+	case f.Answers != nil:
+		comment, err = hub.Answer(c, project, table, record, origin, *f.Answers)
+	default:
+		comment, err = hub.CreateComment(c, project, table, record, origin, collab.CommentOptions{
+			Body:      f.Body,
+			ReplyToID: f.ReplyToID,
+		})
+	}
 	if err != nil {
 		if resp, ok := commentErrorResponse(ctx, err); ok {
 			return resp
 		}
-		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to create record comment")
-		return ctx.ApiServerError()
+		return recordError(ctx, err, "Failed to create record comment")
 	}
 	return ctx.ApiSuccess(comment)
 }
@@ -207,7 +274,7 @@ func (schemalessRoute) GetComment(ctx context.Context, record *db.SLRecord, comm
 // UpdateComment
 // @Summary Edit a comment
 // @Tags Record comments
-// @Description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told.
+// @Description Replace the body of the user's own comment, the mentions are parsed again and only the newly mentioned members are told. The reports, the questions and the answers can not be edited.
 // @Accept json
 // @Produce json
 // @Param projectUID path string true "Project UID"
@@ -216,7 +283,7 @@ func (schemalessRoute) GetComment(ctx context.Context, record *db.SLRecord, comm
 // @Param commentID path int true "Comment ID"
 // @Param data body form.UpdateRecordComment true "Comment"
 // @Success 200 {object} collab.Comment
-// @Failure 400 {string} string "Empty or too long body, deleted comment or user mentioned out of the project"
+// @Failure 400 {string} string "Empty or too long body, comment deleted or not editable, or user mentioned out of the project"
 // @Failure 403 {string} string "Not the author"
 // @Failure 404 {string} string "Project, table, record or comment not found"
 // @Failure 500 {string} string "Internal server error"
@@ -264,4 +331,33 @@ func (schemalessRoute) DeleteComment(ctx context.Context, hub *collab.Hub, user 
 		}
 	}
 	return ctx.Status(http.StatusNoContent)
+}
+
+// ResolveAttention
+// @Summary Close a question
+// @Tags Record comments
+// @Description Close the pending question of the bot: it is answered by the text reply of answerId, or withdrawn without it. The task goes back to the stage before the question.
+// @Description A question closed before is returned as it is.
+// @Accept json
+// @Produce json
+// @Param projectUID path string true "Project UID"
+// @Param tableUID path string true "Table UID"
+// @Param recordUID path string true "Record UID"
+// @Param commentID path int true "Comment ID of the question"
+// @Param data body form.ResolveAttention true "Reply answering the question"
+// @Success 200 {object} collab.Comment
+// @Failure 403 {string} string "The question is not asked by the bot"
+// @Failure 404 {string} string "Project, table, record, question or reply not found"
+// @Failure 500 {string} string "Internal server error"
+// @ID resolveRecordAttention
+// @Router /projects/{projectUID}/tables/{tableUID}/records/{recordUID}/comments/{commentID}/resolve [post]
+func (schemalessRoute) ResolveAttention(ctx context.Context, hub *collab.Hub, user *db.User, project *db.Project, table *db.SLTable, record *db.SLRecord, comment *db.SLRecordComment, f form.ResolveAttention) error {
+	closed, err := hub.CloseAttention(ctx.Request().Context(), project, table, record, collab.Origin{UserID: user.ID}, comment.ID, f.AnswerID)
+	if err != nil {
+		if resp, ok := commentErrorResponse(ctx, err); ok {
+			return resp
+		}
+		return recordError(ctx, err, "Failed to close question")
+	}
+	return ctx.ApiSuccess(closed)
 }

@@ -15,6 +15,7 @@ import (
 	escape "github.com/tj/go-pg-escape"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/wuhan005/sayrud/internal/dbutil"
 )
@@ -29,11 +30,16 @@ type SLRecordsStore interface {
 	// GetByID returns the record with the given ID.
 	// It returns ErrSLRecordNotFound if the record does not exist.
 	GetByID(ctx context.Context, slRecordID int64) (*SLRecord, error)
-	// GetByUID returns the record with the given UID.
+	// GetByUID returns the record of the table with the given UID, which another table may have as well.
 	// It returns ErrSLRecordNotFound if the record does not exist.
-	GetByUID(ctx context.Context, slRecordUID string) (*SLRecord, error)
+	GetByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error)
+	// GetDeletedByUID returns the record of the table with the given UID as it was when last deleted.
+	// It returns ErrSLRecordNotFound if no such record has been deleted.
+	GetDeletedByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error)
 	// ListByUIDs returns the records of the table with the given UIDs in creation order, the missing ones are skipped.
 	ListByUIDs(ctx context.Context, slTableID int64, uids []string) ([]*SLRecord, error)
+	// ListLinking returns the records of the table whose value of the relation field has any of the record UIDs, in creation order.
+	ListLinking(ctx context.Context, slTableID int64, fieldUID string, recordUIDs []string) ([]*SLRecord, error)
 	// ListAll returns all the records of the table in creation order.
 	ListAll(ctx context.Context, slTableID int64) ([]*SLRecord, error)
 	// HasAttachment checks live attachment fields and records for a file reference.
@@ -70,8 +76,15 @@ type SLRecordsStore interface {
 	WriterUserIDs(ctx context.Context, projectID int64, userIDs []int64) ([]int64, error)
 	// ReferencedMemberIDs returns only the requested users and workflows referenced by live member cells or writers of the table.
 	ReferencedMemberIDs(ctx context.Context, slTableID int64, userIDs, workflowIDs []int64) ([]int64, []int64, error)
-	// CommentCounts returns the comment counts of the live records of the table keyed by UID, the records without comments are omitted.
-	CommentCounts(ctx context.Context, slTableID int64) (map[string]int64, error)
+	// ListMarked returns the UIDs, the comment counts, the pending questions and the requests of the live records of the table with any of them.
+	ListMarked(ctx context.Context, slTableID int64) ([]*SLRecord, error)
+	// Lock locks the live record until the transaction ends and returns it. The comments of a record are written one after another by locking it.
+	// It returns ErrSLRecordNotFound if the record has been deleted.
+	Lock(ctx context.Context, slRecordID int64) (*SLRecord, error)
+	// SetAttention sets the pending question of the record, nil if it has none.
+	SetAttention(ctx context.Context, slRecordID int64, attention *RecordAttention) error
+	// SetRequest sets the request of the record, nil if it is answered.
+	SetRequest(ctx context.Context, slRecordID int64, request *RecordRequest) error
 }
 
 func NewSLRecordsStore(db *gorm.DB) SLRecordsStore {
@@ -112,6 +125,10 @@ type SLRecord struct {
 	UpdatedByWorkflowID int64 `gorm:"not null;default:0"`
 	// CommentCount is the number of the live comments, maintained with the comments.
 	CommentCount int64 `gorm:"not null;default:0"`
+	// Attention is the pending question of the record, NULL if there is none. It is maintained with the comments.
+	Attention *RecordAttention `gorm:"type:jsonb;serializer:json"`
+	// Request is what a person has asked the writer of a field for, NULL if there is nothing or it has been answered.
+	Request *RecordRequest `gorm:"type:jsonb;serializer:json"`
 }
 
 // SLRecordWriter is the user or the workflow writing a record, at most one of them is set; the zero value means unknown,
@@ -167,8 +184,20 @@ func (db *slRecords) GetByID(ctx context.Context, slRecordID int64) (*SLRecord, 
 	return db.getBy(ctx, "id = ?", slRecordID)
 }
 
-func (db *slRecords) GetByUID(ctx context.Context, slRecordUID string) (*SLRecord, error) {
-	return db.getBy(ctx, "uid = ?", slRecordUID)
+func (db *slRecords) GetByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error) {
+	return db.getBy(ctx, "sl_table_id = ? AND uid = ?", slTableID, slRecordUID)
+}
+
+func (db *slRecords) GetDeletedByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error) {
+	var slRecord SLRecord
+	if err := db.WithContext(ctx).Unscoped().Where("sl_table_id = ? AND uid = ? AND deleted_at IS NOT NULL", slTableID, slRecordUID).
+		Order("deleted_at DESC, id DESC").First(&slRecord).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSLRecordNotFound
+		}
+		return nil, errors.Wrap(err, "get")
+	}
+	return &slRecord, nil
 }
 
 // FilterOperation is the comparison operation of a record filter.
@@ -196,6 +225,13 @@ type QuerySLRecordsFilter struct {
 	Operation FilterOperation
 	// Value is a JSON array (e.g. `["a","b"]`, `[1,2]`) for in / nin, and a single value for other operations.
 	Value string
+	// Or are the alternatives, the condition is met if it or any of them is.
+	Or []QuerySLRecordsFilter
+}
+
+// all returns the condition and its alternatives.
+func (f QuerySLRecordsFilter) all() []QuerySLRecordsFilter {
+	return append([]QuerySLRecordsFilter{f}, lo.FlatMap(f.Or, func(or QuerySLRecordsFilter, _ int) []QuerySLRecordsFilter { return or.all() })...)
 }
 
 // QuerySLRecordsSort sorts the records by a field value.
@@ -265,12 +301,16 @@ func (db *slRecords) Query(ctx context.Context, slTableID int64, options QuerySL
 	conditions := make([]string, 0, len(options.Filter))
 	var args []interface{}
 	for _, filter := range options.Filter {
-		condition, conditionArgs, err := buildSLRecordFilter(fields[filter.FieldUID], filter, options.CurrentUserID)
-		if err != nil {
-			return nil, 0, err
+		alternatives := make([]string, 0, 1+len(filter.Or))
+		for _, f := range filter.all() {
+			condition, conditionArgs, err := buildSLRecordFilter(fields[f.FieldUID], f, options.CurrentUserID)
+			if err != nil {
+				return nil, 0, err
+			}
+			alternatives = append(alternatives, "("+condition+")")
+			args = append(args, conditionArgs...)
 		}
-		conditions = append(conditions, "("+condition+")")
-		args = append(args, conditionArgs...)
+		conditions = append(conditions, "("+strings.Join(alternatives, " OR ")+")")
 	}
 	if len(conditions) > 0 {
 		joiner := " AND "
@@ -348,7 +388,7 @@ var slFieldUIDPattern = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 func (db *slRecords) getQueryFields(ctx context.Context, slTableID int64, options QuerySLRecordsOptions) (map[string]*SLField, error) {
 	uids := make([]string, 0, len(options.Filter)+len(options.Order)+len(options.Group))
 	for _, filter := range options.Filter {
-		uids = append(uids, filter.FieldUID)
+		uids = append(uids, lo.Map(filter.all(), func(f QuerySLRecordsFilter, _ int) string { return f.FieldUID })...)
 	}
 	for _, sort := range options.Order {
 		uids = append(uids, sort.FieldUID)
@@ -400,10 +440,12 @@ func slRecordFieldExpr(field *SLField) string {
 		return "COALESCE(CASE WHEN jsonb_typeof(data -> " + key + ") = 'boolean' THEN (data ->> " + key + ")::BOOLEAN END, FALSE)"
 	case DateTimeFieldType:
 		return "(CASE WHEN jsonb_typeof(data -> " + key + ") = 'string' THEN (data ->> " + key + ")::TIMESTAMPTZ END)"
-	case MultiSelectFieldType:
+	case MultiSelectFieldType, RelationFieldType:
 		return "(data -> " + key + ")"
 	case MemberFieldType:
 		return "(CASE WHEN jsonb_typeof(data -> " + key + ") = 'array' THEN data -> " + key + " END)"
+	case URLFieldType:
+		return "(data -> " + key + " ->> 'url')"
 	case CreatedAtFieldType:
 		return "created_at"
 	case UpdatedAtFieldType:
@@ -417,12 +459,17 @@ func slRecordFieldExpr(field *SLField) string {
 	}
 }
 
-// slRecordSortExpr returns the SQL expression sorting by the field: members by the first user ID and writers by the user ID, empty values are NULL.
+// slRecordSortExpr returns the SQL expression sorting by the field: members by the first user ID, writers by the user ID and links by the title or the address;
+// relations by the first record UID, which only keeps the records of a group adjacent. Empty values are NULL.
 func slRecordSortExpr(field *SLField) string {
 	switch field.Type {
 	case MemberFieldType:
 		key := escape.Literal(field.UID)
 		return "(CASE WHEN jsonb_typeof(data -> " + key + " -> 0) = 'number' THEN (data -> " + key + " ->> 0)::NUMERIC END)"
+	case RelationFieldType:
+		return "(" + slRecordFieldExpr(field) + " ->> 0)"
+	case URLFieldType:
+		return "COALESCE(data -> " + escape.Literal(field.UID) + " ->> 'title', " + slRecordFieldExpr(field) + ")"
 	case CreatedByFieldType, UpdatedByFieldType:
 		return "NULLIF(" + slRecordFieldExpr(field) + ", 0)"
 	default:
@@ -498,8 +545,8 @@ func buildSLRecordFilter(field *SLField, filter QuerySLRecordsFilter, currentUse
 		return expr + " " + operator + " ?", []interface{}{value}, nil
 	}
 
-	// Multi-select values are arrays of option UIDs, matched with "contains" semantics.
-	if field.Type == MultiSelectFieldType {
+	// Multi-select and relation values are arrays of option and record UIDs, matched with "contains" semantics.
+	if field.Type == MultiSelectFieldType || field.Type == RelationFieldType {
 		switch filter.Operation {
 		case FilterOperationEqual:
 			return "COALESCE(jsonb_exists(" + expr + ", ?), FALSE)", []interface{}{filter.Value}, nil
@@ -533,7 +580,7 @@ func buildSLRecordFilter(field *SLField, filter QuerySLRecordsFilter, currentUse
 		return expr + " IS DISTINCT FROM ?", []interface{}{value}, nil
 
 	case FilterOperationGreaterThan, FilterOperationLessThan, FilterOperationGreaterThanOrEqual, FilterOperationLessThanOrEqual:
-		if field.Type != NumberFieldType && field.Type != DateTimeFieldType && field.Type != TextFieldType {
+		if field.Type != NumberFieldType && field.Type != DateTimeFieldType && !field.Type.IsText() {
 			return "", nil, unsupported
 		}
 		value, err := parseSLRecordFilterValue(field.Type, filter.Value)
@@ -559,10 +606,15 @@ func buildSLRecordFilter(field *SLField, filter QuerySLRecordsFilter, currentUse
 		return "(" + expr + " IS NULL OR " + expr + " NOT IN ?)", []interface{}{values}, nil
 
 	case FilterOperationLike:
-		if field.Type != TextFieldType {
-			return "", nil, unsupported
+		pattern := "%" + slRecordLikeEscaper.Replace(filter.Value) + "%"
+		switch {
+		case field.Type.IsText():
+			return expr + " ILIKE ?", []interface{}{pattern}, nil
+		case field.Type == URLFieldType:
+			// The other operations compare the address only.
+			return "(" + expr + " ILIKE ? OR data -> ? ->> 'title' ILIKE ?)", []interface{}{pattern, field.UID, pattern}, nil
 		}
-		return expr + " ILIKE ?", []interface{}{"%" + slRecordLikeEscaper.Replace(filter.Value) + "%"}, nil
+		return "", nil, unsupported
 
 	default:
 		return "", nil, unsupported
@@ -813,6 +865,20 @@ func (db *slRecords) ListByUIDs(ctx context.Context, slTableID int64, uids []str
 	return records, nil
 }
 
+func (db *slRecords) ListLinking(ctx context.Context, slTableID int64, fieldUID string, recordUIDs []string) ([]*SLRecord, error) {
+	var records []*SLRecord
+	if len(recordUIDs) == 0 {
+		return records, nil
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(recordUIDs)), ",")
+	args := append([]interface{}{fieldUID}, lo.ToAnySlice(recordUIDs)...)
+	if err := db.WithContext(ctx).Model(&SLRecord{}).Where("sl_table_id = ?", slTableID).
+		Where("jsonb_exists_any(data -> ?, ARRAY["+placeholders+"]::TEXT[])", args...).Order("id ASC").Find(&records).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
+	}
+	return records, nil
+}
+
 func (db *slRecords) ListAll(ctx context.Context, slTableID int64) ([]*SLRecord, error) {
 	var records []*SLRecord
 	if err := db.WithContext(ctx).Model(&SLRecord{}).Where("sl_table_id = ?", slTableID).Order("id ASC").Find(&records).Error; err != nil {
@@ -928,24 +994,52 @@ func (db *slRecords) ReferencedMemberIDs(ctx context.Context, slTableID int64, u
 	return users, workflows, nil
 }
 
-func (db *slRecords) CommentCounts(ctx context.Context, slTableID int64) (map[string]int64, error) {
-	var rows []struct {
-		UID          string
-		CommentCount int64
+func (db *slRecords) ListMarked(ctx context.Context, slTableID int64) ([]*SLRecord, error) {
+	var records []*SLRecord
+	if err := db.WithContext(ctx).Select("id", "uid", "comment_count", "attention", "request").
+		Where("sl_table_id = ? AND (comment_count > 0 OR request IS NOT NULL)", slTableID).Order("id ASC").Find(&records).Error; err != nil {
+		return nil, errors.Wrap(err, "find")
 	}
-	if err := db.WithContext(ctx).Model(&SLRecord{}).Select("uid", "comment_count").
-		Where("sl_table_id = ? AND comment_count > 0", slTableID).Scan(&rows).Error; err != nil {
-		return nil, errors.Wrap(err, "scan")
+	return records, nil
+}
+
+func (db *slRecords) Lock(ctx context.Context, slRecordID int64) (*SLRecord, error) {
+	var record SLRecord
+	if err := db.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", slRecordID).First(&record).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSLRecordNotFound
+		}
+		return nil, errors.Wrap(err, "lock")
 	}
-	counts := make(map[string]int64, len(rows))
-	for _, row := range rows {
-		counts[row.UID] = row.CommentCount
+	return &record, nil
+}
+
+func (db *slRecords) SetAttention(ctx context.Context, slRecordID int64, attention *RecordAttention) error {
+	return db.setMark(ctx, slRecordID, "attention", attention, attention == nil)
+}
+
+func (db *slRecords) SetRequest(ctx context.Context, slRecordID int64, request *RecordRequest) error {
+	return db.setMark(ctx, slRecordID, "request", request, request == nil)
+}
+
+// setMark replaces the JSON column of the record, which is not a write of the record.
+func (db *slRecords) setMark(ctx context.Context, slRecordID int64, column string, mark interface{}, empty bool) error {
+	var value interface{}
+	if !empty {
+		raw, err := json.Marshal(mark)
+		if err != nil {
+			return errors.Wrapf(err, "encode %s", column)
+		}
+		value = datatypes.JSON(raw)
 	}
-	return counts, nil
+	if err := db.WithContext(ctx).Model(&SLRecord{}).Where("id = ?", slRecordID).UpdateColumn(column, value).Error; err != nil {
+		return errors.Wrapf(err, "set %s", column)
+	}
+	return nil
 }
 
 // updateWithChangesSQL updates the live record and inserts a change for each field whose value differs by JSON semantics,
-// with the label and type of the field at the time.
+// with the label and type of the field at the time. The fields copied from the latest report are left out, as the reports are in the comments.
 const updateWithChangesSQL = `WITH prev AS (
 	SELECT id, sl_table_id, CASE WHEN jsonb_typeof(data) = 'object' THEN data ELSE '{}'::jsonb END AS data
 	FROM sl_records WHERE id = @id AND deleted_at IS NULL FOR UPDATE
@@ -960,7 +1054,7 @@ SELECT prev.sl_table_id, prev.id, @kind, k.key, COALESCE(f.label, ''), COALESCE(
 FROM prev CROSS JOIN next
 CROSS JOIN LATERAL (SELECT jsonb_object_keys(prev.data) UNION SELECT jsonb_object_keys(next.data)) AS k(key)
 LEFT JOIN sl_fields f ON f.sl_table_id = prev.sl_table_id AND f.uid = k.key AND f.deleted_at IS NULL
-WHERE (prev.data -> k.key) IS DISTINCT FROM (next.data -> k.key)`
+WHERE (prev.data -> k.key) IS DISTINCT FROM (next.data -> k.key) AND COALESCE(f.role, '') NOT IN ('report', 'ended_at', 'progress_at')`
 
 func (db *slRecords) Update(ctx context.Context, slRecordID int64, jsonBytes json.RawMessage, writer SLRecordWriter) error {
 	if !writer.IsZero() {

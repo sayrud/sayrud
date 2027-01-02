@@ -1,4 +1,4 @@
-// Package netguard dials the outbound connections made on behalf of the users, e.g. the HTTP requests of the workflows and the webhook deliveries,
+// Package netguard dials the outbound connections made on behalf of the users, e.g. the HTTP requests of the workflows and the emails,
 // only to the public addresses and the networks allowed by the system settings.
 package netguard
 

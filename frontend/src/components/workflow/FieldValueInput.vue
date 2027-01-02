@@ -6,9 +6,9 @@ import { useI18n } from 'vue-i18n'
 import { membersApi } from '@/api/bitable'
 import UserAvatar from '@/components/common/UserAvatar.vue'
 import { useWorkflowEditorStore } from '@/stores/workflowEditor'
-import type { SelectOption, SLField } from '@/types/bitable'
+import type { MemberMetadata, SelectOption, SLField } from '@/types/bitable'
 import type { WorkflowValue } from '@/types/workflow'
-import { directory, setMembers } from '@/utils/directory'
+import { directory, memberChoices, setMembers } from '@/utils/directory'
 import { isDateField, isUserField } from '@/utils/fieldTypes'
 
 const props = defineProps<{ field: SLField; op: string; disabled?: boolean }>()
@@ -18,8 +18,8 @@ const editor = useWorkflowEditorStore()
 let mounted = true
 onBeforeUnmount(() => { mounted = false })
 
-/** in and nin compare against multiple values, and so do the writes of the multiple member fields. */
-const multiple = computed(() => props.op === 'in' || props.op === 'nin' || (!props.op && props.field.type === 'member' && !!(props.field.metadata as { multiple?: boolean }).multiple))
+/** in and nin compare against multiple values, and so do the writes of the multiple member and relation fields. */
+const multiple = computed(() => props.op === 'in' || props.op === 'nin' || (!props.op && (props.field.type === 'member' || props.field.type === 'relation') && !!(props.field.metadata as { multiple?: boolean }).multiple))
 
 // The members are written and compared by their emails, which the server resolves.
 onMounted(async () => {
@@ -32,8 +32,12 @@ onMounted(async () => {
     // The emails can still be entered as texts.
   }
 })
+/** Any member can be compared, and the ones allowed by the field can be written. */
+const members = computed(() => memberChoices(props.op ? {} : (props.field.metadata as MemberMetadata)))
 const value = computed(() => (model.value?.kind === 'const' ? model.value.const : undefined))
-const options = computed(() => ((props.field.metadata as { options?: SelectOption[] }).options ?? []).map((o) => o.name))
+const options = computed(() => (props.field.metadata as { options?: SelectOption[] }).options ?? [])
+/** The options are stored by their UIDs, as they can be renamed; the names stored by earlier versions still work. */
+const optionUID = (v: string) => (options.value.find((o) => o.uid === v) ?? options.value.find((o) => o.name === v))?.uid ?? v
 
 function set(v: unknown) {
   model.value = v === undefined || v === '' ? undefined : { kind: 'const', const: v }
@@ -53,14 +57,14 @@ function setDate(v: unknown) {
 <template>
   <a-select
     v-if="field.type === 'single_select' || field.type === 'multi_select'"
-    :model-value="multiple ? list : (value as string | undefined)"
+    :model-value="multiple ? list.map(optionUID) : list.map(optionUID)[0]"
     :multiple="multiple"
     :disabled="disabled"
     :placeholder="t('workflow.record.selectOption')"
     allow-clear
     @change="(v) => (multiple ? setList(v as string[]) : set(v))"
   >
-    <a-option v-for="name in options" :key="name" :value="name">{{ name }}</a-option>
+    <a-option v-for="o in options" :key="o.uid" :value="o.uid" :label="o.name">{{ o.name }}</a-option>
   </a-select>
   <a-select
     v-else-if="isUserField(field)"
@@ -73,7 +77,7 @@ function setDate(v: unknown) {
     allow-create
     @change="(v) => (multiple ? setList(v as string[]) : set(v))"
   >
-    <a-option v-for="u in directory.members" :key="u.id" :value="u.email" :label="u.userName">
+    <a-option v-for="u in members" :key="u.id" :value="u.email" :label="u.userName">
       <span class="user-option">
         <UserAvatar :name="u.userName" :color="u.color" :avatar-url="u.avatarUrl" :bot="!!u.isBot" :size="18" />
         <span>{{ u.userName }}</span>
@@ -84,7 +88,7 @@ function setDate(v: unknown) {
     v-else-if="multiple"
     :model-value="list"
     :disabled="disabled"
-    :placeholder="t('workflow.record.enterValues')"
+    :placeholder="field.type === 'relation' ? t('workflow.record.enterRecordIDs') : t('workflow.record.enterValues')"
     allow-clear
     unique-value
     @change="(v) => setList(v as string[])"

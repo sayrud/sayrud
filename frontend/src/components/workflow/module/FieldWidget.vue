@@ -4,6 +4,7 @@ import '@arco-design/web-vue/es/form/style/css.js'
 import { computed } from 'vue'
 
 import BodyWidget from '@/components/workflow/module/widgets/BodyWidget.vue'
+import BotWidget from '@/components/workflow/module/widgets/BotWidget.vue'
 import BranchesWidget from '@/components/workflow/module/widgets/BranchesWidget.vue'
 import ConditionsWidget from '@/components/workflow/module/widgets/ConditionsWidget.vue'
 import CredentialWidget from '@/components/workflow/module/widgets/CredentialWidget.vue'
@@ -91,6 +92,7 @@ const labeled = computed(() => !props.compact && !!props.field.label && !props.f
     </template>
 
     <TableWidget v-else-if="field.widget === 'table'" :step-id="stepId" :field="field" />
+    <BotWidget v-else-if="field.widget === 'bot'" :step-id="stepId" :field="field" />
     <FiltersWidget v-else-if="field.widget === 'filters'" :step-id="stepId" :field="field" :ctx="ctx" />
     <SortWidget v-else-if="field.widget === 'sort'" :step-id="stepId" :field="field" />
     <FieldMappingWidget v-else-if="field.widget === 'fieldMapping'" :step-id="stepId" :field="field" :ctx="ctx" />

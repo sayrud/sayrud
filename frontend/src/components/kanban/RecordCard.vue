@@ -4,9 +4,13 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import CellDisplay from '@/components/cell/CellDisplay.vue'
+import AttentionMark from '@/components/record/AttentionMark.vue'
+import RecordActions from '@/components/record/RecordActions.vue'
+import RequestMark from '@/components/record/RequestMark.vue'
 import { useBaseStore } from '@/stores/base'
 import type { SLField, SLRecord } from '@/types/bitable'
 import { cellValue, isEmptyValue } from '@/utils/format'
+import { recordTitle } from '@/utils/recordTitle'
 
 const { t } = useI18n()
 
@@ -14,15 +18,16 @@ const props = withDefaults(defineProps<{ record: SLRecord; fields: SLField[]; ma
   maxFields: 6,
   showEmpty: false,
 })
-defineEmits<{ open: [] }>()
+/** Opens the record, with the comments in front for its question. */
+defineEmits<{ open: [comments?: boolean] }>()
 
 const store = useBaseStore()
 const primary = computed(() => store.fields[0])
-const title = computed(() => (primary.value ? store.ctx.text(props.record, primary.value) : ''))
+const title = computed(() => recordTitle(store.ctx, props.record))
 const bodyFields = computed(() =>
   props.fields
     .filter((f) => f.uid !== primary.value?.uid)
-    .filter((f) => props.showEmpty || f.type === 'formula' || f.type === 'checkbox' || !isEmptyValue(cellValue(props.record, f)))
+    .filter((f) => props.showEmpty || f.type === 'checkbox' || !isEmptyValue(f.type === 'formula' ? store.ctx.text(props.record, f) : cellValue(props.record, f)))
     .slice(0, props.maxFields),
 )
 </script>
@@ -42,14 +47,20 @@ const bodyFields = computed(() =>
         />
       </div>
     </div>
-    <div v-if="record.commentCount" class="card-footer">
-      <span class="comment-count" :title="t('comments.count', { n: record.commentCount })"><MessageSquare :size="12" />{{ record.commentCount }}</span>
+    <div v-if="record.commentCount || record.request" class="card-footer">
+      <div class="marks">
+        <AttentionMark v-if="record.attention" :attention="record.attention" @click.stop="$emit('open', true)" />
+        <RequestMark v-if="record.request" :request="record.request" />
+      </div>
+      <span v-if="record.commentCount" class="comment-count" :title="t('comments.count', { n: record.commentCount })"><MessageSquare :size="12" />{{ record.commentCount }}</span>
     </div>
+    <RecordActions :record="record" compact class="card-actions" />
   </div>
 </template>
 
 <style scoped>
 .record-card {
+  position: relative;
   padding: 12px;
   border-radius: 8px;
   background: var(--bg-body);
@@ -90,8 +101,33 @@ const bodyFields = computed(() =>
 }
 .card-footer {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-top: 8px;
+}
+.marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+/* The actions show up over the corner of the card when it is pointed at or focused. */
+.card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg-body);
+  box-shadow: var(--shadow-card);
+  opacity: 0;
+  pointer-events: none;
+}
+.record-card:hover .card-actions,
+.card-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
 }
 .comment-count {
   display: inline-flex;

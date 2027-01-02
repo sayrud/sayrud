@@ -17,10 +17,14 @@ type ListRecordCommentsResp struct {
 	NextCursor int64 `json:"nextCursor"`
 } // @name ListRecordCommentsResp
 
-// RecordCommentCountsResp is the comment counts of the records of a table.
+// RecordCommentCountsResp is the comment counts, the pending questions and the requests of the records of a table.
 type RecordCommentCountsResp struct {
 	// Counts are the comment counts keyed by record UID, the records without comments are omitted.
 	Counts map[string]int64 `json:"counts"`
+	// Attentions are the pending questions keyed by record UID, the records without one are omitted.
+	Attentions map[string]*db.RecordAttention `json:"attentions"`
+	// Requests are the requests not answered yet keyed by record UID, the records without one are omitted.
+	Requests map[string]*db.RecordRequest `json:"requests"`
 } // @name RecordCommentCountsResp
 
 // RecordFieldChange is the change of a field value.
@@ -148,12 +152,24 @@ func NewChangeTimelineItem(ref string, c *db.SLRecordChange, summary string, tru
 
 // TimelineCommentInfo is the structure of a comment item.
 type TimelineCommentInfo struct {
-	ID        int64               `json:"id"`
-	RootID    int64               `json:"rootId"`
-	ReplyToID int64               `json:"replyToId"`
-	Kind      string              `json:"kind" enums:"comment,report,attention"`
-	Mentions  []db.CommentMention `json:"mentions"`
-	EditedAt  *time.Time          `json:"editedAt" extensions:"x-nullable"`
+	// ID identifies the comment in the timeline.
+	ID int64 `json:"id"`
+	// RootID identifies the thread's root comment, or is zero for a root comment.
+	RootID int64 `json:"rootId"`
+	// ReplyToID identifies the comment being replied to, or is zero for a root comment.
+	ReplyToID int64 `json:"replyToId"`
+	// Kind distinguishes ordinary comments, reports, and requests for attention.
+	Kind string `json:"kind" enums:"comment,report,attention"`
+	// Mentions are the users and bots mentioned in the comment.
+	Mentions []db.CommentMention `json:"mentions"`
+	// EditedAt is the time of the latest edit, or nil for an unedited comment.
+	EditedAt *time.Time `json:"editedAt" extensions:"x-nullable"`
+	// Report is the status of a report, absent for the other kinds.
+	Report *db.CommentReport `json:"report,omitempty"`
+	// Attention is the options and the state of a question, absent for the other kinds.
+	Attention *db.CommentAttention `json:"attention,omitempty"`
+	// Answers is the answer of a reply to a question, absent for the other replies.
+	Answers *db.CommentAnswers `json:"answers,omitempty"`
 } // @name RecordTimelineComment
 
 // NewTimelineCommentInfo returns the structure of the comment.
@@ -162,6 +178,7 @@ func NewTimelineCommentInfo(c *db.SLRecordComment) *TimelineCommentInfo {
 	if mentions == nil {
 		mentions = []db.CommentMention{}
 	}
+	content := c.Content()
 	return &TimelineCommentInfo{
 		ID:        c.ID,
 		RootID:    c.RootID,
@@ -169,6 +186,9 @@ func NewTimelineCommentInfo(c *db.SLRecordComment) *TimelineCommentInfo {
 		Kind:      string(c.Kind),
 		Mentions:  mentions,
 		EditedAt:  c.EditedAt,
+		Report:    content.Report,
+		Attention: content.Attention,
+		Answers:   content.Answers,
 	}
 }
 

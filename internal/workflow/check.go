@@ -67,6 +67,8 @@ func ValidMethod(method string) bool {
 // filterOps lists the filter operators supported by each field type.
 var filterOps = map[db.SLFieldType][]string{
 	db.TextFieldType:         {"eq", "neq", "like", "in", "nin", "empty", "not_empty"},
+	db.LongTextFieldType:     {"eq", "neq", "like", "in", "nin", "empty", "not_empty"},
+	db.URLFieldType:          {"eq", "neq", "like", "in", "nin", "empty", "not_empty"},
 	db.NumberFieldType:       {"eq", "neq", "gt", "gte", "lt", "lte", "in", "nin", "empty", "not_empty"},
 	db.SingleSelectFieldType: {"eq", "neq", "in", "nin", "empty", "not_empty"},
 	db.MultiSelectFieldType:  {"eq", "neq", "in", "nin", "empty", "not_empty"},
@@ -74,6 +76,7 @@ var filterOps = map[db.SLFieldType][]string{
 	db.CheckboxFieldType:     {"eq", "neq"},
 	db.AttachmentFieldType:   {"empty", "not_empty"},
 	db.MemberFieldType:       {"eq", "neq", "in", "nin", "empty", "not_empty"},
+	db.RelationFieldType:     {"eq", "neq", "in", "nin", "empty", "not_empty"},
 	db.CreatedByFieldType:    {"eq", "neq", "in", "nin", "empty", "not_empty"},
 	db.UpdatedByFieldType:    {"eq", "neq", "in", "nin", "empty", "not_empty"},
 	db.CreatedAtFieldType:    {"eq", "neq", "gt", "gte", "lt", "lte", "empty", "not_empty"},

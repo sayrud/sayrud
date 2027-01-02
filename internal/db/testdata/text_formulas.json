@@ -1,0 +1,22 @@
+{
+  "users": [],
+  "memberIds": [],
+  "workflows": {},
+  "fields": [
+    { "uid": "fldNotes001", "type": "long_text", "metadata": { "default": "" } },
+    { "uid": "fldLink0001", "type": "url", "metadata": {} },
+    { "uid": "fldLink0002", "type": "url", "metadata": {} }
+  ],
+  "record": {
+    "data": { "fldNotes001": "# Plan\n- first", "fldLink0001": { "url": "https://example.com/a", "title": "Docs" } },
+    "createdAt": "2026-12-24T08:30:00Z",
+    "createdBy": {},
+    "updatedBy": {}
+  },
+  "cases": [
+    { "exp": "{fldNotes001}", "expect": "# Plan\n- first" },
+    { "exp": "LEN({fldNotes001})", "expect": 14 },
+    { "exp": "{fldLink0001} & \"?x=1\"", "expect": "https://example.com/a?x=1" },
+    { "exp": "ISBLANK({fldLink0002})", "expect": true }
+  ]
+}

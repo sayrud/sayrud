@@ -243,6 +243,15 @@ function toDate(v: FormulaValue): Date | null {
   return d.toDate()
 }
 
+const DATE_UNITS: Record<string, 'hour' | 'day' | 'month' | 'year'> = { H: 'hour', D: 'day', M: 'month', Y: 'year' }
+
+/** The unit of a date function, days by default. */
+function dateUnit(name: string, v: FormulaValue | undefined) {
+  const unit = DATE_UNITS[formulaToText(v ?? 'D').toUpperCase()]
+  if (!unit) throw new FormulaError(t('formula.error.dateUnit', { name }))
+  return unit
+}
+
 function toBool(v: FormulaValue): boolean {
   if (typeof v === 'boolean') return v
   if (v === null || v === '') return false
@@ -399,10 +408,8 @@ const FUNCTION_DEFS: Record<string, { fn: Fn; lazy?: boolean; category: FormulaC
       const s = toDate(a[0]!)
       const e = toDate(a[1]!)
       if (!s || !e) return null
-      const unit = formulaToText(a[2] ?? 'D').toUpperCase()
-      const map: Record<string, 'day' | 'month' | 'year'> = { D: 'day', M: 'month', Y: 'year' }
-      if (!map[unit]) throw new FormulaError(t('formula.error.dateUnit', { name: 'DATEDIF' }))
-      return dayjs(e).startOf('day').diff(dayjs(s).startOf('day'), map[unit])
+      const unit = dateUnit('DATEDIF', a[2])
+      return unit === 'hour' ? dayjs(e).diff(s, unit) : dayjs(e).startOf('day').diff(dayjs(s).startOf('day'), unit)
     },
   },
   DATEADD: {
@@ -411,10 +418,7 @@ const FUNCTION_DEFS: Record<string, { fn: Fn; lazy?: boolean; category: FormulaC
       arity('DATEADD', a, 2, 3)
       const d = toDate(a[0]!)
       if (!d) return null
-      const unit = formulaToText(a[2] ?? 'D').toUpperCase()
-      const map: Record<string, 'day' | 'month' | 'year'> = { D: 'day', M: 'month', Y: 'year' }
-      if (!map[unit]) throw new FormulaError(t('formula.error.dateUnit', { name: 'DATEADD' }))
-      return dayjs(d).add(toNumber(a[1]!), map[unit]).toDate()
+      return dayjs(d).add(toNumber(a[1]!), dateUnit('DATEADD', a[2])).toDate()
     },
   },
 }
@@ -516,18 +520,20 @@ function evaluate(node: FormulaNode, resolve: RefResolver): FormulaValue {
 export interface CompiledFormula {
   error?: string
   refs: string[]
+  /** The value depends on the current time, so it changes on its own. */
+  readsClock: boolean
   run: (resolve: RefResolver) => FormulaValue
 }
 
 const cache = new Map<string, CompiledFormula>()
 
-function collectRefs(node: FormulaNode, out: Set<string>) {
-  if (node.k === 'ref') out.add(node.uid)
-  else if (node.k === 'unary') collectRefs(node.arg, out)
+function visit(node: FormulaNode, fn: (node: FormulaNode) => void) {
+  fn(node)
+  if (node.k === 'unary') visit(node.arg, fn)
   else if (node.k === 'bin') {
-    collectRefs(node.l, out)
-    collectRefs(node.r, out)
-  } else if (node.k === 'call') node.args.forEach((a) => collectRefs(a, out))
+    visit(node.l, fn)
+    visit(node.r, fn)
+  } else if (node.k === 'call') node.args.forEach((a) => visit(a, fn))
 }
 
 export function compileFormula(exp: string): CompiledFormula {
@@ -537,13 +543,18 @@ export function compileFormula(exp: string): CompiledFormula {
   try {
     const ast = parse(tokenize(exp))
     const refs = new Set<string>()
-    collectRefs(ast, refs)
-    compiled = { refs: [...refs], run: (resolve) => evaluate(ast, resolve) }
+    let readsClock = false
+    visit(ast, (node) => {
+      if (node.k === 'ref') refs.add(node.uid)
+      else if (node.k === 'call') readsClock ||= node.name === 'NOW' || node.name === 'TODAY'
+    })
+    compiled = { refs: [...refs], readsClock, run: (resolve) => evaluate(ast, resolve) }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     compiled = {
       error: msg,
       refs: [],
+      readsClock: false,
       run: () => {
         throw new FormulaError(msg)
       },
@@ -553,18 +564,65 @@ export function compileFormula(exp: string): CompiledFormula {
   return compiled
 }
 
+// ---- Linked records: {relationUID.count} and {relationUID.fieldUID} ----
+
+/** Path after a relation field which references the number of the linked records. */
+export const LINKED_COUNT = 'count'
+
+/** Splits a reference into the field UID and the optional path after it. */
+export function splitRef(ref: string): [uid: string, path?: string] {
+  const i = ref.indexOf('.')
+  return i < 0 ? [ref] : [ref.slice(0, i), ref.slice(i + 1)]
+}
+
+/** Fields of the linked records which can be referenced, the ones depending on other fields or records may lead back to the formula. */
+export function isLinkReadable(field: SLField): boolean {
+  return field.type !== 'formula' && field.type !== 'relation'
+}
+
+/** A path which can be referenced after a relation field. */
+export interface LinkedRef {
+  /** Reference in the expression, e.g. fldXXXXXXX.count. */
+  ref: string
+  /** Text in the brackets of the editor, e.g. Tasks.Count. */
+  label: string
+  /** The referenced field of the linked table, absent for the number of the records. */
+  field?: SLField
+}
+
+/** The paths which can be referenced after the relation field, linkedFields are the fields of its table. */
+export function linkedRefs(field: SLField, linkedFields: SLField[]): LinkedRef[] {
+  return [
+    { ref: `${field.uid}.${LINKED_COUNT}`, label: `${field.label}.${t('formula.linkedCount')}` },
+    ...linkedFields.filter(isLinkReadable).map((f) => ({ ref: `${field.uid}.${f.uid}`, label: `${field.label}.${f.label}`, field: f })),
+  ]
+}
+
 // ---- Editor display: {fldXXX} <-> [field label] ----
 
-export function expToDisplay(exp: string, fields: SLField[]): string {
-  const byUID = new Map(fields.map((f) => [f.uid, f.label]))
-  return exp.replace(/\{([A-Za-z0-9_]+)\}/g, (m, uid: string) => {
-    const label = byUID.get(uid)
+type LinkedFieldsOf = (field: SLField) => SLField[]
+
+/** Labels of the references keyed by the reference. */
+function refLabels(fields: SLField[], linkedFieldsOf: LinkedFieldsOf): [ref: string, label: string][] {
+  return fields.flatMap((f): [string, string][] => [
+    [f.uid, f.label],
+    ...(f.type === 'relation' ? linkedRefs(f, linkedFieldsOf(f)).map((r): [string, string] => [r.ref, r.label]) : []),
+  ])
+}
+
+/** linkedFieldsOf returns the fields of the table linked by a relation field, to show the references to them. */
+export function expToDisplay(exp: string, fields: SLField[], linkedFieldsOf: LinkedFieldsOf = () => []): string {
+  const labels = new Map(refLabels(fields, linkedFieldsOf))
+  return exp.replace(/\{([A-Za-z0-9_.]+)\}/g, (m, ref: string) => {
+    const label = labels.get(ref)
     return label !== undefined ? `[${label}]` : m
   })
 }
 
-export function expFromDisplay(text: string, fields: SLField[]): { exp: string; unknown: string[] } {
-  const byLabel = new Map(fields.map((f) => [f.label, f.uid]))
+export function expFromDisplay(text: string, fields: SLField[], linkedFieldsOf: LinkedFieldsOf = () => []): { exp: string; unknown: string[] } {
+  // The fields of the table come last, so a label with a dot is not taken for a linked field.
+  const refs = refLabels(fields, linkedFieldsOf)
+  const byLabel = new Map([...refs.filter(([ref]) => ref.includes('.')), ...refs.filter(([ref]) => !ref.includes('.'))].map(([ref, label]) => [label, ref]))
   const unknown: string[] = []
   const exp = text.replace(/\[([^\]]+)\]/g, (_m, label: string) => {
     const uid = byLabel.get(label)

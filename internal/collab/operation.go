@@ -82,11 +82,15 @@ type FieldAttrs struct {
 	// Label is the title of the field.
 	Label *string `json:"label,omitempty"`
 	// Type is the type of the field, the values are converted for field.setType.
-	Type *string `json:"type,omitempty" enums:"text,single_select,multi_select,datetime,number,checkbox,member,attachment,formula,created_by,created_at,updated_by,updated_at"`
+	Type *string `json:"type,omitempty" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,relation,attachment,formula,created_by,created_at,updated_by,updated_at"`
 	// Metadata is the type-specific configuration, e.g. select options or the formula expression.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
 	// Shortcut is the optional shortcut of the new field for field.add.
 	Shortcut *db.FieldShortcut `json:"shortcut,omitempty"`
+	// Writers are the kinds of the writers who can change the values for field.add / field.set, all the kinds remove the restriction.
+	Writers []db.WriterKind `json:"writers,omitempty" swaggertype:"array,string" enums:"human,bot,workflow"`
+	// Role is the part the field plays in the agent tasks of the table for field.add, omitted for the ordinary fields.
+	Role db.FieldRole `json:"role,omitempty" swaggertype:"string" enums:"stage,outcome,report,ended_at,progress_at,stalled,agent,requester,watchers,mandate"`
 } // @name FieldAttrs
 
 // ViewAttrs are the view properties for view.add / view.set, the null ones are unchanged.
@@ -106,6 +110,16 @@ type DirtyScope struct {
 
 func (s *DirtyScope) IsEmpty() bool {
 	return !s.Fields && !s.Views && !s.AllRecords && len(s.Records) == 0
+}
+
+// merge adds the other scope.
+func (s *DirtyScope) merge(other DirtyScope) {
+	s.Fields = s.Fields || other.Fields
+	s.Views = s.Views || other.Views
+	if other.AllRecords {
+		s.AllRecords, s.Records = true, nil
+	}
+	s.addRecords(other.Records...)
 }
 
 func (s *DirtyScope) addRecords(uids ...string) {

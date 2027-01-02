@@ -24,6 +24,8 @@ const (
 	TraceFailed    = "failed"
 	TraceSkipped   = "skipped"
 	TracePlanned   = "planned"
+	// TraceWaiting is a step waiting for an answer or a report.
+	TraceWaiting = "waiting"
 )
 
 // TraceStep is the execution result of a single step.
@@ -34,8 +36,8 @@ type TraceStep struct {
 	Type string `json:"type"`
 	// Name is the step's display name at execution time.
 	Name string `json:"name,omitempty"`
-	// Status records whether the step succeeded, failed, was skipped, or was planned.
-	Status string `json:"status" enums:"succeeded,failed,skipped,planned"`
+	// Status records whether the step succeeded, failed, was skipped, was planned, or is waiting.
+	Status string `json:"status" enums:"succeeded,failed,skipped,planned,waiting"`
 	// DurationMs is the elapsed time for the step in milliseconds.
 	DurationMs int64 `json:"durationMs"`
 	// Branch is the branch a branching node entered, then or else.
@@ -48,6 +50,8 @@ type TraceStep struct {
 	Logs []string `json:"logs,omitempty"`
 	// Reused means an async retry reused the output of the previous successful attempt.
 	Reused bool `json:"reused,omitempty"`
+	// WaitUntil is when a waiting step gives up.
+	WaitUntil *time.Time `json:"waitUntil,omitempty"`
 } // @name WorkflowTraceStep
 
 // Response is the HTTP response built by a sync flow.
@@ -143,6 +147,8 @@ type execution struct {
 	done map[string]json.RawMessage
 	// persist saves an async step's output after it succeeds; when tx is non-nil, it must save within that transaction.
 	persist func(tx *gorm.DB, stepID string, output interface{}) error
+	// suspend parks the background job in the transaction until what the step waits for on the record. Only the jobs have steps which wait.
+	suspend func(tx *gorm.DB, step *Step, recordID int64, wait jobWait, timeout time.Duration) error
 
 	// response holds the API response produced by a response step.
 	response *Response
@@ -177,6 +183,10 @@ func publicError(err error) string {
 		return "the value mismatches the field type"
 	case errors.Is(err, routeutil.ErrInvalidAttachment):
 		return "invalid attachment reference"
+	case errors.Is(err, collab.ErrFieldNotWritable):
+		return "a field is restricted to other writers"
+	case errors.Is(err, routeutil.ErrInvalidLink):
+		return "a linked record does not exist"
 	case errors.Is(err, db.ErrSLRecordNotFound):
 		return "the record does not exist"
 	case errors.Is(err, db.ErrSLFieldNotFound):
@@ -189,6 +199,8 @@ func publicError(err error) string {
 		return fmt.Sprintf("the comment exceeds %d characters", collab.MaxCommentLength)
 	case errors.Is(err, collab.ErrInvalidMention):
 		return "a mentioned user is not a member of the project"
+	case errors.Is(err, db.ErrInvalidAttention):
+		return "the question needs 2 to 5 different options, and members of the project to ask"
 	}
 	var formulaErr *FormulaError
 	if errors.As(err, &formulaErr) {
@@ -268,23 +280,29 @@ func (x *execution) runStep(step *Step) (bool, error) {
 		}
 
 		x.scope.SetStep(step.ID, output)
-		x.trace = append(x.trace, TraceStep{StepID: step.ID, Type: step.Type, Name: step.Name, Status: TraceSucceeded, Output: traceOutput(output), Reused: true, Branch: branch})
+		// The output of a step which waited has only come in now.
+		x.trace = append(x.trace, TraceStep{StepID: step.ID, Type: step.Type, Name: step.Name, Status: TraceSucceeded, Output: traceOutput(output), Reused: waitBranches[step.Type] == "", Branch: branch})
 		return x.runBranch(step, branch)
 	}
 
 	switch step.Type {
 	case StepCondition:
-		matched, err := x.evalConditions(step)
-		if err != nil {
-			x.addTrace(step, TraceFailed, start, nil, err)
-			return false, &StepError{StepID: step.ID, Code: ErrCodeInternal, Status: http.StatusInternalServerError, Err: err}
-		}
-		branch, steps := "else", step.Else
-		if matched {
-			branch, steps = "then", step.Then
+		var decided decision
+		_ = json.Unmarshal(x.done[step.ID], &decided)
+		branch := decided.Branch
+		if branch == "" {
+			matched, err := x.evalConditions(step)
+			if err != nil {
+				x.addTrace(step, TraceFailed, start, nil, err)
+				return false, &StepError{StepID: step.ID, Code: ErrCodeInternal, Status: http.StatusInternalServerError, Err: err}
+			}
+			branch = "else"
+			if matched {
+				branch = "then"
+			}
 		}
 		x.trace = append(x.trace, TraceStep{StepID: step.ID, Type: step.Type, Name: step.Name, Status: TraceSucceeded, Branch: branch, DurationMs: time.Since(start).Milliseconds()})
-		return x.runSteps(steps)
+		return x.runBranch(step, branch)
 
 	case StepResponse:
 		resp, err := x.buildResponse(step)
@@ -328,6 +346,9 @@ func (x *execution) runStep(step *Step) (bool, error) {
 
 	output, err := impl.exec(x, step)
 	persisted := impl.ownTx && x.batch == nil
+	if errors.Is(err, errSuspended) {
+		return false, err
+	}
 	if err != nil {
 		x.addTrace(step, TraceFailed, start, nil, err)
 		return false, classify(step, err)
@@ -363,8 +384,10 @@ func classify(step *Step, err error) error {
 	}
 	var fieldErr *FieldValueError
 	switch {
-	case errors.As(err, &fieldErr), errors.Is(err, routeutil.ErrFieldTypeMismatch), errors.Is(err, routeutil.ErrInvalidAttachment),
-		errors.Is(err, collab.ErrCommentEmpty), errors.Is(err, collab.ErrCommentTooLong), errors.Is(err, collab.ErrInvalidMention):
+	case errors.As(err, &fieldErr), errors.Is(err, routeutil.ErrFieldTypeMismatch), errors.Is(err, routeutil.ErrInvalidAttachment), errors.Is(err, routeutil.ErrInvalidLink),
+		errors.Is(err, collab.ErrFieldNotWritable),
+		errors.Is(err, collab.ErrCommentEmpty), errors.Is(err, collab.ErrCommentTooLong), errors.Is(err, collab.ErrInvalidMention),
+		errors.Is(err, db.ErrInvalidAttention):
 		return &StepError{StepID: step.ID, Code: ErrCodeInvalidFieldValue, Status: http.StatusUnprocessableEntity, Err: err}
 	case errors.Is(err, db.ErrSLRecordNotFound):
 		return &StepError{StepID: step.ID, Code: ErrCodeRecordNotFound, Status: http.StatusNotFound, Err: err}
@@ -407,6 +430,7 @@ func (x *execution) query(step *Step) (interface{}, error) {
 	if err != nil {
 		return nil, err
 	}
+	info.refreshLinks(records...)
 	list := make([]interface{}, 0, len(records))
 	for _, r := range records {
 		list = append(list, recordOutput(info, r, x.scope.formulaLocation()))
@@ -482,6 +506,7 @@ func (x *execution) write(step *Step) (interface{}, error) {
 		if err != nil {
 			return nil, err
 		}
+		info.refreshLinks(record)
 		return map[string]interface{}{"record": recordOutput(info, record, x.scope.formulaLocation())}, nil
 	}
 

@@ -13,7 +13,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wuhan005/sayrud/internal/db"
-	"github.com/wuhan005/sayrud/internal/dbutil"
 	"github.com/wuhan005/sayrud/internal/routeutil"
 )
 
@@ -60,7 +59,13 @@ type batchTable struct {
 	fields []*db.SLField
 	dirty  DirtyScope
 	change Change
-	events []RecordEvent
+	events []batchEvent
+}
+
+// batchEvent is a record change with who it is written by, which may be another one than the origin of the batch, see Batch.as.
+type batchEvent struct {
+	RecordEvent
+	origin Origin
 }
 
 // BatchOptions are the options of Hub.Batch.
@@ -89,13 +94,13 @@ func (h *Hub) Batch(ctx context.Context, project *db.Project, tables []*db.SLTab
 	} else if len(tables) > 0 {
 		projectID = tables[0].ProjectID
 	}
-	events := newTxEvents(projectID)
+	events := &txEvents{projectID: projectID, project: project, origin: opts.Origin}
 	err := h.transaction(ctx, events, func(tx *gorm.DB) error {
 		b := newBatch(ctx, tx, h, project, opts.Origin, events)
+		if err := lockTables(ctx, tx, projectID, lo.Map(tables, func(t *db.SLTable, _ int) int64 { return t.ID })...); err != nil {
+			return err
+		}
 		for _, table := range tables {
-			if err := dbutil.LockTable(ctx, tx, table.ID); err != nil {
-				return errors.Wrapf(err, "lock table %d", table.ID)
-			}
 			b.tables[table.ID] = &batchTable{table: table}
 		}
 
@@ -109,7 +114,7 @@ func (h *Hub) Batch(ctx context.Context, project *db.Project, tables []*db.SLTab
 
 		for _, table := range tables {
 			bt := b.tables[table.ID]
-			q, err := h.recordsChanged(ctx, tx, project, table, opts.Origin, bt.events)
+			q, err := h.tableChanged(ctx, tx, project, bt)
 			if err != nil {
 				return err
 			}
@@ -198,24 +203,46 @@ func (b *Batch) CreateRecord(table *db.SLTable, data map[string]interface{}) (*d
 	bt.dirty.addRecords(record.UID)
 	bt.change.AddRecord(record.UID, keysOf(raw))
 	bt.change.AddWritten(record.UID, true, b.writer)
-	bt.events = append(bt.events, RecordEvent{Kind: RecordCreated, Record: record})
-	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
-	return record, nil
+	event := RecordEvent{Kind: RecordCreated, Record: record}
+	bt.events = append(bt.events, batchEvent{event, b.origin})
+	b.events.records(table, b.origin, []RecordEvent{event})
+	// Fail at the step which may not write the field, and let the following ones read the records linked by this one.
+	return record, b.hub.settle(b.ctx, b.tx, b.events)
 }
 
-// UpdateRecord re-reads the record in the transaction and replaces its values, it returns db.ErrSLRecordNotFound if the record does not belong to the table.
+// CreateRecordWithDefaults creates the record like CreateRecord, the fields not in data take their default values as in the web app.
+func (b *Batch) CreateRecordWithDefaults(table *db.SLTable, data map[string]interface{}) (*db.SLRecord, error) {
+	fields, err := b.Fields(table)
+	if err != nil {
+		return nil, err
+	}
+	directory, err := routeutil.LoadDirectory(b.ctx, b.tx, table.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	data = lo.Assign(data)
+	for _, field := range fields {
+		if _, given := data[field.UID]; given || field.Shortcut != nil {
+			continue
+		}
+		if value := routeutil.DefaultValue(field, directory, b.writer.UserID); value != nil {
+			data[field.UID] = value
+		}
+	}
+	return b.CreateRecord(table, data)
+}
+
+// UpdateRecord re-reads the record in the transaction and replaces its values, nothing is written if they are the same. It returns db.ErrSLRecordNotFound if the
+// record does not belong to the table.
 func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(current map[string]interface{}) map[string]interface{}) (*db.SLRecord, error) {
 	bt, err := b.table(table)
 	if err != nil {
 		return nil, err
 	}
 	store := db.NewSLRecordsStore(b.tx)
-	record, err := store.GetByUID(b.ctx, recordUID)
+	record, err := store.GetByUID(b.ctx, table.ID, recordUID)
 	if err != nil {
 		return nil, err
-	}
-	if record.SLTableID != table.ID {
-		return nil, db.ErrSLRecordNotFound
 	}
 
 	current := map[string]interface{}{}
@@ -225,6 +252,10 @@ func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(cu
 		return nil, err
 	}
 	changed := changedKeys(record.Data, raw)
+	if len(changed) == 0 {
+		// The record keeps who changed it last, and when.
+		return record, nil
+	}
 	if err := store.Update(b.ctx, record.ID, raw, b.writer); err != nil {
 		return nil, errors.Wrap(err, "update record")
 	}
@@ -235,9 +266,10 @@ func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(cu
 	bt.dirty.addRecords(record.UID)
 	bt.change.AddRecord(record.UID, changed)
 	bt.change.AddWritten(record.UID, false, b.writer)
-	bt.events = append(bt.events, RecordEvent{Kind: RecordUpdated, Record: record, Previous: previous, Fields: changed})
-	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
-	return record, nil
+	event := RecordEvent{Kind: RecordUpdated, Record: record, Previous: previous, Fields: changed}
+	bt.events = append(bt.events, batchEvent{event, b.origin})
+	b.events.records(table, b.origin, []RecordEvent{event})
+	return record, b.hub.settle(b.ctx, b.tx, b.events)
 }
 
 func keysOf(raw []byte) []string {

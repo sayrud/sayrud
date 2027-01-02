@@ -69,6 +69,7 @@ const LITERAL_ALLOWLIST = {
   'pages/HomePage.vue': ['Sayrud'], // Brand.
   'pages/admin/SitePage.vue': ['Sayrud'], // Default site name.
   'pages/admin/OverviewPage.vue': ['Go'], // Runtime name.
+  'pages/admin/MailPage.vue': ['STARTTLS', 'SSL / TLS'], // Protocol names.
   'pages/admin/FieldShortcutEditPage.vue': ['Bearer', 'Authorization'], // HTTP syntax.
   'pages/AuthPage.vue': ['name@example.com'], // Example email address.
   'components/setup/SetupAdminStep.vue': ['name@example.com'], // Example email address.
@@ -84,7 +85,7 @@ const LITERAL_ALLOWLIST = {
 
 // The DSL of workflow modules and credential types lives in the backend; its text fields hold i18n keys translated at runtime by dslText().
 const DSL_DIR = join(ROOT, 'internal/workflow/defs')
-const DSL_TEXT_PROPERTIES = new Set(['label', 'description', 'help', 'placeholder', 'prefix', 'suffix', 'title', 'template', 'fallback', 'action', 'success'])
+const DSL_TEXT_PROPERTIES = new Set(['label', 'description', 'help', 'placeholder', 'prefix', 'suffix', 'title', 'template', 'fallback', 'action', 'success', 'then', 'else'])
 
 function dslKeys(dir = DSL_DIR) {
   const keys = []

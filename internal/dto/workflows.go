@@ -137,7 +137,7 @@ type WorkflowJob struct {
 	// Event is the triggering event of the async flow, request_received or succeeded, or the trigger type for the main flow.
 	Event string `json:"event"`
 	// Status tracks the flow's progress through the job queue.
-	Status string `json:"status" enums:"pending,running,succeeded,failed"`
+	Status string `json:"status" enums:"pending,running,waiting,succeeded,failed"`
 	// Attempts is the number of attempts counted toward the retry limit.
 	Attempts int `json:"attempts"`
 	// Error describes the latest failed attempt.
@@ -170,7 +170,7 @@ type WorkflowRun struct {
 	// Trigger is the source of the run: http, debug, or the trigger type of a background trigger.
 	Trigger string `json:"trigger"`
 	// Status tracks the run's progress and outcome.
-	Status string `json:"status" enums:"queued,running,succeeded,failed,rejected"`
+	Status string `json:"status" enums:"queued,running,waiting,succeeded,failed,rejected"`
 	// StatusCode is the response status code for an API request.
 	StatusCode int `json:"statusCode"`
 	// DurationMs is the recorded execution time in milliseconds.
@@ -262,6 +262,49 @@ type Credential struct {
 	// UpdatedAt records when the credential was last updated.
 	UpdatedAt time.Time `json:"updatedAt"`
 } // @name Credential
+
+// CredentialUse is a request sent with a credential by a bot.
+type CredentialUse struct {
+	// ID identifies the credential use in the request log.
+	ID int64 `json:"id"`
+	// UserID identifies the bot that made the request.
+	UserID int64 `json:"userId"`
+	// TableUID identifies the table containing the task.
+	TableUID string `json:"tableUID"`
+	// RecordUID identifies the task the bot was working on.
+	RecordUID string `json:"recordUID"`
+	// Title is the current record title, or empty if the record was deleted.
+	Title string `json:"title"`
+	// Method is the HTTP method sent to the destination.
+	Method string `json:"method"`
+	// URL is the address without the values of the query.
+	URL string `json:"url"`
+	// Status is the HTTP status code, or zero if no response arrived.
+	Status int `json:"status"`
+	// Error describes any failure while sending the request or reading the response.
+	Error string `json:"error"`
+	// DurationMs is the elapsed request time in milliseconds.
+	DurationMs int64 `json:"durationMs"`
+	// CreatedAt records when the request was logged before sending.
+	CreatedAt time.Time `json:"createdAt"`
+	// FinishedAt is null while the request is under way, or if the server stopped meanwhile.
+	FinishedAt *time.Time `json:"finishedAt" extensions:"x-nullable"`
+} // @name CredentialUse
+
+// ToCredentialUse converts the use of the record with the title.
+func ToCredentialUse(use *db.CredentialUse, title string) *CredentialUse {
+	return &CredentialUse{
+		ID: use.ID, UserID: use.UserID, TableUID: use.TableUID, RecordUID: use.RecordUID, Title: title, Method: use.Method, URL: use.URL,
+		Status: use.Status, Error: use.Error, DurationMs: use.DurationMs, CreatedAt: use.CreatedAt, FinishedAt: use.FinishedAt,
+	}
+}
+
+type ListCredentialUsesResp struct {
+	// Items are the credential uses on this page, newest first.
+	Items []*CredentialUse `json:"items"`
+	// NextCursor is the cursor of the next page, 0 if there is none.
+	NextCursor int64 `json:"nextCursor"`
+} // @name ListCredentialUsesResp
 
 // ToCredential converts the credential, secrets are the names of the saved secret fields.
 func ToCredential(c *db.Credential, secrets []string) *Credential {

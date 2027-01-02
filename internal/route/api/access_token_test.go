@@ -366,7 +366,6 @@ func TestRequiredScope(t *testing.T) {
 		{http.MethodHead, "/_/projects/prj/events/evt_prj_1", db.AccessTokenScopeEvents},
 		{http.MethodPost, "/_/projects/prj/events", db.AccessTokenScopeWrite},
 		{http.MethodGet, "/_/projects/prj/events/evt_prj_1/x", db.AccessTokenScopeRead},
-		{http.MethodGet, "/_/projects/prj/webhooks", db.AccessTokenScopeRead},
 		{http.MethodPost, "/_/mcp", ""},
 		{http.MethodDelete, "/_/mcp", ""},
 		{http.MethodPost, "/_/mcp/x", db.AccessTokenScopeWrite},

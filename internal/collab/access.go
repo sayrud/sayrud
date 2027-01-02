@@ -75,6 +75,10 @@ func (c *Client) currentRole(ctx context.Context, gormDB *gorm.DB) (db.ProjectRo
 		return "", errAccessDenied
 	}
 
+	if c.personal() {
+		return "", nil
+	}
+
 	project, err := db.NewProjectsStore(gormDB).GetByID(ctx, c.project.ID)
 	if err != nil {
 		return "", err
