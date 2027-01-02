@@ -46,7 +46,7 @@ const listEl = ref<HTMLElement>()
 const composer = ref<InstanceType<typeof CommentComposer>>()
 
 const emptyDraft: CommentDraft = { text: '', mentions: [] }
-const draftKey = computed(() => auth.user ? `${auth.user.id}:${props.recordUid}` : undefined)
+const draftKey = computed(() => auth.user ? `${auth.user.id}:${store.activeTableUID}:${props.recordUid}` : undefined)
 const editing = shallowRef<{ id: number; draft: CommentDraft }>()
 // Replace drafts on edit so a response can clear just the version it submitted.
 const draft = computed<CommentDraft>({
@@ -160,7 +160,8 @@ onBeforeUnmount(() => {
 watch(() => store.commentsVersion, () => { if (draftKey.value) void load(props.recordUid) })
 
 const stopListening = store.onCommentChange((change) => {
-  if (change.recordUID !== props.recordUid) return
+  // The linked tables are followed as well, whose records may have the same UID.
+  if (change.tableUID !== store.activeTableUID || change.recordUID !== props.recordUid) return
   applyChange(change.action, change.comment)
   resolveNames([change.comment])
 })

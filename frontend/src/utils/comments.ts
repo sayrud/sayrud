@@ -29,7 +29,7 @@ export interface CommentDraft {
   replyTo?: RecordComment
 }
 
-/** The unsent comments keyed by user ID and record UID, kept while the page is open. */
+/** The unsent comments keyed by user ID, table UID and record UID, kept while the page is open. */
 export const commentDrafts = shallowReactive(new Map<string, CommentDraft>())
 
 /** A comment being sent with its Idempotency-Key. */

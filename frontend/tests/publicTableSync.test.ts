@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import ts from 'typescript'
+import { watch } from 'vue'
 
 import type { SyncReadApi, TableSnapshot } from '../src/api/bitable.ts'
 import type { ProjectSocket } from '../src/collab/socket.ts'
@@ -295,6 +296,59 @@ test('heartbeat detects a missing final notification without a later change or r
   await settle()
   assert.deepEqual(source.calls, ['snapshot', 'changesets:1'])
   sync.dispose()
+})
+
+test('waiting for the changes to be saved ends with them, with the table or after a while', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const start = async () => {
+    const socket = socketFixture()
+    let acknowledge: ((reply: unknown) => void) | undefined
+    let rev = 1
+    const { request } = socket.socket
+    Object.assign(socket.socket, {
+      request: (type: string, data: { signature: string }) => {
+        if (type !== 'USER_CHANGES') return request(type, data)
+        return new Promise((resolve) => { acknowledge = () => resolve({ type: 'ACCEPT_COMMIT', data: { rev: ++rev, signature: data.signature } }) })
+      },
+    })
+    const sync = new Sync(socket.socket, 'project', 'table', {}, sourceFixture().api)
+    await sync.start()
+    const save = () => {
+      let result = 'waiting'
+      sync.saved().then(() => { result = 'saved' }, (error: Error) => { result = error.message })
+      return async () => { await settle(); return result }
+    }
+    const change = (value: number) => sync.submit([{ command: 'SetRecord', actions: [{ action: 'record.set', recordUID: 'record', values: { field: value } }] }])
+    return { sync, save, change, acknowledge: () => acknowledge!(undefined) }
+  }
+
+  const first = await start()
+  assert.equal(await first.save()(), 'saved', 'there is nothing to save')
+  first.change(1)
+  first.change(2)
+  const result = first.save()
+  assert.equal(await result(), 'waiting')
+  first.acknowledge()
+  assert.equal(await result(), 'waiting', 'the second change comes after the first one')
+  // A table which is not shown is disposed by another watcher as soon as it is saved.
+  const stop = watch(first.sync.pendingCount, (n) => { if (!n) first.sync.dispose() }, { flush: 'sync' })
+  first.acknowledge()
+  assert.equal(await result(), 'saved')
+  stop()
+
+  const offline = await start()
+  offline.change(1)
+  const late = offline.save()
+  t.mock.timers.tick(14_000)
+  assert.equal(await late(), 'waiting')
+  t.mock.timers.tick(1_000)
+  assert.equal(await late(), 'collab.timeout')
+
+  const left = await start()
+  left.change(1)
+  const closed = left.save()
+  left.sync.dispose()
+  assert.equal(await closed(), 'collab.disconnected')
 })
 
 test('the comment counts are read again after resubscribing without overwriting the counts told meanwhile', async () => {

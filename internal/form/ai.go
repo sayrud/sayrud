@@ -14,7 +14,7 @@ type UpdateAISettings struct {
 	BaseURL string `json:"baseURL"`
 	// Model is the name of the model to call, it is required if enabled.
 	Model string `json:"model"`
-	// APIKey replaces the saved one, empty keeps the saved one.
+	// APIKey replaces the saved one, empty keeps the saved one unless BaseURL changes.
 	APIKey string `json:"apiKey,omitempty"`
 	// ClearAPIKey removes the saved API key, it is ignored if APIKey is given.
 	ClearAPIKey bool `json:"clearAPIKey,omitempty"`

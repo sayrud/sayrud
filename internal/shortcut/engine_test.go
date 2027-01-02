@@ -104,7 +104,7 @@ func TestEngine(t *testing.T) {
 	}
 	cell := func(recordUID string) interface{} {
 		t.Helper()
-		record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, recordUID)
+		record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, table.ID, recordUID)
 		require.NoError(t, err)
 		data := map[string]interface{}{}
 		require.NoError(t, json.Unmarshal(record.Data, &data))
@@ -193,7 +193,7 @@ func TestEngine(t *testing.T) {
 	list, err = jobs.ListByTableID(ctx, table.ID)
 	require.NoError(t, err)
 	require.Empty(t, list)
-	field, err := db.NewSLFieldsStore(gormDB).GetByUID(ctx, category)
+	field, err := db.NewSLFieldsStore(gormDB).GetByUID(ctx, table.ID, category)
 	require.NoError(t, err)
 	require.False(t, field.Shortcut.AutoUpdate)
 	metadata["options"] = append(metadata["options"].([]interface{}), map[string]interface{}{"uid": "optExtra", "name": "Extra", "color": 5})
@@ -217,7 +217,7 @@ func TestEngine(t *testing.T) {
 	list, err = jobs.ListByTableID(ctx, table.ID)
 	require.NoError(t, err)
 	require.Empty(t, list)
-	field, err = db.NewSLFieldsStore(gormDB).GetByUID(ctx, category)
+	field, err = db.NewSLFieldsStore(gormDB).GetByUID(ctx, table.ID, category)
 	require.NoError(t, err)
 	require.Nil(t, field.Shortcut)
 
@@ -238,13 +238,13 @@ func TestEngine(t *testing.T) {
 	_, err = engine.Run(ctx, project, table, &db.SLField{UID: amount}, RunScopeAll, nil)
 	require.NoError(t, err)
 	waitJobs(func(list []*db.SLShortcutJob) bool { return len(list) == 2 })
-	field, err = db.NewSLFieldsStore(gormDB).GetByUID(ctx, amount)
+	field, err = db.NewSLFieldsStore(gormDB).GetByUID(ctx, table.ID, amount)
 	require.NoError(t, err)
 	require.NotNil(t, field.Shortcut)
 
 	// Changing to a different type removes the shortcut along with its jobs.
 	commit("toNumber", collab.Action{Action: collab.ActionSetFieldType, FieldUID: amount, Field: &collab.FieldAttrs{Type: strPtr("number"), Metadata: map[string]interface{}{"format": "0"}}})
-	field, err = db.NewSLFieldsStore(gormDB).GetByUID(ctx, amount)
+	field, err = db.NewSLFieldsStore(gormDB).GetByUID(ctx, table.ID, amount)
 	require.NoError(t, err)
 	require.Nil(t, field.Shortcut)
 	list, err = jobs.ListByTableID(ctx, table.ID)

@@ -33,7 +33,7 @@ func newAttentionFixture(t *testing.T) *attentionFixture {
 
 func (f *attentionFixture) record(name string) *db.SLRecord {
 	f.t.Helper()
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, recordUID(name))
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.tasks.ID, recordUID(name))
 	require.NoError(f.t, err)
 	return record
 }
@@ -296,7 +296,7 @@ func TestAskRejected(t *testing.T) {
 	assert.Nil(t, f.stage())
 
 	// The workflows ask as well, also about the records which are not tasks.
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, recordUID("p1"))
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.people.ID, recordUID("p1"))
 	require.NoError(t, err)
 	question, err := f.hub.Ask(f.ctx, f.project, f.people, record, Origin{WorkflowID: 7}, "Ship it?", planInput())
 	require.NoError(t, err)

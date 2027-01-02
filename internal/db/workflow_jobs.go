@@ -39,6 +39,8 @@ type WorkflowJobsStore interface {
 	Suspend(ctx context.Context, job *WorkflowJob, opts SuspendWorkflowJobOptions) (bool, error)
 	// ListWaiting locks and returns the jobs waiting for something on the records.
 	ListWaiting(ctx context.Context, recordIDs []int64) ([]*WorkflowJob, error)
+	// ListWaitingRecordIDs returns the records of the table which any jobs are waiting for something on.
+	ListWaitingRecordIDs(ctx context.Context, slTableID int64) ([]int64, error)
 	// Resume puts the job back to pending if it still waits, with the outputs of the completed steps including the one it was waiting in.
 	Resume(ctx context.Context, jobID int64, state []byte) error
 	// Requeue reruns a failed job of the workflow with fresh attempts, skipping the completed steps; it returns nil if the job does not exist or has not failed.
@@ -253,6 +255,16 @@ func (db *workflowJobs) ListWaiting(ctx context.Context, recordIDs []int64) ([]*
 		return nil, errors.Wrap(err, "find")
 	}
 	return list, nil
+}
+
+func (db *workflowJobs) ListWaitingRecordIDs(ctx context.Context, slTableID int64) ([]int64, error) {
+	var ids []int64
+	if err := db.WithContext(ctx).Model(&WorkflowJob{}).Distinct("wait_record_id").
+		Where("status = ? AND EXISTS (SELECT 1 FROM sl_records r WHERE r.id = wait_record_id AND r.sl_table_id = ?)", WorkflowJobWaiting, slTableID).
+		Pluck("wait_record_id", &ids).Error; err != nil {
+		return nil, errors.Wrap(err, "pluck")
+	}
+	return ids, nil
 }
 
 func (db *workflowJobs) Resume(ctx context.Context, jobID int64, state []byte) error {

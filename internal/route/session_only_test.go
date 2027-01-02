@@ -233,7 +233,7 @@ func TestBotTokenIdempotentWrites(t *testing.T) {
 		response := f.send(true, http.MethodPost, comments, `{"body":"done"}`, "Idempotency-Key", "run-1-comment")
 		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	}
-	record, err := db.SLRecords.GetByUID(ctx, created.Data.UID)
+	record, err := db.SLRecords.GetByUID(ctx, table.ID, created.Data.UID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), record.CommentCount)
 

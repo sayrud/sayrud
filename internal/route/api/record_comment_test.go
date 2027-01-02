@@ -213,7 +213,7 @@ func TestRESTWritesRecordHistory(t *testing.T) {
 
 	var created struct{ Data dto.Record }
 	require.NoError(t, json.Unmarshal(send("POST", "/records", map[string]interface{}{"data": map[string]interface{}{f.field.UID: "a"}}), &created))
-	record, err := db.SLRecords.GetByUID(ctx, created.Data.UID)
+	record, err := db.SLRecords.GetByUID(ctx, f.table.ID, created.Data.UID)
 	require.NoError(t, err)
 	send("PUT", "/records/"+record.UID, map[string]interface{}{"data": map[string]interface{}{f.field.UID: "b"}})
 	assert.Equal(t, []db.SLRecordChangeKind{db.SLRecordChangeCreated, db.SLRecordChangeUpdated}, kinds(record.ID))
@@ -223,7 +223,7 @@ func TestRESTWritesRecordHistory(t *testing.T) {
 	var batch struct{ Data []dto.Record }
 	require.NoError(t, json.Unmarshal(send("POST", "/records/batch", map[string]interface{}{"data": []map[string]interface{}{{f.field.UID: "x"}, {f.field.UID: "y"}}}), &batch))
 	for _, item := range batch.Data {
-		r, err := db.SLRecords.GetByUID(ctx, item.UID)
+		r, err := db.SLRecords.GetByUID(ctx, f.table.ID, item.UID)
 		require.NoError(t, err)
 		assert.Equal(t, []db.SLRecordChangeKind{db.SLRecordChangeCreated}, kinds(r.ID), "a batch creation records only the creation")
 	}

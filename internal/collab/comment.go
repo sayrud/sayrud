@@ -417,12 +417,9 @@ func (b *Batch) CreateComment(table *db.SLTable, recordUID, body string) (*db.SL
 }
 
 func (b *Batch) createComment(table *db.SLTable, recordUID string, opts CommentOptions) (*db.SLRecordComment, error) {
-	record, err := db.NewSLRecordsStore(b.tx).GetByUID(b.ctx, recordUID)
+	record, err := db.NewSLRecordsStore(b.tx).GetByUID(b.ctx, table.ID, recordUID)
 	if err != nil {
 		return nil, err
-	}
-	if record.SLTableID != table.ID {
-		return nil, db.ErrSLRecordNotFound
 	}
 	notice, queued, err := b.hub.createComment(b.ctx, b.tx, b.events, b.project, table, record, b.origin, opts)
 	if err != nil {

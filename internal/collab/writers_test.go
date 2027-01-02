@@ -58,7 +58,7 @@ func (acceptingShortcuts) ShortcutsChanged(context.Context, *db.Project, *db.SLT
 
 func (f *writersFixture) data(uid string) map[string]interface{} {
 	f.t.Helper()
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, uid)
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.tasks.ID, uid)
 	require.NoError(f.t, err)
 	data := map[string]interface{}{}
 	require.NoError(f.t, json.Unmarshal(record.Data, &data))
@@ -101,7 +101,15 @@ func TestFieldWriters(t *testing.T) {
 		assert.ErrorIs(t, batch(Origin{UserID: f.bot.ID}, scopeField, "all"), ErrFieldNotWritable)
 		assert.ErrorIs(t, batch(Origin{WorkflowID: 7}, scopeField, "all"), ErrFieldNotWritable)
 		assert.ErrorIs(t, batch(Origin{UserID: ann.ID}, stageField, nil), ErrFieldNotWritable, "clearing is writing")
+		before, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.tasks.ID, uid)
+		require.NoError(t, err)
+		rev := f.rev(f.tasks)
 		require.NoError(t, batch(Origin{UserID: ann.ID}, stageField, "waiting"), "the same value is not a change")
+		after, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.tasks.ID, uid)
+		require.NoError(t, err)
+		assert.Equal(t, db.SLRecordWriter{WorkflowID: 7}, after.UpdatedBy())
+		assert.Equal(t, before.UpdatedAt, after.UpdatedAt)
+		assert.Equal(t, rev, f.rev(f.tasks), "there is nothing to reload")
 		assert.Equal(t, map[string]interface{}{taskTitle[:10]: "t1", scopeField: "read", stageField: "waiting"}, f.data(uid))
 	})
 
@@ -227,4 +235,36 @@ func TestSetFieldWriters(t *testing.T) {
 	require.NoError(t, f.as(ann, db.ProjectRoleManager, f.tasks, Action{Action: ActionSetFieldShortcut, FieldUID: stageField, Shortcut: shortcut}))
 	f.rejected(set(db.ProjectRoleManager, stageField, db.WriterBot), "field::writers_with_shortcut")
 	require.NoError(t, set(db.ProjectRoleManager, stageField, db.WriterHuman))
+}
+
+func (f *relationFixture) rev(table *db.SLTable) int64 {
+	f.t.Helper()
+	current, err := db.NewSLTablesStore(f.db).GetByID(f.ctx, table.ID)
+	require.NoError(f.t, err)
+	return current.Rev
+}
+
+// A transaction writing by two writers checks each of them, whoever comes first.
+func TestWritersOfOneTransaction(t *testing.T) {
+	f := newWritersFixture(t)
+	ann := f.human("ann")
+	change := func(origin Origin, field string) (Origin, []RecordEvent) {
+		record := &db.SLRecord{UID: recordUID("t1"), SLTableID: f.tasks.ID, Data: []byte(`{"` + field + `":"x"}`)}
+		return origin, []RecordEvent{{Kind: RecordUpdated, Record: record, Fields: []string{field}}}
+	}
+	for name, tc := range map[string]struct {
+		first, second string
+		err           error
+	}{
+		"each its own":           {stageField, scopeField, nil},
+		"the second the first's": {stageField, stageField, ErrFieldNotWritable},
+		"the first the second's": {scopeField, scopeField, ErrFieldNotWritable},
+	} {
+		events := newWriteEvents(f.project, f.tasks, Origin{})
+		origin, changes := change(Origin{UserID: f.bot.ID}, tc.first)
+		events.records(f.tasks, origin, changes)
+		origin, changes = change(Origin{UserID: ann.ID}, tc.second)
+		events.records(f.tasks, origin, changes)
+		assert.ErrorIs(t, f.hub.checkWriters(f.ctx, f.db, events), tc.err, name)
+	}
 }

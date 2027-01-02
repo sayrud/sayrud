@@ -1,4 +1,4 @@
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 
 import { syncApi, type SyncReadApi } from '@/api/bitable'
 import { t } from '@/i18n'
@@ -16,6 +16,8 @@ interface Inflight {
 type BufferEntry = { kind: 'remote'; changeset: Changeset } | { kind: 'own'; signature: string }
 
 const GAP_WAIT = 800
+/** The longest that saved waits for the server, the user sees a loading button meanwhile. */
+const SAVE_WAIT = 15_000
 
 function uuid(): string {
   if (crypto.randomUUID) return crypto.randomUUID()
@@ -182,6 +184,25 @@ export class TableSync {
     }
     this.updatePending()
     this.flush()
+  }
+
+  /** Resolves once the local changes are acknowledged by the server. Rejects if that takes too long, e.g. while offline, or if the sync is disposed before. */
+  saved(): Promise<void> {
+    if (this.idle) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      const finish = (error?: string) => {
+        stop()
+        clearTimeout(timer)
+        if (error) reject(new Error(error))
+        else resolve()
+      }
+      const stop = watch(this.pendingCount, (n) => {
+        if (!n) finish()
+      })
+      const timer = setTimeout(() => finish(t('collab.timeout')), SAVE_WAIT)
+      // A table which is not shown is disposed as soon as its changes are saved.
+      this.offs.push(() => finish(this.idle ? undefined : t('collab.disconnected')))
+    })
   }
 
   private async subscribe() {

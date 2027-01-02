@@ -61,6 +61,7 @@ export function newBaseStore(t: TestContext, data: Record<string, { fields: SLFi
       this.loading.value = false
     }
     submit(operations: Operation[]) { submitted.push(...operations) }
+    saved: () => Promise<void> = async () => {}
     dispose() { this.disposed = true }
   }
   const { useBaseStore: use } = loadModule<{ useBaseStore: typeof useBaseStore }>('../src/stores/base.ts', {

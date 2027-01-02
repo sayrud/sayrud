@@ -36,7 +36,7 @@ func TestComments(t *testing.T) {
 	members := db.NewProjectMembersStore(gormDB)
 	require.NoError(t, members.Set(ctx, project.ID, member.ID, db.ProjectRoleViewer))
 	require.NoError(t, members.Set(ctx, project.ID, bot.ID, db.ProjectRoleEditor))
-	record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, "recAAAAAAAAAAA")
+	record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, table.ID, "recAAAAAAAAAAA")
 	require.NoError(t, err)
 
 	conn := connectCluster(t, hub, project, table, member)

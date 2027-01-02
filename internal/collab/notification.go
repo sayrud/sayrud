@@ -97,8 +97,10 @@ func (h *Hub) notify(ctx context.Context, tx *gorm.DB, e *txEvents) error {
 		case p.record != nil && p.record.Kind != RecordDeleted:
 			err = c.recordWritten(p)
 		case p.typ == db.EventAttentionResolved:
-			err = c.questionResolved(p)
-		case p.comment != nil && p.typ != db.EventCommentDeleted:
+			err = c.closeComment(p.comment, db.NotificationAsked)
+		case p.typ == db.EventCommentDeleted:
+			err = c.closeComment(p.comment, db.NotificationMentioned)
+		case p.comment != nil:
 			err = c.commentWritten(p)
 		}
 		if err != nil {
@@ -135,10 +137,11 @@ func (c *noticeCollector) recordWritten(p *pendingEvent) error {
 	stage := db.TaskStage(textOf(p.record.Record.Data, stageField.UID))
 	switch {
 	case slices.Contains(waitingStages, stage):
-		c.addResponsible(db.NotificationWaiting, p, fields, p.record.Record, c.reportOf(p.record.Record), stage)
-		return nil
+		return c.addResponsible(db.NotificationWaiting, p, fields, p.record.Record, c.reportOf(p.record.Record), stage)
 	case stage == db.TaskStageEnded:
-		c.addResponsible(db.NotificationEnded, p, fields, p.record.Record, c.reportOf(p.record.Record), stage)
+		if err := c.addResponsible(db.NotificationEnded, p, fields, p.record.Record, c.reportOf(p.record.Record), stage); err != nil {
+			return err
+		}
 	}
 	if created {
 		return nil
@@ -162,6 +165,12 @@ func (c *noticeCollector) commentWritten(p *pendingEvent) error {
 	for _, id := range newlyMentioned(p.comment.Mentions, p.previous, author) {
 		c.add(id, db.NotificationMentioned, p, record, p.comment, "")
 	}
+	// The ones no longer mentioned after an edit have nothing to read.
+	for _, id := range newlyMentioned(p.previous, p.comment.Mentions, db.SLRecordWriter{}) {
+		if err := c.close(db.CloseNotificationsOptions{UserID: id, CommentID: p.comment.ID, Types: []db.NotificationType{db.NotificationMentioned}}); err != nil {
+			return err
+		}
+	}
 	if p.typ != db.EventCommentCreated {
 		return nil
 	}
@@ -174,7 +183,9 @@ func (c *noticeCollector) commentWritten(p *pendingEvent) error {
 			if err != nil {
 				return err
 			}
-			c.addResponsible(db.NotificationAsked, p, fields, record, p.comment, "")
+			if err := c.addResponsible(db.NotificationAsked, p, fields, record, p.comment, ""); err != nil {
+				return err
+			}
 		}
 	}
 	if author.UserID == 0 {
@@ -184,9 +195,10 @@ func (c *noticeCollector) commentWritten(p *pendingEvent) error {
 	return c.close(db.CloseNotificationsOptions{UserID: author.UserID, SLRecordID: p.comment.SLRecordID, Informational: true})
 }
 
-func (c *noticeCollector) questionResolved(p *pendingEvent) error {
-	c.remove(func(n *db.Notification) bool { return n.CommentID == p.comment.ID && n.Type == db.NotificationAsked })
-	return c.close(db.CloseNotificationsOptions{CommentID: p.comment.ID, Types: []db.NotificationType{db.NotificationAsked}})
+// closeComment closes the notifications of the type about the comment, also the ones opened by the same transaction.
+func (c *noticeCollector) closeComment(comment *db.SLRecordComment, typ db.NotificationType) error {
+	c.remove(func(n *db.Notification) bool { return n.CommentID == comment.ID && n.Type == typ })
+	return c.close(db.CloseNotificationsOptions{CommentID: comment.ID, Types: []db.NotificationType{typ}})
 }
 
 // add opens a notification for the user, the writer is never told of its own.
@@ -217,15 +229,15 @@ func (c *noticeCollector) add(userID int64, typ db.NotificationType, p *pendingE
 }
 
 // addResponsible opens a notification for who the task is for.
-func (c *noticeCollector) addResponsible(typ db.NotificationType, p *pendingEvent, fields db.SLFieldList, record *db.SLRecord, comment *db.SLRecordComment, stage db.TaskStage) {
+func (c *noticeCollector) addResponsible(typ db.NotificationType, p *pendingEvent, fields db.SLFieldList, record *db.SLRecord, comment *db.SLRecordComment, stage db.TaskStage) error {
 	directory, err := c.events.directoryOf(c.ctx, c.tx)
 	if err != nil {
-		// It fails again in open, which returns the error.
-		return
+		return err
 	}
 	for _, id := range taskOwners(directory, fields, record) {
 		c.add(id, typ, p, record, comment, stage)
 	}
+	return nil
 }
 
 // taskOwners returns the people the task of the record is for: the requesters, or else the watchers, or else who created the record.

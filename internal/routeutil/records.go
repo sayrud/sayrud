@@ -163,6 +163,10 @@ func (d *Directory) linkedRecord(field *db.SLField, uid string, value interface{
 		return nil, nil
 	}
 	t := d.records.tables[db.RelationOf(field).TableUID]
+	if t == nil {
+		// The field is not a relation.
+		return nil, nil
+	}
 	return t, t.records[uid]
 }
 

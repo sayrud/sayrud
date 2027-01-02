@@ -95,10 +95,11 @@ func (f *relationFixture) relate(table *db.SLTable, fieldUID, label string, targ
 	return f.peer(fieldUID)
 }
 
+// field returns the field of any of the tables.
 func (f *relationFixture) field(uid string) *db.SLField {
 	f.t.Helper()
-	field, err := db.NewSLFieldsStore(f.db).GetByUID(f.ctx, uid)
-	require.NoError(f.t, err)
+	field := &db.SLField{}
+	require.NoError(f.t, f.db.Where("uid = ?", uid).First(field).Error)
 	return field
 }
 
@@ -306,7 +307,7 @@ func TestRelationOfWritePaths(t *testing.T) {
 		require.NotEmpty(t, changes)
 		assert.Equal(t, peer.UID, changes[0].FieldUID)
 		assert.Equal(t, origin.Writer(), changes[0].Writer())
-		person, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, recordUID("p1"))
+		person, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.people.ID, recordUID("p1"))
 		require.NoError(t, err)
 		assert.Equal(t, origin.Writer(), person.UpdatedBy())
 		assert.Equal(t, []string{"Tasks created", "People updated", "People updated"}, hooks.take(), "the workflows of the linked table are triggered")
@@ -321,7 +322,7 @@ func TestRelationOfWritePaths(t *testing.T) {
 			}); err != nil {
 				return err
 			}
-			record, err := db.NewSLRecordsStore(b.Tx()).GetByUID(f.ctx, recordUID("p3"))
+			record, err := db.NewSLRecordsStore(b.Tx()).GetByUID(f.ctx, f.people.ID, recordUID("p3"))
 			if err != nil {
 				return err
 			}
@@ -343,7 +344,7 @@ func TestRelationOfWritePaths(t *testing.T) {
 		added, err := f.hub.Import(f.ctx, f.project, f.tasks, ImportOptions{Rows: rows, Columns: []ImportColumn{{Index: 0, FieldUID: uid}}, Origin: origin})
 		require.NoError(t, err)
 		assert.Equal(t, 900, added)
-		person, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, recordUID("p3"))
+		person, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.people.ID, recordUID("p3"))
 		require.NoError(t, err)
 		assert.Len(t, linksOf(person.Data, peer.UID), 901)
 		assert.Equal(t, before+1, rev(f.people), "the linked record is written once")
@@ -445,7 +446,7 @@ func TestRelationFieldChanges(t *testing.T) {
 	set(map[string]interface{}{"twoWay": true})
 	f.set(f.tasks, "t1", uid, "p2", "p1")
 	f.commit(f.tasks, Action{Action: ActionSetFieldType, FieldUID: uid, Field: &FieldAttrs{Type: &text}})
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, recordUID("t1"))
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.tasks.ID, recordUID("t1"))
 	require.NoError(t, err)
 	assert.Contains(t, string(record.Data), `"p2, p1"`)
 	assert.False(t, db.RelationOf(f.field(second.UID)).TwoWay)
@@ -585,4 +586,58 @@ func TestRelationAddedWhileWaiting(t *testing.T) {
 	assert.ErrorIs(t, <-locked, errRelationsChanged, "the table linking to it is not locked yet")
 	require.NoError(t, <-done)
 	assert.Equal(t, map[string]string{"t1": "p2"}, f.links(f.tasks, uid), "the deletion starts over and removes the new link")
+}
+
+func TestPeerKeepsOrder(t *testing.T) {
+	f := newRelationFixture(t)
+	uid := "fldPeople0"
+	for _, name := range []string{"t4", "t5"} {
+		f.commit(f.tasks, Action{Action: ActionAddRecord, RecordUID: recordUID(name), Values: map[string]interface{}{taskTitle[:10]: name}})
+	}
+	peer := f.relate(f.tasks, uid, "People", f.people, map[string]interface{}{"twoWay": true})
+	// t2 is linked to p2 first.
+	f.set(f.people, "p2", peer.UID, "t2")
+	f.set(f.people, "p1", peer.UID, "t3", "t2", "t1")
+	f.set(f.people, "p3", peer.UID, "t5", "t4")
+	require.Equal(t, "p2 p1", f.links(f.tasks, uid)["t2"])
+
+	rev := f.rev(f.people)
+	f.commit(f.tasks, Action{Action: ActionSetField, FieldUID: uid, Field: &FieldAttrs{Metadata: map[string]interface{}{"tableUID": f.people.UID, "multiple": false, "twoWay": true}}})
+	assert.Equal(t, map[string]string{"p1": "t3 t1", "p2": "t2", "p3": "t5 t4"}, f.links(f.people, peer.UID), "the people have put them in order")
+	changesets, err := db.NewSLChangesetsStore(f.db).ListSince(f.ctx, f.people.ID, rev, 10)
+	require.NoError(t, err)
+	require.Len(t, changesets, 1)
+	assert.Contains(t, string(changesets[0].Operations), recordUID("p1"))
+	assert.NotContains(t, string(changesets[0].Operations), recordUID("p3"), "its links are the same")
+}
+
+// An older record or field of another table has the same UID, which the clients choose.
+func TestUIDsOfOtherTables(t *testing.T) {
+	f := newAttentionFixture(t)
+	const name = "x1"
+	f.commit(f.people, Action{Action: ActionAddRecord, RecordUID: recordUID(name), Values: map[string]interface{}{personTitle[:10]: name}})
+	f.commit(f.tasks, Action{Action: ActionAddRecord, RecordUID: recordUID(name), Values: map[string]interface{}{taskTitle[:10]: name}})
+	_, err := f.reportAs(Origin{UserID: f.bot.ID}, f.tasks, name, "ready", db.CommentReport{Status: db.ReportReady})
+	require.NoError(t, err)
+	assert.Equal(t, "optReview", f.task(name)[db.FieldRoleStage])
+
+	// The task goes back to its stage after the question.
+	question, err := f.hub.Ask(f.ctx, f.project, f.tasks, f.record(name), Origin{UserID: f.bot.ID}, "Merge it?", planInput())
+	require.NoError(t, err)
+	assert.Equal(t, "optAnswer", f.task(name)[db.FieldRoleStage])
+	_, err = f.hub.Answer(f.ctx, f.project, f.tasks, f.record(name), Origin{UserID: f.ann.ID}, db.CommentAnswers{AttentionID: question.ID, OptionIDs: []string{"a"}})
+	require.NoError(t, err)
+	assert.Equal(t, "optReview", f.task(name)[db.FieldRoleStage])
+
+	// The peer field follows, although another table has an older field with its UID.
+	twin, err := db.NewSLTablesStore(f.db).Create(f.ctx, f.project.ID, db.CreateSLTableOptions{Name: "Twin"})
+	require.NoError(t, err)
+	field, err := db.NewSLFieldsStore(f.db).Create(f.ctx, db.CreateSLFieldOptions{SLTableID: twin.ID, Label: "Older", Type: db.TextFieldType})
+	require.NoError(t, err)
+	peer := f.relate(f.tasks, "fldPeople0", "People", f.people, map[string]interface{}{"twoWay": true})
+	require.NoError(t, f.db.Model(field).Update("uid", peer.UID).Error)
+	f.commit(f.tasks, Action{Action: ActionSetField, FieldUID: "fldPeople0", Field: &FieldAttrs{Metadata: map[string]interface{}{"tableUID": f.people.UID}}})
+	detached, err := db.NewSLFieldsStore(f.db).GetByUID(f.ctx, f.people.ID, peer.UID)
+	require.NoError(t, err)
+	assert.False(t, db.RelationOf(detached).TwoWay)
 }

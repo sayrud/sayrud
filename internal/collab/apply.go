@@ -434,7 +434,7 @@ func (a *applier) addField(action Action) (*Action, error) {
 	var writers db.FieldWriters
 	if len(action.Field.Writers) > 0 {
 		var err error
-		if writers, err = fieldWriters(action.Field.Writers, action.Field.Shortcut != nil); err != nil {
+		if writers, err = FieldWriters(action.Field.Writers, action.Field.Shortcut != nil); err != nil {
 			return nil, err
 		}
 	}

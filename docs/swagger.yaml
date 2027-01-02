@@ -5109,7 +5109,8 @@ definitions:
         - anthropic_messages
         type: string
       apiKey:
-        description: APIKey replaces the saved one, empty keeps the saved one.
+        description: APIKey replaces the saved one, empty keeps the saved one unless
+          BaseURL changes.
         type: string
       baseURL:
         description: BaseURL is the API root including the version, e.g. https://api.openai.com/v1.
@@ -5287,7 +5288,8 @@ definitions:
       host:
         type: string
       password:
-        description: Password replaces the saved one, empty keeps the saved one.
+        description: Password replaces the saved one, empty keeps the saved one unless
+          Host changes.
         type: string
       port:
         type: integer
@@ -6878,7 +6880,8 @@ paths:
       consumes:
       - application/json
       description: Requires the admin. The API key is encrypted by auth.secret_key,
-        empty keeps the saved one. It updates the global AI model configuration immediately.
+        empty keeps the saved one unless the API URL changes. It updates the global
+        AI model configuration immediately.
       operationId: updateAdminAISettings
       parameters:
       - description: AI model settings
@@ -6914,7 +6917,8 @@ paths:
       consumes:
       - application/json
       description: Requires the admin. Send a short message to the unsaved model,
-        the saved API key is used if it is not given.
+        the saved API key is used if it is not given and the API URL is the saved
+        one.
       operationId: testAdminAISettings
       parameters:
       - description: AI model settings to test
@@ -7926,7 +7930,7 @@ paths:
       - application/json
       description: Requires the admin. The SMTP server sends the notifications of
         the users. The password is encrypted by auth.secret_key, empty keeps the saved
-        one.
+        one unless the host changes.
       operationId: updateAdminMailSettings
       parameters:
       - description: Mail settings
@@ -7962,7 +7966,8 @@ paths:
       consumes:
       - application/json
       description: Requires the admin. Send a test email to the address of the admin
-        with the unsaved settings, the saved password is used if it is not given.
+        with the unsaved settings, the saved password is used if it is not given and
+        the host is the saved one.
       operationId: testAdminMailSettings
       parameters:
       - description: Mail settings to test

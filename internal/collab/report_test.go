@@ -45,7 +45,7 @@ func (f *writersFixture) report(status db.ReportStatus, body string) (*Comment, 
 
 func (f *writersFixture) reportAs(origin Origin, table *db.SLTable, name, body string, report db.CommentReport) (*Comment, error) {
 	f.t.Helper()
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, recordUID(name))
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, table.ID, recordUID(name))
 	require.NoError(f.t, err)
 	return f.hub.CreateReport(f.ctx, f.project, table, record, origin, body, report)
 }
@@ -101,7 +101,7 @@ func TestReport(t *testing.T) {
 	assert.Equal(t, map[db.FieldRole]interface{}{db.FieldRoleStage: "optWorking", db.FieldRoleReport: "again"}, f.task("t1"), "a resumed task has no outcome")
 
 	// The report is kept as it is, but it can be deleted.
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, recordUID("t1"))
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.tasks.ID, recordUID("t1"))
 	require.NoError(t, err)
 	_, err = f.hub.UpdateComment(f.ctx, f.project, f.tasks, record, Origin{UserID: f.bot.ID}, comment.ID, "edited")
 	assert.ErrorIs(t, err, ErrCommentNotEditable)

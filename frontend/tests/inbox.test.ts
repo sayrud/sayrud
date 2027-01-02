@@ -236,6 +236,7 @@ function openDrawer(t: TestContext, answer: (...args: unknown[]) => Promise<unkn
       },
     },
     '@/stores/inbox': {
+      keyOf: (record: InboxRecord) => `${record.tableUID}/${record.recordUID}`,
       useInboxStore: () => Object.assign(inbox, {
         refresh: async () => void inbox.refreshed++,
         done: async (record?: InboxItem) => { inbox.marked.push(record?.recordUID); throw new Error('offline') },
@@ -268,6 +269,12 @@ test('the drawer reads the notifications page by page and again when they change
   assert.deepEqual(lists.splice(0), ['all 2+20'])
   await respond(page(['b', 'c'], 3))
   assert.deepEqual(shown(), ['a', 'b', 'c'], 'a record moved to the next page is shown once')
+
+  // Another table may have a record with the same UID.
+  drawer.more()
+  assert.deepEqual(lists.splice(0), ['all 3+20'])
+  await respond({ ...page(['a'], 4), items: [{ ...item('a'), tableUID: 'other' }] })
+  assert.deepEqual(shown(), ['a', 'b', 'c', 'a'])
 
   inbox.version++
   await nextTick()

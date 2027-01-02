@@ -30,9 +30,9 @@ type SLRecordsStore interface {
 	// GetByID returns the record with the given ID.
 	// It returns ErrSLRecordNotFound if the record does not exist.
 	GetByID(ctx context.Context, slRecordID int64) (*SLRecord, error)
-	// GetByUID returns the record with the given UID.
+	// GetByUID returns the record of the table with the given UID, which another table may have as well.
 	// It returns ErrSLRecordNotFound if the record does not exist.
-	GetByUID(ctx context.Context, slRecordUID string) (*SLRecord, error)
+	GetByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error)
 	// GetDeletedByUID returns the record of the table with the given UID as it was when last deleted.
 	// It returns ErrSLRecordNotFound if no such record has been deleted.
 	GetDeletedByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error)
@@ -184,8 +184,8 @@ func (db *slRecords) GetByID(ctx context.Context, slRecordID int64) (*SLRecord, 
 	return db.getBy(ctx, "id = ?", slRecordID)
 }
 
-func (db *slRecords) GetByUID(ctx context.Context, slRecordUID string) (*SLRecord, error) {
-	return db.getBy(ctx, "uid = ?", slRecordUID)
+func (db *slRecords) GetByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error) {
+	return db.getBy(ctx, "sl_table_id = ? AND uid = ?", slTableID, slRecordUID)
 }
 
 func (db *slRecords) GetDeletedByUID(ctx context.Context, slTableID int64, slRecordUID string) (*SLRecord, error) {

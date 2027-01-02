@@ -104,12 +104,9 @@ func (h *Hub) batchComment(ctx context.Context, project *db.Project, table *db.S
 // lockRecord locks the record of the table, so that its comments are written one after another.
 func (b *Batch) lockRecord(table *db.SLTable, recordUID string) (*db.SLRecord, error) {
 	records := db.NewSLRecordsStore(b.tx)
-	record, err := records.GetByUID(b.ctx, recordUID)
+	record, err := records.GetByUID(b.ctx, table.ID, recordUID)
 	if err != nil {
 		return nil, err
-	}
-	if record.SLTableID != table.ID {
-		return nil, db.ErrSLRecordNotFound
 	}
 	return records.Lock(b.ctx, record.ID)
 }
@@ -338,7 +335,7 @@ func (b *Batch) setStage(table *db.SLTable, recordUID string, origin Origin, sta
 // resumeTask puts the task back to the stage before the closed question. The people can not write the stage, so it is written as the one asking, or as the
 // server if it no longer exists.
 func (b *Batch) resumeTask(table *db.SLTable, recordUID string, question *db.SLRecordComment, stage db.TaskStage) error {
-	record, err := db.NewSLRecordsStore(b.tx).GetByUID(b.ctx, recordUID)
+	record, err := db.NewSLRecordsStore(b.tx).GetByUID(b.ctx, table.ID, recordUID)
 	if err != nil {
 		return err
 	}

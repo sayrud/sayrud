@@ -20,6 +20,7 @@ test('the metrics start with the table shown and follow the filters', async (t) 
   const module = { exports: {} as { default?: { setup: (props: object, context: object) => unknown } } }
   const requests: unknown[][] = []
   const answers: ((data: ProjectTaskMetrics) => void)[] = []
+  const named: number[][] = []
   const visible = vue.ref(true)
   const dependencies: Record<string, unknown> = {
     vue: { ...vue, useModel: () => visible },
@@ -27,7 +28,7 @@ test('the metrics start with the table shown and follow the filters', async (t) 
     '@arco-design/web-vue': { Message: { error: assert.fail } },
     'vue-i18n': { useI18n: () => ({ t: (key: string, args?: object) => (args ? `${key} ${JSON.stringify(args)}` : key), locale: vue.ref('en') }) },
     '@/api/taskMetrics': { taskMetricsApi: { project: (...args: unknown[]) => (requests.push(args), new Promise((resolve) => answers.push(resolve))) } },
-    '@/stores/base': { useBaseStore: () => ({ project: { uid: 'prj' }, activeTableUID: 'tblTasks' }) },
+    '@/stores/base': { useBaseStore: () => ({ project: { uid: 'prj' }, activeTableUID: 'tblTasks', resolveWriters: async (users: number[]) => void named.push(users) }) },
     '@/utils/duration': duration,
   }
   new Function('require', 'module', 'exports', compiled)((id: string) => dependencies[id] ?? (id.endsWith('.vue') ? {} : require(id)), module, module.exports)
@@ -59,4 +60,5 @@ test('the metrics start with the table shown and follow the filters', async (t) 
   assert.equal(drawer.nothing.value, false, 'an earlier answer does not replace a later one')
   assert.match(drawer.tiles.value[1]!.before, /"n":12,"value":"75%"|^75%$/)
   assert.deepEqual(drawer.groups.value[1]!.rows.map((r) => r.userId), [4, 0])
+  assert.deepEqual(named, [[4], [4, 0]], 'the agents may have left the project')
 })

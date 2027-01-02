@@ -45,6 +45,11 @@ func mailSettingsOf(f form.UpdateMailSettings) *db.MailSettings {
 	return &s
 }
 
+// keepsPassword reports whether the saved password is kept with the new settings. It is never sent to another server than the one it was given for.
+func keepsPassword(saved, s *db.MailSettings, f form.UpdateMailSettings) bool {
+	return !f.ClearPassword && s.Host == saved.Host
+}
+
 // GetMailSettings
 // @Summary Get the mail settings
 // @Tags Admin - Mail
@@ -67,7 +72,7 @@ func (adminRoute) GetMailSettings(ctx context.Context) error {
 // UpdateMailSettings
 // @Summary Update the mail settings
 // @Tags Admin - Mail
-// @Description Requires the admin. The SMTP server sends the notifications of the users. The password is encrypted by auth.secret_key, empty keeps the saved one.
+// @Description Requires the admin. The SMTP server sends the notifications of the users. The password is encrypted by auth.secret_key, empty keeps the saved one unless the host changes.
 // @Accept json
 // @Produce json
 // @Param data body form.UpdateMailSettings true "Mail settings"
@@ -97,7 +102,7 @@ func (adminRoute) UpdateMailSettings(ctx context.Context, f form.UpdateMailSetti
 			logrus.WithContext(c).WithError(err).Error("Failed to seal the password")
 			return ctx.ApiServerError()
 		}
-	case !f.ClearPassword:
+	case keepsPassword(saved, s, f):
 		s.SealedPassword = saved.SealedPassword
 	}
 	if err := db.Settings.SaveMail(c, *s); err != nil {
@@ -110,7 +115,7 @@ func (adminRoute) UpdateMailSettings(ctx context.Context, f form.UpdateMailSetti
 // TestMailSettings
 // @Summary Test the mail settings
 // @Tags Admin - Mail
-// @Description Requires the admin. Send a test email to the address of the admin with the unsaved settings, the saved password is used if it is not given.
+// @Description Requires the admin. Send a test email to the address of the admin with the unsaved settings, the saved password is used if it is not given and the host is the saved one.
 // @Accept json
 // @Produce json
 // @Param data body form.UpdateMailSettings true "Mail settings to test"
@@ -128,13 +133,15 @@ func (adminRoute) TestMailSettings(ctx context.Context, user *db.User, f form.Up
 		return ctx.ApiErrorFrom(http.StatusBadRequest, err)
 	}
 	password := f.Password
-	if password == "" && !f.ClearPassword {
+	if password == "" {
 		saved, err := db.Settings.GetMail(c)
 		if err != nil {
 			logrus.WithContext(c).WithError(err).Error("Failed to get mail settings")
 			return ctx.ApiServerError()
 		}
-		password, _ = notify.OpenPassword(saved.SealedPassword)
+		if keepsPassword(saved, s, f) {
+			password, _ = notify.OpenPassword(saved.SealedPassword)
+		}
 	}
 	if err := notify.SendMail(c, db.Settings, s, password, workflow.Mail{
 		To: []string{user.Email}, Subject: ctx.Tr("credential::test_subject"), Content: ctx.Tr("credential::test_content"),

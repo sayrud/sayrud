@@ -728,17 +728,9 @@ export const useBaseStore = defineStore('base', () => {
     })
   }
 
-  /** Resolves once the local changes of the table are acknowledged, e.g. before the server reads the fields of a new table. */
-  function tableSaved(tableUID: string) {
-    const sync = syncs.get(tableUID)
-    return new Promise<void>((resolve) => {
-      if (!sync || sync.idle) return resolve()
-      const stop = watch(sync.pendingCount, (n) => {
-        if (n) return
-        stop()
-        resolve()
-      })
-    })
+  /** Resolves once the local changes of the table are acknowledged, e.g. before the server reads the fields of a new table. Rejects like TableSync.saved. */
+  async function tableSaved(tableUID: string) {
+    await syncs.get(tableUID)?.saved()
   }
 
   function submit(operations: Operation[], sync = activeSync.value) {
@@ -943,11 +935,14 @@ export const useBaseStore = defineStore('base', () => {
         field: { label, metadata: input.metadata as unknown as Record<string, unknown> | undefined },
       })
     }
-    if (input.writers) actions.push({ action: 'field.set', fieldUID, field: { writers: input.writers } })
-    if (input.shortcut !== undefined && JSON.stringify(input.shortcut) !== JSON.stringify(old.shortcut ?? null)) {
-      // The server validates the shortcut against the new type, so it is set after changing the type.
-      actions.push({ action: 'field.setShortcut', fieldUID, ...(input.shortcut && { shortcut: input.shortcut }) })
-    }
+    const writers: Action[] = input.writers ? [{ action: 'field.set', fieldUID, field: { writers: input.writers } }] : []
+    // The server validates the shortcut against the new type, so it is set after changing the type.
+    const shortcut: Action[] =
+      input.shortcut !== undefined && JSON.stringify(input.shortcut) !== JSON.stringify(old.shortcut ?? null)
+        ? [{ action: 'field.setShortcut', fieldUID, ...(input.shortcut && { shortcut: input.shortcut }) }]
+        : []
+    // The people have to be among the writers as long as there is a shortcut.
+    actions.push(...(input.shortcut ? [...writers, ...shortcut] : [...shortcut, ...writers]))
     submit([op(typeChanged ? 'SetFieldType' : 'SetFieldAttr', actions)])
     return fields.value.find((f) => f.uid === fieldUID) ?? null
   }

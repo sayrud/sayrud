@@ -306,11 +306,12 @@ func prepareHTTPCredential(data map[string]interface{}, secrets map[string]strin
 		return err
 	}
 	data["hosts"] = strings.Join(hosts, "\n")
-	if name := Text(data["header"]); name != "" && (!headerNamePattern.MatchString(name) || name != "Authorization" && slices.Contains(proxyHeaders, http.CanonicalHeaderKey(name))) {
+	name := http.CanonicalHeaderKey(Text(data["header"]))
+	if name != "" && (!headerNamePattern.MatchString(name) || name != "Authorization" && slices.Contains(proxyHeaders, name)) {
 		return i18n.Errorf("credential::invalid_field", "header")
 	}
 	for k, v := range secrets {
-		if secrets[k] = strings.TrimSpace(v); strings.ContainsAny(secrets[k], "\r\n\x00") {
+		if strings.ContainsAny(v, "\r\n\x00") {
 			return i18n.Errorf("credential::invalid_field", k)
 		}
 	}
@@ -330,6 +331,9 @@ func parseHosts(text string) ([]string, error) {
 			return nil, i18n.Errorf("credential::invalid_host", item)
 		}
 		hosts = append(hosts, normalized...)
+	}
+	if hosts = lo.Uniq(hosts); len(hosts) > manifest.MaxHosts {
+		return nil, i18n.Errorf("credential::too_many_hosts", manifest.MaxHosts)
 	}
 	return manifest.NormalizeHosts(hosts)
 }

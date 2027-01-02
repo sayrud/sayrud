@@ -225,19 +225,17 @@ func (b *Batch) CreateRecordWithDefaults(table *db.SLTable, data map[string]inte
 	return b.CreateRecord(table, data)
 }
 
-// UpdateRecord re-reads the record in the transaction and replaces its values, it returns db.ErrSLRecordNotFound if the record does not belong to the table.
+// UpdateRecord re-reads the record in the transaction and replaces its values, nothing is written if they are the same. It returns db.ErrSLRecordNotFound if the
+// record does not belong to the table.
 func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(current map[string]interface{}) map[string]interface{}) (*db.SLRecord, error) {
 	bt, err := b.table(table)
 	if err != nil {
 		return nil, err
 	}
 	store := db.NewSLRecordsStore(b.tx)
-	record, err := store.GetByUID(b.ctx, recordUID)
+	record, err := store.GetByUID(b.ctx, table.ID, recordUID)
 	if err != nil {
 		return nil, err
-	}
-	if record.SLTableID != table.ID {
-		return nil, db.ErrSLRecordNotFound
 	}
 
 	current := map[string]interface{}{}
@@ -247,6 +245,10 @@ func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(cu
 		return nil, err
 	}
 	changed := changedKeys(record.Data, raw)
+	if len(changed) == 0 {
+		// The record keeps who changed it last, and when.
+		return record, nil
+	}
 	if err := store.Update(b.ctx, record.ID, raw, b.writer); err != nil {
 		return nil, errors.Wrap(err, "update record")
 	}

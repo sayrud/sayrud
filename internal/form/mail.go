@@ -12,7 +12,7 @@ type UpdateMailSettings struct {
 	Security string `json:"security" enums:"tls,starttls,none"`
 	// Username is the account used for SMTP authentication.
 	Username string `json:"username"`
-	// Password replaces the saved one, empty keeps the saved one.
+	// Password replaces the saved one, empty keeps the saved one unless Host changes.
 	Password string `json:"password,omitempty"`
 	// ClearPassword removes the saved password, it is ignored if Password is given.
 	ClearPassword bool `json:"clearPassword,omitempty"`

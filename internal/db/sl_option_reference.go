@@ -137,55 +137,8 @@ func PrepareSelectMetadata(ctx context.Context, tx *gorm.DB, tableID int64, uid 
 		}
 	}
 
-	// Walk both source and local condition dependencies, rejecting circular option references.
-	seen := map[string]bool{}
-	var visit func(string) error
-	visit = func(next string) error {
-		if next == uid {
-			return ErrOptionReference
-		}
-		if seen[next] {
-			return nil
-		}
-
-		seen[next] = true
-		f, err := NewSLFieldsStore(tx).GetByUID(ctx, next)
-		if err != nil {
-			return err
-		}
-
-		md, _ := f.Metadata.Data().(map[string]interface{})
-		r, err := ReadOptionReference(md)
-		if err != nil {
-			return err
-		}
-		if r == nil {
-			return nil
-		}
-
-		if err := visit(r.FieldUID); err != nil {
-			return err
-		}
-		for _, c := range r.Conditions {
-			if c.ValueFieldUID != "" {
-				if err := visit(c.ValueFieldUID); err != nil {
-					return err
-				}
-			}
-		}
-
-		return nil
-	}
-
-	if err := visit(ref.FieldUID); err != nil {
+	if err := checkOptionCycle(ctx, tx, tableID, uid, ref); err != nil {
 		return err
-	}
-	for _, c := range ref.Conditions {
-		if c.ValueFieldUID != "" {
-			if err := visit(c.ValueFieldUID); err != nil {
-				return err
-			}
-		}
 	}
 
 	md, _ := source.Metadata.Data().(map[string]interface{})
@@ -199,6 +152,60 @@ func PrepareSelectMetadata(ctx context.Context, tx *gorm.DB, tableID int64, uid 
 	}
 
 	return nil
+}
+
+// checkOptionCycle walks both the source and the local condition dependencies of the reference of the field, rejecting circular option references.
+func checkOptionCycle(ctx context.Context, tx *gorm.DB, tableID int64, uid string, ref *OptionReference) error {
+	// The UIDs of the fields are only unique in their tables.
+	type key struct {
+		tableID int64
+		uid     string
+	}
+	seen := map[key]bool{}
+	var walk func(tableID int64, ref *OptionReference) error
+	visit := func(next key) error {
+		if next == (key{tableID, uid}) {
+			return ErrOptionReference
+		}
+		if seen[next] {
+			return nil
+		}
+
+		seen[next] = true
+		f, err := NewSLFieldsStore(tx).GetByUID(ctx, next.tableID, next.uid)
+		if err != nil {
+			return err
+		}
+
+		md, _ := f.Metadata.Data().(map[string]interface{})
+		r, err := ReadOptionReference(md)
+		if err != nil || r == nil {
+			return err
+		}
+		return walk(next.tableID, r)
+	}
+	walk = func(tableID int64, ref *OptionReference) error {
+		source, err := NewSLTablesStore(tx).GetByUID(ctx, ref.TableUID)
+		if err == nil {
+			err = visit(key{source.ID, ref.FieldUID})
+		} else if errors.Is(err, ErrSLTableNotFound) {
+			// Nothing depends on the options of a deleted table any more.
+			err = nil
+		}
+		if err != nil {
+			return err
+		}
+
+		for _, c := range ref.Conditions {
+			if c.ValueFieldUID != "" {
+				if err := visit(key{tableID, c.ValueFieldUID}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return walk(tableID, ref)
 }
 
 // conditionableField reports whether the conditions of the option references can compare the values of the field, which are single texts,
@@ -224,14 +231,14 @@ func optionSource(ctx context.Context, tx *gorm.DB, projectID int64, ref *Option
 		return nil, nil, ErrOptionReference
 	}
 
-	field, err := NewSLFieldsStore(tx).GetByUID(ctx, ref.FieldUID)
+	field, err := NewSLFieldsStore(tx).GetByUID(ctx, table.ID, ref.FieldUID)
 	if err != nil {
 		if errors.Is(err, ErrSLFieldNotFound) {
 			err = ErrOptionReference
 		}
 		return nil, nil, err
 	}
-	if field.SLTableID != table.ID || (field.Type != SingleSelectFieldType && field.Type != MultiSelectFieldType) {
+	if field.Type != SingleSelectFieldType && field.Type != MultiSelectFieldType {
 		return nil, nil, ErrOptionReference
 	}
 

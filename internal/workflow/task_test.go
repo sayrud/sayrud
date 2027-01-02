@@ -86,7 +86,7 @@ func (f *taskFixture) reminders(wf *db.Workflow, passed time.Duration) map[strin
 
 func (f *taskFixture) record(uid string) *db.SLRecord {
 	f.t.Helper()
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, uid)
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.table.ID, uid)
 	require.NoError(f.t, err)
 	return record
 }

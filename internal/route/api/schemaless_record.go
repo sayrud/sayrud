@@ -28,17 +28,13 @@ import (
 // Recorder maps the record of the recordUID path parameter as *db.SLRecord, it must belong to the current table.
 func (schemalessRoute) Recorder(ctx context.Context, table *db.SLTable) error {
 	recordUID := ctx.Param("recordUID")
-	slRecord, err := db.SLRecords.GetByUID(ctx.Request().Context(), recordUID)
+	slRecord, err := db.SLRecords.GetByUID(ctx.Request().Context(), table.ID, recordUID)
 	if err != nil {
 		if errors.Is(err, db.ErrSLRecordNotFound) {
 			return ctx.ApiError(http.StatusNotFound, "record::not_found")
 		}
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to get sl record by UID")
 		return ctx.ApiServerError()
-	}
-
-	if slRecord.SLTableID != table.ID {
-		return ctx.ApiError(http.StatusNotFound, "record::not_found")
 	}
 
 	ctx.Map(slRecord)

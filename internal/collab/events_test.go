@@ -223,7 +223,7 @@ func TestEventsOfWritePaths(t *testing.T) {
 	})
 
 	t.Run("comments", func(t *testing.T) {
-		record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, "recAAAAAAAAAAA")
+		record, err := db.NewSLRecordsStore(gormDB).GetByUID(ctx, table.ID, "recAAAAAAAAAAA")
 		require.NoError(t, err)
 		comment, err := hub.CreateComment(ctx, project, table, record, Origin{UserID: owner.ID}, CommentOptions{
 			Body: fmt.Sprintf("hi <@%d> <@%d>", bot.ID, owner.ID),

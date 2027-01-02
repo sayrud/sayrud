@@ -26,9 +26,9 @@ type SLFieldsStore interface {
 	// GetByID returns the field with the given ID.
 	// It returns ErrSLFieldNotFound if the field does not exist.
 	GetByID(ctx context.Context, fieldID int64) (*SLField, error)
-	// GetByUID returns the field with the given UID.
+	// GetByUID returns the field of the table with the given UID, which another table may have as well.
 	// It returns ErrSLFieldNotFound if the field does not exist.
-	GetByUID(ctx context.Context, fieldUID string) (*SLField, error)
+	GetByUID(ctx context.Context, tableID int64, fieldUID string) (*SLField, error)
 	// Create creates a new field in the table.
 	// It returns ErrUnexpectedType if the field type is unknown, and ErrSLFieldExists if the UID has been used in the table.
 	Create(ctx context.Context, options CreateSLFieldOptions) (*SLField, error)
@@ -182,8 +182,8 @@ func (db *slFields) GetByID(ctx context.Context, fieldID int64) (*SLField, error
 	return db.getBy(ctx, "id = ?", fieldID)
 }
 
-func (db *slFields) GetByUID(ctx context.Context, fieldUID string) (*SLField, error) {
-	return db.getBy(ctx, "uid = ?", fieldUID)
+func (db *slFields) GetByUID(ctx context.Context, tableID int64, fieldUID string) (*SLField, error) {
+	return db.getBy(ctx, "sl_table_id = ? AND uid = ?", tableID, fieldUID)
 }
 
 func (db *slFields) getBy(ctx context.Context, where string, args ...interface{}) (*SLField, error) {

@@ -146,7 +146,7 @@ func TestQuestions(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, code)
 	assert.Contains(t, c.fail("ask_question", args{"recordUID": task.UID, "question": "x", "options": options, "deadline": "tomorrow", "idempotencyKey": newKey()}), `deadline "tomorrow" is not an RFC 3339 time`)
 	assert.Contains(t, c.fail("ask_question", args{"recordUID": task.UID, "question": "x", "options": options[:1], "idempotencyKey": newKey()}), "2 to 5 options are needed")
-	stored, err := db.SLRecords.GetByUID(ctx, task.UID)
+	stored, err := db.SLRecords.GetByUID(ctx, f.table.ID, task.UID)
 	require.NoError(t, err)
 	assert.Equal(t, question.ID, stored.Attention.CommentID, "the question is still pending")
 }

@@ -288,3 +288,35 @@ func TestWriterUserIDs(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []int64{7, 8, 11, 12}, ids, "only the writers of the records of the project are returned")
 }
+
+// The UIDs of the fields and the records are chosen by the clients, so another table can have the same ones.
+func TestGetByUIDInTable(t *testing.T) {
+	tx := newTestDB(t, &Project{}, &SLTable{}, &SLField{}, &SLRecord{}, &SLRecordChange{}, &SLRecordComment{}, &Workflow{})
+	ctx := context.Background()
+	fields, records := NewSLFieldsStore(tx), NewSLRecordsStore(tx)
+	fieldIDs, recordIDs := map[int64]int64{}, map[int64]int64{}
+	for _, name := range []string{"first", "second"} {
+		project := &Project{UID: "prj" + name, Name: name}
+		require.NoError(t, tx.Create(project).Error)
+		table, err := NewSLTablesStore(tx).Create(ctx, project.ID, CreateSLTableOptions{Name: "Twin"})
+		require.NoError(t, err)
+		field, err := fields.Create(ctx, CreateSLFieldOptions{SLTableID: table.ID, UID: "fldTwin000", Label: "Title", Type: TextFieldType})
+		require.NoError(t, err)
+		record, err := records.Create(ctx, table.ID, []byte(`{}`), SLRecordWriter{})
+		require.NoError(t, err)
+		require.NoError(t, tx.Model(record).Update("uid", "recTwin0000000").Error)
+		fieldIDs[table.ID], recordIDs[table.ID] = field.ID, record.ID
+	}
+	for tableID := range fieldIDs {
+		field, err := fields.GetByUID(ctx, tableID, "fldTwin000")
+		require.NoError(t, err)
+		assert.Equal(t, fieldIDs[tableID], field.ID)
+		record, err := records.GetByUID(ctx, tableID, "recTwin0000000")
+		require.NoError(t, err)
+		assert.Equal(t, recordIDs[tableID], record.ID)
+	}
+	_, err := fields.GetByUID(ctx, 99, "fldTwin000")
+	assert.ErrorIs(t, err, ErrSLFieldNotFound)
+	_, err = records.GetByUID(ctx, 99, "recTwin0000000")
+	assert.ErrorIs(t, err, ErrSLRecordNotFound)
+}

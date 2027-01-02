@@ -144,30 +144,29 @@ func (s *referenceSource) reference(link string, record *db.SLRecord) *dto.Recor
 }
 
 func resolveReferences(ctx stdcontext.Context, tx *gorm.DB, links []string) ([]*dto.RecordReference, error) {
-	sources := map[string]*referenceSource{}
-	references := []*dto.RecordReference{}
-	for _, link := range lo.Uniq(links) {
+	type target struct{ link, tableUID, recordUID string }
+	targets := lo.FilterMap(lo.Uniq(links), func(link string, _ int) (target, bool) {
 		tableUID, recordUID, ok := referencedRecord(link)
-		if !ok {
-			continue
-		}
-		source, ok := sources[tableUID]
-		if !ok {
-			var err error
-			if source, err = newReferenceSource(ctx, tx, tableUID); err != nil {
-				return nil, err
-			}
-			sources[tableUID] = source
+		return target{link, tableUID, recordUID}, ok
+	})
+	references := []*dto.RecordReference{}
+	for _, group := range lo.PartitionBy(targets, func(t target) string { return t.tableUID }) {
+		source, err := newReferenceSource(ctx, tx, group[0].tableUID)
+		if err != nil {
+			return nil, err
 		}
 		if source == nil {
 			continue
 		}
-		records, err := db.NewSLRecordsStore(tx).ListByUIDs(ctx, source.table.ID, []string{recordUID})
+		list, err := db.NewSLRecordsStore(tx).ListByUIDs(ctx, source.table.ID, lo.Map(group, func(t target, _ int) string { return t.recordUID }))
 		if err != nil {
-			return nil, errors.Wrap(err, "get record")
+			return nil, errors.Wrap(err, "list records")
 		}
-		for _, record := range records {
-			references = append(references, source.reference(link, record))
+		records := lo.KeyBy(list, func(r *db.SLRecord) string { return r.UID })
+		for _, t := range group {
+			if record := records[t.recordUID]; record != nil {
+				references = append(references, source.reference(t.link, record))
+			}
 		}
 	}
 	return references, nil

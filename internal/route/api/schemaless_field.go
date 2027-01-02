@@ -28,17 +28,13 @@ import (
 // Fielder maps the field of the fieldUID path parameter as *db.SLField, it must belong to the current table.
 func (schemalessRoute) Fielder(ctx context.Context, table *db.SLTable) error {
 	fieldUID := ctx.Param("fieldUID")
-	slField, err := db.SLFields.GetByUID(ctx.Request().Context(), fieldUID)
+	slField, err := db.SLFields.GetByUID(ctx.Request().Context(), table.ID, fieldUID)
 	if err != nil {
 		if errors.Is(err, db.ErrSLFieldNotFound) {
 			return ctx.ApiError(http.StatusNotFound, "field::not_found")
 		}
 		logrus.WithContext(ctx.Request().Context()).WithError(err).Error("Failed to get sl field by UID")
 		return ctx.ApiServerError()
-	}
-
-	if slField.SLTableID != table.ID {
-		return ctx.ApiError(http.StatusNotFound, "field::not_found")
 	}
 
 	ctx.Map(slField)
@@ -131,11 +127,19 @@ func fieldError(ctx context.Context, err error, message string) error {
 // The rejected actions return a localized error.
 func commitFields(ctx context.Context, hub *collab.Hub, project *db.Project, table *db.SLTable, actions ...collab.Action) error {
 	_, err := hub.CommitServer(ctx.Request().Context(), project, table, []collab.Operation{{Command: "SetFields", Actions: actions}}, nil)
+	return rejection(err)
+}
+
+// rejection returns the localized error of a rejected action, the other errors are returned as they are.
+func rejection(err error) error {
 	var opErr *collab.OperationError
-	if errors.As(err, &opErr) {
-		return i18n.Errorf(opErr.Key, opErr.Args...)
+	if !errors.As(err, &opErr) {
+		return err
 	}
-	return err
+	if opErr.Key == "collab::field_label_exists" {
+		return ErrFieldLabelExists
+	}
+	return i18n.Errorf(opErr.Key, opErr.Args...)
 }
 
 // createRelationFields creates the fields when any of them is a relation field, which may add a field to the linked table.
@@ -166,7 +170,7 @@ func createRelationFields(ctx context.Context, hub *collab.Hub, project *db.Proj
 	}
 	created := make([]*db.SLField, 0, len(uids))
 	for _, uid := range uids {
-		field, err := db.SLFields.GetByUID(ctx.Request().Context(), uid)
+		field, err := db.SLFields.GetByUID(ctx.Request().Context(), table.ID, uid)
 		if err != nil {
 			return nil, errors.Wrap(err, "get field")
 		}
@@ -175,19 +179,24 @@ func createRelationFields(ctx context.Context, hub *collab.Hub, project *db.Proj
 	return created, nil
 }
 
-// updateRelationField updates the type or the metadata of a field which is, or becomes, a relation field.
+// updateRelationField updates a field which is, or becomes, a relation field, in a way which keeps its peer in step.
 func updateRelationField(ctx context.Context, hub *collab.Hub, project *db.Project, table *db.SLTable, field *db.SLField, f form.UpdateField) (*db.SLField, error) {
 	var actions []collab.Action
+	if len(f.Writers) > 0 {
+		actions = append(actions, collab.Action{Action: collab.ActionSetField, FieldUID: field.UID, Field: &collab.FieldAttrs{Writers: f.Writers}})
+	}
 	if f.Type != nil && db.SLFieldType(*f.Type) != field.Type {
 		actions = append(actions, collab.Action{Action: collab.ActionSetFieldType, FieldUID: field.UID, Field: &collab.FieldAttrs{Type: f.Type, Metadata: f.Metadata}})
-	} else {
+	} else if f.Metadata != nil {
 		actions = append(actions, collab.Action{Action: collab.ActionSetField, FieldUID: field.UID, Field: &collab.FieldAttrs{Metadata: f.Metadata}})
 	}
 	if f.Label != nil {
 		actions = append(actions, collab.Action{Action: collab.ActionSetField, FieldUID: field.UID, Field: &collab.FieldAttrs{Label: f.Label}})
 	}
-	if err := commitFields(ctx, hub, project, table, actions...); err != nil {
-		return nil, err
+	if len(actions) > 0 {
+		if err := commitFields(ctx, hub, project, table, actions...); err != nil {
+			return nil, err
+		}
 	}
 	return db.SLFields.GetByID(ctx.Request().Context(), field.ID)
 }
@@ -208,13 +217,13 @@ func updateRelationField(ctx context.Context, hub *collab.Hub, project *db.Proje
 func (schemalessRoute) ResolveOptions(ctx context.Context, table *db.SLTable, tx dbutil.Transactor, f form.ResolveFieldOptions) error {
 	var options interface{}
 	err := tx.Transaction(func(tx *gorm.DB) error {
-		stored, err := db.NewSLFieldsStore(tx).GetByUID(ctx.Request().Context(), f.FieldUID)
+		stored, err := db.NewSLFieldsStore(tx).GetByUID(ctx.Request().Context(), table.ID, f.FieldUID)
 		if err != nil && !errors.Is(err, db.ErrSLFieldNotFound) {
 			return err
 		}
 
 		// Keep persisted option IDs while source metadata synchronization is pending.
-		if stored == nil || stored.SLTableID != table.ID || stored.Type != db.SLFieldType(f.Type) || !reflect.DeepEqual(stored.Metadata.Data(), f.Metadata) {
+		if stored == nil || stored.Type != db.SLFieldType(f.Type) || !reflect.DeepEqual(stored.Metadata.Data(), f.Metadata) {
 			if err := db.PrepareSelectMetadata(ctx.Request().Context(), tx, table.ID, f.FieldUID, db.SLFieldType(f.Type), f.Metadata); err != nil {
 				return err
 			}
@@ -350,17 +359,12 @@ func (schemalessRoute) CreateFields(ctx context.Context, hub *collab.Hub, projec
 // @ID updateField
 // @Router /projects/{projectUID}/tables/{tableUID}/fields/{fieldUID} [put]
 func (schemalessRoute) UpdateField(ctx context.Context, hub *collab.Hub, user *db.User, role db.ProjectRole, project *db.Project, table *db.SLTable, field *db.SLField, f form.UpdateField) error {
-	if len(f.Writers) > 0 {
+	if len(f.Writers) > 0 && (user.IsBot() || !role.AtLeast(db.ProjectRoleManager)) {
 		// Otherwise a bot could unlock the fields restricted to the people.
-		if user.IsBot() || !role.AtLeast(db.ProjectRoleManager) {
-			return ctx.ApiError(http.StatusForbidden, "field::writers_manager_only")
-		}
-		if err := commitFields(ctx, hub, project, table, collab.Action{Action: collab.ActionSetField, FieldUID: field.UID, Field: &collab.FieldAttrs{Writers: f.Writers}}); err != nil {
-			return fieldError(ctx, err, "Failed to set field writers")
-		}
+		return ctx.ApiError(http.StatusForbidden, "field::writers_manager_only")
 	}
 
-	if isRelation := field.Type == db.RelationFieldType; (f.Type != nil || f.Metadata != nil) && (isRelation || (f.Type != nil && db.SLFieldType(*f.Type) == db.RelationFieldType)) {
+	if field.Type == db.RelationFieldType || (f.Type != nil && db.SLFieldType(*f.Type) == db.RelationFieldType) {
 		updatedField, err := updateRelationField(ctx, hub, project, table, field, f)
 		if err != nil {
 			return fieldError(ctx, err, "Failed to update sl field")
@@ -392,6 +396,16 @@ func (schemalessRoute) UpdateField(ctx context.Context, hub *collab.Hub, user *d
 			}
 			if err := slFieldsStore.SetLabel(ctx.Request().Context(), field.ID, label); err != nil {
 				return errors.Wrap(err, "set label")
+			}
+		}
+
+		if len(f.Writers) > 0 {
+			writers, err := collab.FieldWriters(f.Writers, field.Shortcut != nil)
+			if err != nil {
+				return rejection(err)
+			}
+			if err := slFieldsStore.SetWriters(ctx.Request().Context(), field.ID, writers); err != nil {
+				return errors.Wrap(err, "set writers")
 			}
 		}
 

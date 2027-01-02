@@ -703,7 +703,7 @@ func TestMCPWriteTools(t *testing.T) {
 
 	record := c.createRecord(args{f.field.UID: "task", status.UID: "optTodo"})
 	assert.Equal(t, f.bot.ID, record.CreatedBy.UserID)
-	stored, err := db.SLRecords.GetByUID(ctx, record.UID)
+	stored, err := db.SLRecords.GetByUID(ctx, f.table.ID, record.UID)
 	require.NoError(t, err)
 
 	update := func(data args) mcpRecord {
@@ -851,7 +851,7 @@ func TestMCPIdempotency(t *testing.T) {
 	set("B", "set-2")
 	set("A", "set-3")
 	set("B", "set-2")
-	record, err := db.SLRecords.GetByUID(ctx, first.Result.UID)
+	record, err := db.SLRecords.GetByUID(ctx, f.table.ID, first.Result.UID)
 	require.NoError(t, err)
 	assert.Contains(t, string(record.Data), `"A"`, "a late retry does not overwrite")
 

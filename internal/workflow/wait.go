@@ -352,7 +352,7 @@ func (x *execution) request(cfg *AgentConfig, info *tableInfo, recordUID string)
 	}
 	botID := cfg.BotID
 	if botID == 0 {
-		record, err := db.NewSLRecordsStore(x.reader()).GetByUID(x.ctx, recordUID)
+		record, err := db.NewSLRecordsStore(x.reader()).GetByUID(x.ctx, info.table.ID, recordUID)
 		if err != nil {
 			return 0, "", err
 		}

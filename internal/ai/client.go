@@ -104,7 +104,7 @@ func (c *Client) chatCompletions(ctx context.Context, system, prompt string) (st
 	completion, err := service.New(ctx, params)
 	// Some reasoning models of OpenAI refuse any other temperature than the default.
 	var statusErr *StatusError
-	if errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusBadRequest && strings.Contains(statusErr.Message, "temperature") {
+	if errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusBadRequest && strings.Contains(strings.ToLower(statusErr.Message), "temperature") {
 		params.Temperature = param.Opt[float64]{}
 		completion, err = service.New(ctx, params)
 	}

@@ -9,7 +9,8 @@ import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { reasonText } from '@/utils/inbox'
 
-const keyOf = (record: InboxRecord) => `${record.tableUID}/${record.recordUID}`
+/** Identifies the record among the ones of all the tables, which may have the same UIDs. */
+export const keyOf = (record: InboxRecord) => `${record.tableUID}/${record.recordUID}`
 
 /** The records of all the projects the signed-in user is told of, which are followed over a connection of their own. */
 export const useInboxStore = defineStore('inbox', () => {

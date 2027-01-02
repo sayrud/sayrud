@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	stdcontext "context"
 	"encoding/json"
 	"net/http"
@@ -112,20 +113,22 @@ type endedTask struct {
 	endedAt time.Time
 	// metrics measures the time and attention spent on the task before it ended.
 	metrics db.TaskMetrics
-	// agentID is the bot which has worked on it, 0 if there is none.
+	// agents are the users in its agent field.
+	agents []int64
+	// agentID is the bot which has worked on it, 0 if there is none. It is set by projectTaskMetrics.
 	agentID int64
 	// completed reports whether the outcome was completed or merged, or the table has no outcome field.
 	completed bool
 }
 
-func newEndedTask(table *taskTable, history *db.TaskHistory, directory *routeutil.Directory) *endedTask {
+func newEndedTask(table *taskTable, history *db.TaskHistory) *endedTask {
 	t := &endedTask{TaskHistory: history, table: table}
 	t.endedAt, _ = history.EndedAt()
 	t.metrics = history.Metrics(t.endedAt)
 	data := map[string]interface{}{}
 	_ = json.Unmarshal(history.Record.Data, &data)
 	if agent := table.fields.ByRole(db.FieldRoleAgent); agent != nil {
-		t.agentID, _ = lo.Find(routeutil.MemberIDs(data[agent.UID]), func(id int64) bool { user := directory.User(id); return user != nil && user.IsBot() })
+		t.agents = routeutil.MemberIDs(data[agent.UID])
 	}
 	// Without an outcome there is only one way to end.
 	t.completed = true
@@ -154,8 +157,14 @@ func projectTaskMetrics(ctx stdcontext.Context, tx *gorm.DB, project *db.Project
 		if err != nil {
 			return nil, errors.Wrap(err, "list ended tasks")
 		}
-		for _, history := range histories {
-			if task := newEndedTask(table, history, directory); task.endedAt.Before(start) {
+		ended := lo.Map(histories, func(h *db.TaskHistory, _ int) *endedTask { return newEndedTask(table, h) })
+		// The bots who have left are not in the directory yet.
+		if err := directory.Preload(lo.FlatMap(ended, func(t *endedTask, _ int) []int64 { return t.agents }), nil); err != nil {
+			return nil, errors.Wrap(err, "load agents")
+		}
+		for _, task := range ended {
+			task.agentID, _ = lo.Find(task.agents, func(id int64) bool { user := directory.User(id); return user != nil && user.IsBot() })
+			if task.endedAt.Before(start) {
 				previous = append(previous, task)
 			} else {
 				tasks = append(tasks, task)
@@ -174,11 +183,11 @@ func projectTaskMetrics(ctx stdcontext.Context, tx *gorm.DB, project *db.Project
 		out.Agents = append(out.Agents, dto.TaskMetricsAgent{UserID: id, TaskMetricsSummary: summarize(group)})
 	}
 	slices.SortFunc(out.Agents, func(a, b dto.TaskMetricsAgent) int {
-		return lo.CoalesceOrEmpty(b.Ended-a.Ended, int(a.UserID-b.UserID))
+		return cmp.Or(cmp.Compare(b.Ended, a.Ended), cmp.Compare(a.UserID, b.UserID))
 	})
 
 	costly := lo.Filter(tasks, func(t *endedTask, _ int) bool { return t.metrics.Waiting > 0 })
-	slices.SortStableFunc(costly, func(a, b *endedTask) int { return int((b.metrics.Waiting - a.metrics.Waiting) / time.Second) })
+	slices.SortStableFunc(costly, func(a, b *endedTask) int { return cmp.Compare(b.metrics.Waiting, a.metrics.Waiting) })
 	for _, t := range costly[:min(len(costly), maxCostlyTasks)] {
 		out.Tasks = append(out.Tasks, dto.CostlyTask{
 			TableUID: t.table.table.UID, RecordUID: t.Record.UID, Title: directory.RecordTitle(t.table.fields, t.Record), EndedAt: t.endedAt, TaskMetrics: dto.ToTaskMetrics(t.metrics),

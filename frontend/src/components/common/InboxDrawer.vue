@@ -10,7 +10,7 @@ import { inboxApi, type InboxFilter, type InboxItem, type InboxReason, type Noti
 import MarkdownView from '@/components/common/MarkdownView.vue'
 import StateIllustration from '@/components/common/StateIllustration.vue'
 import AttentionCard from '@/components/record/AttentionCard.vue'
-import { useInboxStore } from '@/stores/inbox'
+import { keyOf, useInboxStore } from '@/stores/inbox'
 import { attentionLabel } from '@/utils/attention'
 import { addNames, userName, writerName } from '@/utils/directory'
 import { shortTime } from '@/utils/format'
@@ -67,7 +67,7 @@ async function read(offset: number, limit: number) {
     if (current !== seq) return
     addNames(page.users, page.workflows)
     // The records may have moved since the previous page.
-    const known = offset ? items.value.filter((item) => !page.items.some((next) => next.recordUID === item.recordUID)) : []
+    const known = offset ? items.value.filter((item) => !page.items.some((next) => keyOf(next) === keyOf(item))) : []
     items.value = [...known, ...page.items]
     total.value = page.total
   } catch (e) {
@@ -147,7 +147,7 @@ async function answer(item: InboxItem, question: RecordComment, optionIds: strin
     </a-tabs>
     <div class="list">
       <a-spin :loading="loading" class="spin">
-        <article v-for="{ item, reason, others } in entries" :key="item.recordUID" class="item">
+        <article v-for="{ item, reason, others } in entries" :key="keyOf(item)" class="item">
           <span class="type" :class="reason.type"><component :is="ICONS[reason.type]" :size="17" /></span>
           <div class="reason">
             <strong class="ellipsis">{{ reasonText(reason.type, writerName(reason.actor)) }}</strong>
@@ -169,6 +169,7 @@ async function answer(item: InboxItem, question: RecordComment, optionIds: strin
             @answer="(optionIds, text) => answer(item, reason.comment!, optionIds, text)"
           />
           <MarkdownView v-else-if="reason.comment?.body" class="excerpt" :source="reason.comment.body" :mention-name="userName" compact />
+          <span v-else-if="reason.comment?.deleted" class="text-desc">{{ t('comments.deleted') }}</span>
           <template v-for="other in others" :key="other.type">
             <div class="reason other">
               <component :is="ICONS[other.type]" :size="14" class="other-icon" />

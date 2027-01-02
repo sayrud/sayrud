@@ -262,12 +262,9 @@ func (c *mcpCaller) record(in mcpRecordInput, min db.ProjectRole) (*db.Project, 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	record, err := db.SLRecords.GetByUID(c.ctx, in.RecordUID)
+	record, err := db.SLRecords.GetByUID(c.ctx, table.ID, in.RecordUID)
 	if err != nil {
 		return nil, nil, nil, err
-	}
-	if record.SLTableID != table.ID {
-		return nil, nil, nil, db.ErrSLRecordNotFound
 	}
 	return project, table, record, nil
 }

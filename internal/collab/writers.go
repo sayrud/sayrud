@@ -45,22 +45,28 @@ func (h *Hub) checkWriters(ctx context.Context, tx *gorm.DB, e *txEvents) error 
 		return p.record != nil && p.record.Kind != RecordDeleted && !p.origin.Writer().IsZero()
 	})
 	e.checked = len(e.pending)
-	restricted := map[int64][]*db.SLField{}
+	// A transaction may write by more than one writer, see Batch.as.
+	type key struct {
+		tableID int64
+		writer  db.SLRecordWriter
+	}
+	restricted := map[key][]*db.SLField{}
 	for _, p := range pending {
-		fields, ok := restricted[p.table.ID]
+		k := key{p.table.ID, p.origin.Writer()}
+		fields, ok := restricted[k]
 		if !ok {
 			list, err := db.NewSLFieldsStore(tx).ListByTableID(ctx, p.table.ID)
 			if err != nil {
 				return errors.Wrap(err, "list fields")
 			}
 			if fields = lo.Filter(list, func(f *db.SLField, _ int) bool { return len(f.Writers) > 0 && !e.newFields[f.UID] }); len(fields) > 0 {
-				kind, err := writerKind(ctx, tx, p.origin.Writer())
+				kind, err := writerKind(ctx, tx, k.writer)
 				if err != nil {
 					return err
 				}
 				fields = lo.Reject(fields, func(f *db.SLField, _ int) bool { return f.WritableBy(kind) })
 			}
-			restricted[p.table.ID] = fields
+			restricted[k] = fields
 		}
 		if len(fields) == 0 {
 			continue
@@ -121,8 +127,8 @@ func isDefaultValue(field *db.SLField, value interface{}, directory *routeutil.D
 	return reflect.DeepEqual(expected, value)
 }
 
-// fieldWriters checks the writers given for the field.
-func fieldWriters(kinds []db.WriterKind, hasShortcut bool) (db.FieldWriters, error) {
+// FieldWriters checks the writers given for the field, the rejected ones return an OperationError.
+func FieldWriters(kinds []db.WriterKind, hasShortcut bool) (db.FieldWriters, error) {
 	writers, err := db.NewFieldWriters(kinds)
 	if err != nil {
 		return nil, rejectf("field::invalid_writers")
@@ -147,7 +153,7 @@ func (a *applier) setWriters(field *db.SLField, kinds []db.WriterKind) error {
 			return rejectf("field::writers_manager_only")
 		}
 	}
-	writers, err := fieldWriters(kinds, field.Shortcut != nil)
+	writers, err := FieldWriters(kinds, field.Shortcut != nil)
 	if err != nil {
 		return err
 	}

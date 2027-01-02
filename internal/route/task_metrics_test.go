@@ -63,8 +63,8 @@ func TestTaskMetrics(t *testing.T) {
 	task(f.table, stage.UID, "open", by(f.bot), now, w, r)
 	task(f.table, stage.UID, "resumed", by(f.bot), now, w, e, w)
 	task(f.table, stage.UID, "imported", done, now, e)
-	gone := task(f.table, stage.UID, "gone", done, thisWeek, w, e)
-	require.NoError(t, db.SLRecords.DeleteByID(ctx, gone.ID, db.SLRecordWriter{}))
+	deleted := task(f.table, stage.UID, "deleted", done, thisWeek, w, e)
+	require.NoError(t, db.SLRecords.DeleteByID(ctx, deleted.ID, db.SLRecordWriter{}))
 
 	get := func(query string) (int, *dto.ProjectTaskMetrics, string) {
 		t.Helper()
@@ -88,6 +88,13 @@ func TestTaskMetrics(t *testing.T) {
 	assert.Equal(t, []string{"costly", "stopped"}, lo.Map(metrics.Tasks, func(task dto.CostlyTask, _ int) string { return task.Title }))
 	assert.Equal(t, dto.TaskMetrics{DurationSeconds: 5 * hour, WaitingSeconds: 3 * hour, Interventions: 2, SentBack: 1}, metrics.Tasks[0].TaskMetrics)
 	assert.Equal(t, []dto.TaskTable{{UID: f.table.UID, Name: "Tasks"}, {UID: second.UID, Name: "Chores"}}, metrics.Tables)
+
+	// The bots who have left are still the agents of their tasks. Those of as many tasks are in the order they were added.
+	gone, err := db.Users.CreateBot(ctx, "gone", f.owner.ID)
+	require.NoError(t, err)
+	task(f.table, stage.UID, "of the one who left", lo.Assign(done, by(gone)), thisWeek.AddDate(0, 0, -7), w, "optBlocked", e)
+	_, left, _ := get("weeks=2&timezone=Asia/Shanghai")
+	assert.Equal(t, []int64{f.bot.ID, 0, other.ID, gone.ID}, lo.Map(left.Agents, func(a dto.TaskMetricsAgent, _ int) int64 { return a.UserID }))
 
 	_, metrics, _ = get("weeks=2&timezone=Asia/Shanghai&table=" + second.UID)
 	assert.Equal(t, 1, metrics.Total.Ended)

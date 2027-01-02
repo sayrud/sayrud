@@ -1,6 +1,7 @@
 package collab
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -323,4 +324,62 @@ func TestUserConnection(t *testing.T) {
 	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, _, err := conn.ReadMessage()
 	assert.True(t, websocket.IsCloseError(err, websocket.CloseNormalClosure), "%v", err)
+}
+
+func TestMentionsTakenBack(t *testing.T) {
+	f := newInboxFixture(t)
+	store := db.NewNotificationsStore(f.db)
+	mention := func(u *db.User) string { return fmt.Sprintf("<@%d>", u.ID) }
+	edit := func(comment *Comment, body string) {
+		t.Helper()
+		_, err := f.hub.UpdateComment(f.ctx, f.project, f.tasks, f.record("t1"), Origin{UserID: f.ann.ID}, comment.ID, body)
+		require.NoError(t, err)
+	}
+	remove := func(comment *Comment) {
+		t.Helper()
+		require.NoError(t, f.hub.DeleteComment(f.ctx, f.project, f.tasks, f.record("t1"), Origin{UserID: f.ann.ID}, comment.ID))
+	}
+
+	wrong := f.comment(f.ann, mention(f.ben)+" look")
+	require.NoError(t, f.db.Model(&db.Notification{}).Where("user_id = ?", f.ben.ID).Update("email_at", time.Now()).Error)
+	remove(wrong)
+	count, err := store.CountRecords(f.ctx, f.ben.ID)
+	require.NoError(t, err)
+	assert.Zero(t, count)
+	due, err := store.ClaimDue(f.ctx, time.Now().Add(time.Hour), time.Now().Add(2*time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, due, "nor is it emailed")
+
+	both := f.comment(f.ann, mention(f.ben)+" "+mention(f.owner)+" look")
+	edit(both, mention(f.owner)+" look")
+	assert.Empty(t, f.inbox(f.ben))
+	assert.Equal(t, []string{"t1 mentioned"}, f.inbox(f.owner), "still mentioned")
+
+	// Another comment goes on mentioning ben.
+	first := f.comment(f.ann, mention(f.ben)+" first")
+	f.comment(f.ann, mention(f.ben)+" second")
+	edit(first, "first")
+	remove(first)
+	assert.Equal(t, []string{"t1 mentioned"}, f.inbox(f.ben))
+
+	// A question is withdrawn along with its mentions.
+	question := f.ask("Which plan, "+mention(f.owner)+"?", planInput())
+	_, err = store.Close(f.ctx, db.CloseNotificationsOptions{UserID: f.owner.ID, Informational: true})
+	require.NoError(t, err)
+	remove(question)
+	assert.Empty(t, f.inbox(f.owner))
+}
+
+// The transaction fails if the people to tell can not be read, instead of telling nobody.
+func TestNotifyFailure(t *testing.T) {
+	f := newInboxFixture(t)
+	record := f.record("t1")
+	record.Data = []byte(`{"` + roleField(db.FieldRoleStage) + `":"optReview"}`)
+	events := newWriteEvents(f.project, f.tasks, Origin{UserID: f.bot.ID})
+	events.records(f.tasks, events.origin, []RecordEvent{{Kind: RecordUpdated, Record: record, Fields: []string{roleField(db.FieldRoleStage)}}})
+	_, err := events.fieldsOf(f.ctx, f.db, f.tasks)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel()
+	assert.ErrorIs(t, f.hub.notify(ctx, f.db, events), context.Canceled)
 }

@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import type { TableData } from '../src/collab/model.ts'
 import type { Action, Operation } from '../src/collab/types.ts'
-import type { SLField, WriterKind } from '../src/types/bitable.ts'
+import type { FieldShortcut, SLField, WriterKind } from '../src/types/bitable.ts'
 import { isEditableField } from '../src/utils/fieldTypes.ts'
 import { isEmptyValue } from '../src/utils/format.ts'
 import { isLockedField, isRestricted, WRITER_KINDS } from '../src/utils/writers.ts'
@@ -91,4 +91,24 @@ test('the locked fields only take their defaults and are left out of the edits',
   assert.deepEqual(actions(), [{ action: 'field.set', fieldUID: 'fldStage001', field: { writers: ['human', 'bot'] } }])
   await store.updateField('fldStage001', { label: 'State' })
   assert.deepEqual(actions(), [{ action: 'field.set', fieldUID: 'fldStage001', field: { label: 'State', metadata: undefined } }])
+})
+
+test('the people are among the writers as long as a field has a shortcut', async (t) => {
+  const shortcut = { id: 'summary', inputs: {} } as FieldShortcut
+  const { store, syncs, submitted } = newBaseStore(t, {
+    tasks: { fields: [field('fldTitle001', 'text'), { ...field('fldBrief001', 'text'), shortcut }, field('fldStage001', 'text', ['bot'])], records: [] },
+  })
+  await store.openProject('project')
+  await store.openTable('tasks')
+  syncs[0]!.views.value = []
+  const actions = () => submitted.splice(0).flatMap((o) => o.actions.map((a) => a.action + (a.field?.writers ? `:${a.field.writers.join('+')}` : '')))
+
+  await store.updateField('fldBrief001', { shortcut: null, writers: ['bot'] })
+  assert.deepEqual(actions(), ['field.setShortcut', 'field.set:bot'])
+  await store.updateField('fldBrief001', { type: 'number', shortcut: null, writers: ['bot'] })
+  assert.deepEqual(actions(), ['field.setType', 'field.setShortcut', 'field.set:bot'])
+  await store.updateField('fldStage001', { shortcut, writers: ['human', 'bot'] })
+  assert.deepEqual(actions(), ['field.set:human+bot', 'field.setShortcut'])
+  await store.updateField('fldBrief001', { shortcut, writers: ['human'] })
+  assert.deepEqual(actions(), ['field.set:human'], 'the same shortcut is not set again')
 })

@@ -119,13 +119,13 @@ func (credentialRoute) SendRequest(ctx context.Context, user *db.User, project *
 	task := credentialTask{}
 	var err error
 	if task.table, err = db.SLTables.GetByUID(rctx, f.TableUID); err == nil && task.table.ProjectID == project.ID {
-		task.record, err = db.SLRecords.GetByUID(rctx, f.RecordUID)
+		task.record, err = db.SLRecords.GetByUID(rctx, task.table.ID, f.RecordUID)
 	}
 	if err != nil && !errors.Is(err, db.ErrSLTableNotFound) && !errors.Is(err, db.ErrSLRecordNotFound) {
 		logrus.WithContext(rctx).WithError(err).Error("Failed to get the record of a credential request")
 		return ctx.ApiServerError()
 	}
-	if task.record == nil || task.record.SLTableID != task.table.ID {
+	if task.record == nil {
 		return ctx.ApiError(http.StatusNotFound, "record::not_found")
 	}
 

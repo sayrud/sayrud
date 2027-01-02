@@ -3,6 +3,7 @@ package collab
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -527,8 +528,9 @@ func (a *applier) fillPeer(field *db.SLField) error {
 	}
 	for _, record := range linked {
 		before := linksOf(record.Data, peer.UID)
-		after := append(lo.Intersect(before, links[record.UID]), lo.Without(links[record.UID], before...)...)
-		if len(before) == len(after) {
+		// Intersect keeps the order of its second argument.
+		after := append(lo.Intersect(links[record.UID], before), lo.Without(links[record.UID], before...)...)
+		if slices.Equal(before, after) {
 			continue
 		}
 		data := map[string]interface{}{}
@@ -562,12 +564,9 @@ func (a *applier) peerOf(field *db.SLField) (*db.SLField, *db.SLTable, error) {
 	if err != nil {
 		return nil, nil, ternary(errors.Is(err, db.ErrSLTableNotFound), nil, err)
 	}
-	peer, err := db.NewSLFieldsStore(a.tx).GetByUID(a.ctx, metadata.PeerFieldUID)
+	peer, err := db.NewSLFieldsStore(a.tx).GetByUID(a.ctx, target.ID, metadata.PeerFieldUID)
 	if err != nil {
 		return nil, nil, ternary(errors.Is(err, db.ErrSLFieldNotFound), nil, err)
-	}
-	if peer.SLTableID != target.ID {
-		return nil, nil, nil
 	}
 	return peer, target, nil
 }

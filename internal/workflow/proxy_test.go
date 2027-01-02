@@ -234,6 +234,9 @@ func TestPrepareHTTPCredential(t *testing.T) {
 		}
 		return in
 	}
+	hosts := func(n int) string {
+		return strings.Join(lo.Times(n, func(i int) string { return fmt.Sprintf("h%d.example.com", i) }), "\n")
+	}
 	data, secrets, err := PrepareCredential(def, input(func(in *CredentialInput) {
 		in.Data["hosts"] = "https://API.github.com/user, uploads.github.com\n*.example.com api.github.com"
 		in.Data["methods"] = []interface{}{"POST", "GET"}
@@ -258,10 +261,25 @@ func TestPrepareHTTPCredential(t *testing.T) {
 		"a forbidden header": {func(in *CredentialInput) {
 			in.Data["auth"], in.Data["header"], in.Secrets["value"] = "header", "host", "v"
 		}, "credential::invalid_field"},
-		"no secret": {func(in *CredentialInput) { in.Secrets = nil }, "credential::field_required"},
+		"no secret":    {func(in *CredentialInput) { in.Secrets = nil }, "credential::field_required"},
+		"blank secret": {func(in *CredentialInput) { in.Secrets["token"] = " \n" }, "credential::field_required"},
+		"blank password": {func(in *CredentialInput) {
+			in.Data["auth"], in.Data["username"], in.Secrets["password"] = "basic", "ann", "  "
+		}, "credential::field_required"},
+		"too many hosts": {func(in *CredentialInput) { in.Data["hosts"] = hosts(51) }, "credential::too_many_hosts"},
 	} {
 		_, _, err := PrepareCredential(def, input(tc.change), nil)
 		assert.Equal(t, tc.key, messageKey(err), name)
+	}
+
+	data, _, err = PrepareCredential(def, input(func(in *CredentialInput) { in.Data["hosts"] = hosts(50) + " " + hosts(50) }), nil)
+	require.NoError(t, err, "the same hosts count once")
+	assert.Len(t, strings.Fields(Text(data["hosts"])), 50)
+	for _, header := range []string{"authorization", "Authorization", "AUTHORIZATION"} {
+		_, _, err := PrepareCredential(def, input(func(in *CredentialInput) {
+			in.Data["auth"], in.Data["header"], in.Secrets["value"] = "header", header, "token abc"
+		}), nil)
+		assert.NoError(t, err, header)
 	}
 
 	// Whoever adds a host must know the secret.
@@ -278,6 +296,7 @@ func TestPrepareHTTPCredential(t *testing.T) {
 	}
 	assert.NoError(t, edit("api.github.com", ""), "fewer hosts")
 	assert.Equal(t, "credential::hosts_need_secret", messageKey(edit("github.com evil.net", "")))
+	assert.Equal(t, "credential::hosts_need_secret", messageKey(edit("github.com evil.net", "  ")), "spaces are no secret")
 	assert.Equal(t, "credential::hosts_need_secret", messageKey(edit("com", "")))
 	assert.NoError(t, edit("github.com evil.net", "new"))
 	assert.Equal(t, "credential::field_required", messageKey(edit("github.com evil.net", "?")), "another secret does not stand in for it")

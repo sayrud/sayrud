@@ -31,7 +31,10 @@ watch([visible, weeks, tableUID], async ([open]) => {
   loading.value = true
   try {
     const data = await taskMetricsApi.project(store.project.uid, weeks.value, tableUID.value || undefined)
-    if (current === request) metrics.value = data
+    if (current !== request) return
+    metrics.value = data
+    // The bots who have left are not among the members.
+    void store.resolveWriters(data.agents.map((a) => a.userId), [])
   } catch (e) {
     if (current === request) Message.error(e instanceof Error ? e.message : String(e))
   } finally {

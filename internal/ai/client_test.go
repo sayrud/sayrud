@@ -206,17 +206,21 @@ func TestResponseLimits(t *testing.T) {
 }
 
 func TestCompleteWithoutTemperature(t *testing.T) {
-	refused := answer{http.StatusBadRequest, `{"error":{"code":"unsupported_value","message":"Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported."}}`}
-	s := newServer(t, refused, answer{http.StatusOK, `{"choices":[{"message":{"content":"Hello"}}]}`})
-	reply, err := s.client(db.AIFormatChatCompletions, "", "key").Complete(context.Background(), "", "Hi")
-	require.NoError(t, err)
-	assert.Equal(t, "Hello", reply)
-	require.Len(t, s.requests, 2)
-	assert.Contains(t, s.requests[0].body, "temperature")
-	assert.NotContains(t, s.requests[1].body, "temperature")
+	for _, message := range []string{
+		"Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported.",
+		"Temperature is fixed for this model",
+	} {
+		s := newServer(t, answer{http.StatusBadRequest, `{"error":{"code":"unsupported_value","message":"` + message + `"}}`}, answer{http.StatusOK, `{"choices":[{"message":{"content":"Hello"}}]}`})
+		reply, err := s.client(db.AIFormatChatCompletions, "", "key").Complete(context.Background(), "", "Hi")
+		require.NoError(t, err)
+		assert.Equal(t, "Hello", reply)
+		require.Len(t, s.requests, 2)
+		assert.Contains(t, s.requests[0].body, "temperature")
+		assert.NotContains(t, s.requests[1].body, "temperature")
+	}
 
-	s = newServer(t, answer{http.StatusBadRequest, `{"error":{"message":"The model does not exist"}}`})
-	_, err = s.client(db.AIFormatChatCompletions, "", "key").Complete(context.Background(), "", "Hi")
+	s := newServer(t, answer{http.StatusBadRequest, `{"error":{"message":"The model does not exist"}}`})
+	_, err := s.client(db.AIFormatChatCompletions, "", "key").Complete(context.Background(), "", "Hi")
 	require.EqualError(t, err, "status 400: The model does not exist")
 	assert.Len(t, s.requests, 1)
 }

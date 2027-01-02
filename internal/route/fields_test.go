@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/samber/lo"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/dto"
+	"github.com/wuhan005/sayrud/internal/sso"
 )
 
 // TestLongTextAndURLFields writes and reads the values by the REST API and by MCP.
@@ -209,6 +211,51 @@ func TestFieldWriters(t *testing.T) {
 	assert.Equal(t, "Allowed", updated.Label)
 	assert.Equal(t, []db.WriterKind{db.WriterHuman}, updated.Writers)
 
+	// Nothing is changed if any part of the update is refused, also not the linked table of a relation field.
+	people, err := db.SLTables.Create(ctx, f.project.ID, db.CreateSLTableOptions{Name: "People"})
+	require.NoError(t, err)
+	_, err = db.SLFields.Create(ctx, db.CreateSLFieldOptions{SLTableID: people.ID, Label: "Name", Type: db.TextFieldType})
+	require.NoError(t, err)
+	code, body = send(f.token, http.MethodPost, "/fields", args{"fields": []args{{"label": "Owner", "type": "relation", "metadata": args{"tableUID": people.UID, "twoWay": true}}}}, &created)
+	require.Equal(t, http.StatusOK, code, body)
+	owner := created[0]
+	writersOf := func(uid string) db.FieldWriters {
+		t.Helper()
+		var field db.SLField
+		require.NoError(t, f.db.Where("uid = ?", uid).First(&field).Error)
+		return field.Writers
+	}
+	peer, _ := owner.Metadata["peerFieldUID"].(string)
+	require.NotEmpty(t, peer)
+	for name, tc := range map[string]struct {
+		uid  string
+		data args
+		code int
+	}{
+		"a taken label":           {stage.UID, args{"label": "Allowed"}, http.StatusConflict},
+		"an unknown type":         {stage.UID, args{"type": "robot"}, http.StatusBadRequest},
+		"no linked table":         {stage.UID, args{"type": "relation", "metadata": args{"tableUID": "tblMissing"}}, http.StatusBadRequest},
+		"a relation, its label":   {owner.UID, args{"label": "Allowed"}, http.StatusConflict},
+		"a relation, its table":   {owner.UID, args{"metadata": args{"tableUID": "tblMissing"}}, http.StatusBadRequest},
+		"a relation, unknown one": {owner.UID, args{"writers": []string{"robot"}, "label": "Renamed"}, http.StatusBadRequest},
+	} {
+		before := writersOf(tc.uid)
+		code, body = send(f.token, http.MethodPut, "/fields/"+tc.uid, lo.Assign(args{"writers": []string{"human"}}, tc.data), nil)
+		assert.Equal(t, tc.code, code, "%s: %s", name, body)
+		assert.Equal(t, before, writersOf(tc.uid), name)
+	}
+	assert.Empty(t, writersOf(peer))
+	code, body = send(f.token, http.MethodPut, "/fields/"+owner.UID, args{"label": "Owners", "writers": []string{"human", "bot"}}, &updated)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, "Owners", updated.Label)
+	assert.Equal(t, []db.WriterKind{db.WriterHuman, db.WriterBot}, updated.Writers)
+	assert.Equal(t, writersOf(owner.UID), writersOf(peer), "both hold the same links")
+	code, body = send(f.token, http.MethodPut, "/fields/"+owner.UID, args{}, &updated)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, "Owners", updated.Label)
+	code, body = send(f.token, http.MethodDelete, "/fields/"+owner.UID, nil, nil)
+	require.Equal(t, http.StatusNoContent, code, body)
+
 	assert.Equal(t, `The field "Allowed" can only be written by others`, c.fail("update_record", args{"recordUID": task.UID, "data": args{scope.UID: "all"}, "idempotencyKey": newKey()}))
 	var schema struct {
 		Fields []struct {
@@ -243,7 +290,7 @@ func TestPatchRecord(t *testing.T) {
 		return response.Code, response.Body.String()
 	}
 	stored := func() map[string]interface{} {
-		record, err := db.SLRecords.GetByUID(ctx, task.UID)
+		record, err := db.SLRecords.GetByUID(ctx, f.table.ID, task.UID)
 		require.NoError(t, err)
 		data := map[string]interface{}{}
 		require.NoError(t, json.Unmarshal(record.Data, &data))
@@ -259,6 +306,15 @@ func TestPatchRecord(t *testing.T) {
 	assert.Equal(t, map[string]interface{}{title: "renamed", stage: "working"}, stored())
 	code, _ = patch(f.botAll, args{stage: "review"})
 	assert.Equal(t, http.StatusNoContent, code)
+	before, err := db.SLRecords.GetByUID(ctx, f.table.ID, task.UID)
+	require.NoError(t, err)
+	for _, data := range []args{{}, {title: "renamed"}} {
+		code, _ = patch(f.token, data)
+		assert.Equal(t, http.StatusNoContent, code)
+	}
+	after, err := db.SLRecords.GetByUID(ctx, f.table.ID, task.UID)
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "whoever changed it last stays so")
 	code, _ = patch(f.botAll, args{stage: "working"}, "Idempotency-Key", "patch-1")
 	assert.Equal(t, http.StatusNoContent, code)
 	assert.Equal(t, map[string]interface{}{title: "renamed", stage: "review"}, stored(), "a late retry does not bring the old value back")
@@ -276,4 +332,64 @@ func TestPatchRecord(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, code)
 	assert.Equal(t, http.StatusNotFound, call(t, f.router, f.botAll, http.MethodPatch, table+"/records/recnone", `{"data":{}}`).Code)
 	assert.Equal(t, map[string]interface{}{title: "renamed", stage: "review"}, stored())
+}
+
+// TestUIDsOfOtherProjects reads and writes a record and a field, whose UIDs are also those of older ones in another project.
+func TestUIDsOfOtherProjects(t *testing.T) {
+	sso.SetKey([]byte("0123456789abcdef0123456789abcdef"))
+	t.Cleanup(func() { sso.SetKey(nil) })
+	ctx := context.Background()
+	f := newMCPFixture(t)
+	settings, err := db.Settings.GetSystem(ctx)
+	require.NoError(t, err)
+	settings.NetworkAllowlist = []string{"127.0.0.1"}
+	require.NoError(t, db.Settings.SaveSystem(ctx, *settings))
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("hello")) }))
+	t.Cleanup(service.Close)
+
+	other, err := db.SLTables.Create(ctx, f.projects[1].ID, db.CreateSLTableOptions{Name: "Private"})
+	require.NoError(t, err)
+	olderField, err := db.SLFields.Create(ctx, db.CreateSLFieldOptions{SLTableID: other.ID, Label: "Secret", Type: db.TextFieldType})
+	require.NoError(t, err)
+	older, err := db.SLRecords.Create(ctx, other.ID, json.RawMessage(`{"`+olderField.UID+`":"private"}`), db.SLRecordWriter{})
+	require.NoError(t, err)
+	note := f.addField("Note", db.TextFieldType, nil)
+	c := f.connect(f.botAll)
+	task := c.createRecord(args{f.field.UID: "mine"})
+	require.NoError(t, f.db.Model(olderField).Update("uid", note.UID).Error)
+	require.NoError(t, f.db.Model(older).Update("uid", task.UID).Error)
+
+	record := f.base + "/tables/" + f.table.UID + "/records/" + task.UID
+	require.Equal(t, http.StatusNoContent, call(t, f.router, f.token, http.MethodPatch, record, `{"data":{"`+note.UID+`":"patched"}}`).Code)
+	var read mcpRecord
+	c.call("get_record", args{"recordUID": task.UID}, &read)
+	assert.Equal(t, map[string]interface{}{f.field.UID: "mine", note.UID: "patched"}, read.Data)
+	c.call("update_record", args{"recordUID": task.UID, "data": args{note.UID: "updated"}, "idempotencyKey": newKey()}, &mcpRecordResult{})
+	response := call(t, f.router, f.token, http.MethodGet, record, "")
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"updated"`)
+	require.Equal(t, http.StatusOK, call(t, f.router, f.token, http.MethodPost, record+"/comments", `{"body":"hello"}`).Code)
+
+	field := f.base + "/tables/" + f.table.UID + "/fields/" + note.UID
+	response = call(t, f.router, f.token, http.MethodPut, field, `{"label":"Remark"}`)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"label":"Remark"`)
+
+	raw, _ := json.Marshal(args{"type": "http", "name": "Tracker", "data": args{"auth": "bearer", "hosts": "127.0.0.1", "methods": []string{"GET"}, "scheme": "any", "bots": []int64{f.bot.ID}}, "secrets": args{"token": "x"}})
+	response = call(t, f.router, "session:"+f.session, http.MethodPost, f.base+"/credentials", string(raw))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var credential struct{ Data dto.Credential }
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &credential))
+	raw, _ = json.Marshal(args{"tableUID": f.table.UID, "recordUID": task.UID, "url": service.URL})
+	response = call(t, f.router, f.botAll, http.MethodPost, f.base+"/credentials/"+credential.Data.UID+"/requests", string(raw))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), "hello")
+
+	// The older ones are as they were.
+	kept, err := db.SLRecords.GetByID(ctx, older.ID)
+	require.NoError(t, err)
+	assert.Contains(t, string(kept.Data), "private")
+	keptField, err := db.SLFields.GetByID(ctx, olderField.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Secret", keptField.Label)
 }

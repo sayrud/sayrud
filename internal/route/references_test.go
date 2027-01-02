@@ -87,6 +87,9 @@ func TestRecordReferences(t *testing.T) {
 	// The current values are told, until the record or its project is deleted.
 	require.Equal(t, http.StatusNoContent, call(t, f.router, f.botAll, http.MethodPut, path, `{"data":{"`+f.field.UID+`":"Rotated","`+stage.UID+`":"optEnded"}}`).Code)
 	assert.Equal(t, "Done", resolve(link, forged)[0].Stage.Name)
+	second := linkOf(f.token, f.base+"/tables/"+f.table.UID+"/records/"+f.createRecord(f.token, "Second"))
+	assert.ElementsMatch(t, []string{link + " Rotated", absolute + " Rotated", second + " Second", forged + " " + record.UID},
+		lo.Map(resolve(link, forged, second, "%zz", absolute), func(r *dto.RecordReference, _ int) string { return r.Link + " " + r.Title }))
 	require.NoError(t, db.Projects.DeleteByID(ctx, f.projects[1].ID))
 	assert.Len(t, resolve(link, forged), 1)
 	require.Equal(t, http.StatusNoContent, call(t, f.router, f.token, http.MethodDelete, path, "").Code)

@@ -67,7 +67,7 @@ func (f *waitFixture) start(steps ...Step) (*db.Workflow, *db.SLRecord) {
 	// The later leads of the tests do not start it again.
 	require.NoError(f.t, f.db.Model(wf).Update("enabled", false).Error)
 	f.work()
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, uid)
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.table.ID, uid)
 	require.NoError(f.t, err)
 	return wf, record
 }
@@ -229,6 +229,26 @@ func TestAskStepWithoutAnswer(t *testing.T) {
 	_, err := f.hub.CommitServer(f.ctx, f.project, f.table, []collab.Operation{{Actions: []collab.Action{{Action: collab.ActionDeleteRecords, RecordUIDs: []string{record.UID}}}}}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "deleted", f.output(wf, "ask")["status"])
+
+	// The workflow is not published any more, so its table can be deleted.
+	f = newWaitFixture(t)
+	wf, _ = f.start(f.askStep("ask", nil, nil))
+	other, _ := f.start(f.agentStep(AgentConfig{BotID: f.bot.ID}, nil, nil))
+	untouched, err := db.NewSLTablesStore(f.db).Create(f.ctx, f.project.ID, db.CreateSLTableOptions{Name: "Untouched"})
+	require.NoError(t, err)
+	require.NoError(t, f.hub.DeleteTable(f.ctx, f.project, untouched, collab.Origin{UserID: f.ann.ID}))
+	status, _, _ = f.run(wf)
+	assert.Equal(t, "waiting", status)
+	require.NoError(t, f.hub.DeleteTable(f.ctx, f.project, f.table, collab.Origin{UserID: f.ann.ID}))
+	assert.Equal(t, "deleted", f.output(wf, "ask")["status"])
+	assert.Equal(t, "deleted", f.output(other, "research")["status"])
+	f.work()
+	for _, wf := range []*db.Workflow{wf, other} {
+		status, steps, _ := f.run(wf)
+		assert.Equal(t, "succeeded", status)
+		assert.Len(t, steps, 1)
+		assert.Contains(t, steps[0], " else")
+	}
 }
 
 func TestWaitTwice(t *testing.T) {
@@ -371,7 +391,7 @@ func TestAgentOfRecord(t *testing.T) {
 	status, _, comments := f.run(wf)
 	assert.Equal(t, "waiting", status)
 	assert.Equal(t, []string{fmt.Sprintf("<@%d> Research the lead", f.bot2.ID)}, comments)
-	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, uid)
+	record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.table.ID, uid)
 	require.NoError(t, err)
 	assert.Contains(t, string(record.Data), fmt.Sprintf(`[%d]`, f.bot2.ID))
 
@@ -382,7 +402,7 @@ func TestAgentOfRecord(t *testing.T) {
 		require.NoError(t, f.db.Model(wf).Update("enabled", false).Error)
 		f.work()
 		status, _, comments := f.run(wf)
-		record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, uid)
+		record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.table.ID, uid)
 		require.NoError(t, err)
 		return status, comments, string(record.Data)
 	}
@@ -394,6 +414,19 @@ func TestAgentOfRecord(t *testing.T) {
 	assert.Equal(t, "waiting", status)
 	assert.Equal(t, []string{fmt.Sprintf("<@%d> Research the lead", f.bot.ID)}, comments)
 	assert.Contains(t, data, fmt.Sprintf(`[%d]`, f.bot2.ID), "the agent is kept")
+
+	// An older record of another table with the same UID, which the clients choose, does not tell who is asked.
+	elsewhere, err := db.NewSLTablesStore(f.db).Create(f.ctx, f.project.ID, db.CreateSLTableOptions{Name: "Elsewhere"})
+	require.NoError(t, err)
+	older, err := db.NewSLRecordsStore(f.db).Create(f.ctx, elsewhere.ID, []byte(fmt.Sprintf(`{%q:[%d]}`, f.agent.UID, f.bot.ID)), db.SLRecordWriter{})
+	require.NoError(t, err)
+	wf = f.publish(t, "Assigned", spec)
+	uid = f.create(t, map[string]interface{}{f.agent.UID: []interface{}{float64(f.bot2.ID)}})
+	require.NoError(t, f.db.Model(older).Update("uid", uid).Error)
+	f.work()
+	status, _, comments = f.run(wf)
+	assert.Equal(t, "waiting", status)
+	assert.Equal(t, []string{fmt.Sprintf("<@%d> Research the lead", f.bot2.ID)}, comments)
 }
 
 func TestWaitTimeout(t *testing.T) {
@@ -537,7 +570,7 @@ func TestWaitWithWorkers(t *testing.T) {
 	}
 	require.Eventually(t, statuses(db.WorkflowRunWaiting), 10*time.Second, 20*time.Millisecond)
 	for _, uid := range uids {
-		record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, uid)
+		record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.table.ID, uid)
 		require.NoError(t, err)
 		require.NoError(t, f.answer(record, "1", ""))
 	}

@@ -61,7 +61,7 @@ type WorkflowHooks interface {
 type Resolution struct {
 	// SLRecordID identifies the record a suspended workflow job is waiting on.
 	SLRecordID int64
-	// Comment is the question with how it ended, or the report; nil if the record is deleted.
+	// Comment is the question with how it ended, or the report; nil if the record or its table is deleted.
 	Comment *db.SLRecordComment
 }
 
@@ -75,6 +75,15 @@ func (h *Hub) resolveRuns(ctx context.Context, tx *gorm.DB, e *txEvents) error {
 		switch {
 		case p.typ == db.EventRecordDeleted:
 			resolutions = append(resolutions, Resolution{SLRecordID: p.record.Record.ID})
+		case p.typ == db.EventTableDeleted:
+			// The records going with the table are not announced one by one.
+			ids, err := db.NewWorkflowJobsStore(tx).ListWaitingRecordIDs(ctx, p.table.ID)
+			if err != nil {
+				return errors.Wrap(err, "list records waited for")
+			}
+			for _, id := range ids {
+				resolutions = append(resolutions, Resolution{SLRecordID: id})
+			}
 		case p.typ == db.EventAttentionResolved, p.typ == db.EventCommentCreated && p.comment.Kind == db.SLRecordCommentKindReport:
 			resolutions = append(resolutions, Resolution{SLRecordID: p.comment.SLRecordID, Comment: p.comment})
 		}

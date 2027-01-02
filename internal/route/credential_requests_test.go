@@ -59,6 +59,14 @@ func TestCredentialRequests(t *testing.T) {
 	forPerson := create(args{"type": "http", "name": "Of a person", "data": lo.Assign(config, args{"bots": []int64{f.owner.ID}}), "secrets": secret})
 	smtp := create(args{"type": "smtp", "name": "Mail", "data": args{"host": "smtp.example.com", "port": 465, "security": "tls", "fromAddress": "a@example.com"}, "secrets": args{"password": "top-secret"}})
 
+	for name, data := range map[string]args{
+		"too many hosts": {"data": lo.Assign(config, args{"hosts": strings.Join(lo.Times(51, func(i int) string { return fmt.Sprintf("h%d.example.com", i) }), " ")}), "secrets": secret},
+		"a blank secret": {"data": config, "secrets": args{"token": "  "}},
+	} {
+		raw, _ := json.Marshal(lo.Assign(args{"type": "http", "name": "Refused"}, data))
+		assert.Equal(t, http.StatusBadRequest, call(t, f.router, session, http.MethodPost, credentials, string(raw)).Code, name)
+	}
+
 	c, record := f.connect(f.botAll), f.createRecord(f.token, "ship it")
 	var listed struct {
 		Credentials []struct {

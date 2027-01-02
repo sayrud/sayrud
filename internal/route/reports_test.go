@@ -79,7 +79,7 @@ func TestAgentTasks(t *testing.T) {
 	assert.True(t, posted.Replayed)
 	assert.Equal(t, id, posted.Result.ID)
 	stored := func() map[string]interface{} {
-		record, err := db.SLRecords.GetByUID(ctx, task.UID)
+		record, err := db.SLRecords.GetByUID(ctx, f.table.ID, task.UID)
 		require.NoError(t, err)
 		return dto.ToRecord(f.table, record).Data
 	}

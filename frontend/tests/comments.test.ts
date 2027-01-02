@@ -18,6 +18,7 @@ const comment = (id: number, extra: Partial<RecordComment> = {}): RecordComment 
 })
 
 interface Panel {
+  roots: vue.Ref<RecordComment[]>
   draft: vue.WritableComputedRef<comments.CommentDraft>
   editing: vue.Ref<{ id: number } | undefined>
   question: vue.ComputedRef<RecordComment | undefined>
@@ -121,6 +122,24 @@ test('comment saves respect the current editor, draft version and account', asyn
   assert.equal(panel.draft.value.text, 'newer unsent draft')
   assert.deepEqual(keys.slice(4), ['key-3'])
   assert.equal(comments.commentSubmissions.size, 0, 'the key is forgotten once the comment is created')
+})
+
+test('the panel is about its record, not about one with the same UID in another table', async (t) => {
+  const table = vue.ref('table')
+  let listener!: (change: comments.CommentChange) => void
+  const { panel } = openPanel(t, vue.reactive({ recordUid: 'rec' }), { user: { id: 1 } }, {}, {
+    get activeTableUID() { return table.value },
+    onCommentChange: (fn: typeof listener) => { listener = fn; return () => {} },
+  })
+  await new Promise((resolve) => setTimeout(resolve))
+  for (const [i, tableUID] of ['table', 'linked'].entries()) listener({ tableUID, recordUID: 'rec', action: 'created', comment: comment(i + 1), commentCount: 1 })
+  assert.deepEqual(panel.roots.value.map((c) => c.id), [1])
+
+  panel.draft.value = { text: 'about this record', mentions: [] }
+  table.value = 'linked'
+  assert.equal(panel.draft.value.text, '')
+  table.value = 'table'
+  assert.equal(panel.draft.value.text, 'about this record')
 })
 
 test('the pending question is shown and answered even if it is not among the comments loaded', async (t) => {

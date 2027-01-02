@@ -48,7 +48,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one. It updates the global AI model configuration immediately.",
+                "description": "Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one unless the API URL changes. It updates the global AI model configuration immediately.",
                 "consumes": [
                     "application/json"
                 ],
@@ -101,7 +101,7 @@ const docTemplate = `{
         },
         "/admin/ai/test": {
             "post": {
-                "description": "Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given.",
+                "description": "Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given and the API URL is the saved one.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1573,7 +1573,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Requires the admin. The SMTP server sends the notifications of the users. The password is encrypted by auth.secret_key, empty keeps the saved one.",
+                "description": "Requires the admin. The SMTP server sends the notifications of the users. The password is encrypted by auth.secret_key, empty keeps the saved one unless the host changes.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1626,7 +1626,7 @@ const docTemplate = `{
         },
         "/admin/mail/test": {
             "post": {
-                "description": "Requires the admin. Send a test email to the address of the admin with the unsaved settings, the saved password is used if it is not given.",
+                "description": "Requires the admin. Send a test email to the address of the admin with the unsaved settings, the saved password is used if it is not given and the host is the saved one.",
                 "consumes": [
                     "application/json"
                 ],
@@ -18299,7 +18299,7 @@ const docTemplate = `{
                     ]
                 },
                 "apiKey": {
-                    "description": "APIKey replaces the saved one, empty keeps the saved one.",
+                    "description": "APIKey replaces the saved one, empty keeps the saved one unless BaseURL changes.",
                     "type": "string"
                 },
                 "baseURL": {
@@ -18527,7 +18527,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "password": {
-                    "description": "Password replaces the saved one, empty keeps the saved one.",
+                    "description": "Password replaces the saved one, empty keeps the saved one unless Host changes.",
                     "type": "string"
                 },
                 "port": {

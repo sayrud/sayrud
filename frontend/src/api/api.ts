@@ -2354,7 +2354,7 @@ export interface UpdateAISettings {
     | "openai_chat_completions"
     | "openai_responses"
     | "anthropic_messages";
-  /** APIKey replaces the saved one, empty keeps the saved one. */
+  /** APIKey replaces the saved one, empty keeps the saved one unless BaseURL changes. */
   apiKey?: string;
   /** BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for anthropic_messages. */
   baseURL: string;
@@ -2441,7 +2441,7 @@ export interface UpdateMailSettings {
   fromAddress: string;
   fromName: string;
   host: string;
-  /** Password replaces the saved one, empty keeps the saved one. */
+  /** Password replaces the saved one, empty keeps the saved one unless Host changes. */
   password?: string;
   port: number;
   /** Security is tls (usually port 465), starttls (usually port 587) or none. */
@@ -3765,7 +3765,7 @@ export class Api<
       }),
 
     /**
-     * @description Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one. It updates the global AI model configuration immediately.
+     * @description Requires the admin. The API key is encrypted by auth.secret_key, empty keeps the saved one unless the API URL changes. It updates the global AI model configuration immediately.
      *
      * @tags Admin - AI
      * @name UpdateAdminAiSettings
@@ -3788,7 +3788,7 @@ export class Api<
       }),
 
     /**
-     * @description Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given.
+     * @description Requires the admin. Send a short message to the unsaved model, the saved API key is used if it is not given and the API URL is the saved one.
      *
      * @tags Admin - AI
      * @name TestAdminAiSettings
@@ -4394,7 +4394,7 @@ export class Api<
       }),
 
     /**
-     * @description Requires the admin. The SMTP server sends the notifications of the users. The password is encrypted by auth.secret_key, empty keeps the saved one.
+     * @description Requires the admin. The SMTP server sends the notifications of the users. The password is encrypted by auth.secret_key, empty keeps the saved one unless the host changes.
      *
      * @tags Admin - Mail
      * @name UpdateAdminMailSettings
@@ -4417,7 +4417,7 @@ export class Api<
       }),
 
     /**
-     * @description Requires the admin. Send a test email to the address of the admin with the unsaved settings, the saved password is used if it is not given.
+     * @description Requires the admin. Send a test email to the address of the admin with the unsaved settings, the saved password is used if it is not given and the host is the saved one.
      *
      * @tags Admin - Mail
      * @name TestAdminMailSettings

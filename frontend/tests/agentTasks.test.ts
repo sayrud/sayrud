@@ -252,14 +252,15 @@ test('a new table is ready for the server once its changes are saved', async (t)
   await store.tableSaved('unknown')
   await store.openTable(table.uid)
   const sync = syncs.findLast((s) => s.tableUID === table.uid)!
-  sync.idle = false
-  sync.pendingCount.value = 2
+  let save = () => {}
+  sync.saved = () => new Promise((resolve) => { save = resolve })
   let saved = false
   const waiting = store.tableSaved(table.uid).then(() => { saved = true })
-  sync.pendingCount.value = 1
   await settle()
   assert.equal(saved, false)
-  sync.pendingCount.value = 0
+  save()
   await waiting
   assert.equal(saved, true)
+  sync.saved = () => Promise.reject(new Error('offline'))
+  await assert.rejects(store.tableSaved(table.uid), /offline/)
 })

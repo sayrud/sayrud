@@ -54,6 +54,11 @@ func PrepareCredential(def *CredentialTypeDef, in CredentialInput, current map[s
 		}
 	}
 
+	if def.Type == CredentialTypeHTTP {
+		// Spaces alone are no secret.
+		in.Secrets = lo.MapValues(in.Secrets, func(v string, _ string) string { return strings.TrimSpace(v) })
+	}
+
 	if def.Type == CredentialTypeHTTP && len(in.CurrentData) > 0 && widensHosts(in.CurrentData, Text(in.Data["hosts"])) {
 		if !lo.SomeBy(lo.Values(in.Secrets), func(v string) bool { return v != "" }) {
 			return nil, nil, i18n.Errorf("credential::hosts_need_secret")
