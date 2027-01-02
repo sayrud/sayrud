@@ -91,18 +91,21 @@ type RecordReference struct {
 // ReferenceStage is the option of the stage field.
 type ReferenceStage struct {
 	// UID is e.g. optWorking or optEnded, it does not change when the option is renamed.
-	UID   string `json:"uid"`
-	Name  string `json:"name"`
-	Color int    `json:"color"`
+	UID string `json:"uid"`
+	// Name is the current label of the stage option.
+	Name string `json:"name"`
+	// Color is the color index of the stage option.
+	Color int `json:"color"`
 } // @name ReferenceStage
 
 // TaskMetrics tell how much attention an agent task has taken.
 type TaskMetrics struct {
 	// DurationSeconds is the time from the creation to the end, or to now.
 	DurationSeconds int64 `json:"durationSeconds"`
-	// WaitingSeconds is the time it waited for people: for an answer or a review, or being blocked or failed. Interventions is how often it came to that.
+	// WaitingSeconds is the time spent waiting for an answer, in review, blocked, or failed.
 	WaitingSeconds int64 `json:"waitingSeconds"`
-	Interventions  int   `json:"interventions"`
+	// Interventions is the number of distinct periods of waiting for a person. Consecutive waiting stages count once.
+	Interventions int `json:"interventions"`
 	// SentBack is how often it was worked on and submitted again after a review.
 	SentBack int `json:"sentBack"`
 } // @name TaskMetrics
@@ -114,13 +117,15 @@ func ToTaskMetrics(m db.TaskMetrics) TaskMetrics {
 
 // TaskMetricsSummary sums up the tasks which have ended.
 type TaskMetricsSummary struct {
-	// Ended is the number of the tasks, and Completed the ones completed or merged.
-	Ended     int `json:"ended"`
+	// Ended counts all tasks that ended in the period.
+	Ended int `json:"ended"`
+	// Completed counts tasks that ended as completed or merged, including tasks without an outcome field.
 	Completed int `json:"completed"`
 	// WithPeople is the number of the ended tasks which have needed people.
 	WithPeople int `json:"withPeople"`
-	// WaitingSeconds and DurationSeconds are the averages of the ended tasks.
-	WaitingSeconds  int64 `json:"waitingSeconds"`
+	// WaitingSeconds is the average time an ended task spent waiting for people.
+	WaitingSeconds int64 `json:"waitingSeconds"`
+	// DurationSeconds is the average duration of an ended task.
 	DurationSeconds int64 `json:"durationSeconds"`
 	// SentBack is the total of the tasks.
 	SentBack int `json:"sentBack"`
@@ -130,8 +135,9 @@ type TaskMetricsSummary struct {
 type ProjectTaskMetrics struct {
 	// Tables are all the tables of agent tasks.
 	Tables []TaskTable `json:"tables"`
-	// Total is the whole time, and Previous the same time before it.
-	Total    TaskMetricsSummary `json:"total"`
+	// Total summarizes tasks that ended in the selected weeks.
+	Total TaskMetricsSummary `json:"total"`
+	// Previous summarizes tasks that ended in the same number of preceding weeks.
 	Previous TaskMetricsSummary `json:"previous"`
 	// Weeks are the weeks the newest first, also the ones without any task.
 	Weeks []TaskMetricsWeek `json:"weeks"`
@@ -151,6 +157,7 @@ type TaskTable struct {
 type TaskMetricsWeek struct {
 	// Start is the Monday, e.g. 2026-12-21.
 	Start string `json:"start"`
+	// TaskMetricsSummary aggregates the tasks that ended during this week.
 	TaskMetricsSummary
 } // @name TaskMetricsWeek
 
@@ -158,6 +165,7 @@ type TaskMetricsWeek struct {
 type TaskMetricsAgent struct {
 	// UserID is the bot, 0 for the tasks of nobody.
 	UserID int64 `json:"userId"`
+	// TaskMetricsSummary aggregates the ended tasks attributed to this bot.
 	TaskMetricsSummary
 } // @name TaskMetricsAgent
 

@@ -22,7 +22,8 @@ const (
 // metadata as `{"actions": [...]}`.
 type FieldAction struct {
 	// UID is unique in the field.
-	UID  string `json:"uid"`
+	UID string `json:"uid"`
+	// Name is the label shown on the action button.
 	Name string `json:"name"`
 	// Icon is one of the icons known by the web app.
 	Icon string `json:"icon,omitempty"`
@@ -84,6 +85,7 @@ type RecordRequest struct {
 	// Name is the name of the action or the text of the value when asked.
 	Name string `json:"name"`
 	// By is who asks.
-	By        SLRecordWriter `json:"by"`
-	CreatedAt time.Time      `json:"createdAt"`
+	By SLRecordWriter `json:"by"`
+	// CreatedAt records when the action or value was requested.
+	CreatedAt time.Time `json:"createdAt"`
 } // @name RecordRequest

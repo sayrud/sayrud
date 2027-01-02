@@ -15,9 +15,12 @@ import (
 
 // Item is a record with what a user is told of it.
 type Item struct {
+	// Project provides the project context for the notifications.
 	Project *db.Project
-	Table   *db.SLTable
-	Record  *db.SLRecord
+	// Table provides the schema for the record.
+	Table *db.SLTable
+	// Record is the record shared by all the notification reasons.
+	Record *db.SLRecord
 	// Title is the text of the primary field.
 	Title string
 	// Reasons are its notifications, the open ones with the ones needing an action first, and then the latest done ones.
@@ -28,6 +31,7 @@ type Item struct {
 
 // Reason is a notification of the record.
 type Reason struct {
+	// Notification holds the reason, actor, and delivery state for this record.
 	*db.Notification
 	// StageName is the name of the option of Stage, empty if there is none.
 	StageName string

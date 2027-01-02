@@ -41,8 +41,11 @@ type Channel interface {
 
 // Worker sends the notifications still open when they are due, all of a user at once, and deletes the old ones.
 type Worker struct {
-	db      *gorm.DB
-	store   db.NotificationsStore
+	// db loads recipients and records for the digest.
+	db *gorm.DB
+	// store manages notification leases, delivery times, and retention.
+	store db.NotificationsStore
+	// channel delivers the digest to its recipient.
 	channel Channel
 	// Now is replaced in tests.
 	Now func() time.Time

@@ -104,12 +104,17 @@ func taskTables(ctx stdcontext.Context, tx *gorm.DB, project *db.Project) ([]*ta
 
 // endedTask is a task which has ended, with its metrics.
 type endedTask struct {
+	// TaskHistory holds the task record and its stage changes.
 	*db.TaskHistory
-	table   *taskTable
+	// table provides the fields used to identify the agent and outcome.
+	table *taskTable
+	// endedAt records when the task last entered the ended stage.
 	endedAt time.Time
+	// metrics measures the time and attention spent on the task before it ended.
 	metrics db.TaskMetrics
 	// agentID is the bot which has worked on it, 0 if there is none.
-	agentID   int64
+	agentID int64
+	// completed reports whether the outcome was completed or merged, or the table has no outcome field.
 	completed bool
 }
 

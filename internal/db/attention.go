@@ -36,7 +36,8 @@ const (
 // AttentionOption is an answer to choose.
 type AttentionOption struct {
 	// ID is unique in the question, the position from 1 if not given.
-	ID    string `json:"id"`
+	ID string `json:"id"`
+	// Title is the answer label shown to the user.
 	Title string `json:"title"`
 	// Description tells more about the option.
 	Description string `json:"description,omitempty"`
@@ -58,14 +59,17 @@ type AttentionInput struct {
 
 // CommentAttention is a question with its state.
 type CommentAttention struct {
+	// AttentionInput holds the answer choices, restrictions, and deadline of the question.
 	AttentionInput
 	// Status is pending until the question is answered, withdrawn or replaced by a newer one.
 	Status AttentionStatus `json:"status" swaggertype:"string" enums:"pending,answered,withdrawn,replaced"`
 	// ResolvedBy is who answered or closed the question.
 	ResolvedBy *SLRecordWriter `json:"resolvedBy,omitempty"`
-	ResolvedAt *time.Time      `json:"resolvedAt,omitempty"`
-	// AnswerID is the reply answering the question, and AnswerOptionIDs are the options it chose, empty if it is only a text.
-	AnswerID        int64    `json:"answerId,omitempty"`
+	// ResolvedAt records when the question was answered or closed.
+	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
+	// AnswerID identifies the reply that answered the question.
+	AnswerID int64 `json:"answerId,omitempty"`
+	// AnswerOptionIDs are the selected options, empty for a text-only answer.
 	AnswerOptionIDs []string `json:"answerOptionIds,omitempty"`
 } // @name CommentAttention
 

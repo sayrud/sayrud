@@ -15,6 +15,7 @@ var PersonStages = []TaskStage{TaskStageAnswer, TaskStageReview, TaskStageBlocke
 
 // TaskHistory is an agent task with the changes of its stage.
 type TaskHistory struct {
+	// Record is the task whose stage changes are tracked.
 	Record *SLRecord
 	// Stage is the current stage.
 	Stage TaskStage
@@ -32,8 +33,9 @@ type TaskStageChange struct {
 type TaskMetrics struct {
 	// Duration is the time until the task ended, or until now, without the time between its end and its resumption.
 	Duration time.Duration
-	// Waiting is the time in the stages waiting for a person, and Interventions is how many times the task got there. Such stages in a row count once.
-	Waiting       time.Duration
+	// Waiting is the total time spent in stages that require a person.
+	Waiting time.Duration
+	// Interventions is the number of distinct periods of waiting for a person. Consecutive waiting stages count once.
 	Interventions int
 	// SentBack is how many times the task was worked on again and submitted again after a review.
 	SentBack int

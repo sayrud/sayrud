@@ -217,12 +217,15 @@ func (db *workflowJobs) Succeed(ctx context.Context, job *WorkflowJob, trace []b
 
 // SuspendWorkflowJobOptions is what a job is suspended for.
 type SuspendWorkflowJobOptions struct {
-	// RecordID and Wait are what the job waits for, on the record.
+	// RecordID identifies the record on which the job awaits a question resolution or a report.
 	RecordID int64
-	Wait     []byte
-	Until    time.Time
-	// State is the outputs of the completed steps, and Trace the results of the steps so far.
+	// Wait encodes the waiting step and the question or bot it is waiting for.
+	Wait []byte
+	// Until is the time at which a worker may reclaim the job if it has not resumed.
+	Until time.Time
+	// State encodes the outputs of completed steps.
 	State []byte
+	// Trace encodes the step results up to suspension.
 	Trace []byte
 }
 

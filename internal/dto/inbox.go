@@ -14,18 +14,24 @@ type InboxResp struct {
 	Items []*InboxItem `json:"items"`
 	// Total is the number of the records, regardless of limit and offset.
 	Total int64 `json:"total"`
-	// Users and Workflows are the ones referenced by the items.
-	Users     []*UserBrief    `json:"users"`
+	// Users are the users and bots referenced by the items on this page.
+	Users []*UserBrief `json:"users"`
+	// Workflows are the workflows referenced by the items on this page.
 	Workflows []*WorkflowName `json:"workflows"`
 } // @name InboxResp
 
 // InboxItem is a record with what the user is told of it.
 type InboxItem struct {
-	ProjectUID  string `json:"projectUID"`
+	// ProjectUID identifies the project containing the record.
+	ProjectUID string `json:"projectUID"`
+	// ProjectName is the project's display name.
 	ProjectName string `json:"projectName"`
-	TableUID    string `json:"tableUID"`
-	TableName   string `json:"tableName"`
-	RecordUID   string `json:"recordUID"`
+	// TableUID identifies the table containing the record.
+	TableUID string `json:"tableUID"`
+	// TableName is the table's display name.
+	TableName string `json:"tableName"`
+	// RecordUID identifies the record within the table.
+	RecordUID string `json:"recordUID"`
 	// Title is the text of the primary field.
 	Title string `json:"title"`
 	// Reasons are why the user is told of it, the unread ones with the ones needing an action first, and then the latest of the others.
@@ -34,6 +40,7 @@ type InboxItem struct {
 
 // InboxReason is why the user is told of a record. A question or a task waiting for the user needs an action, the others are only to know.
 type InboxReason struct {
+	// Type identifies the reason the user was notified.
 	Type db.NotificationType `json:"type" swaggertype:"string" enums:"asked,waiting,mentioned,assigned,ended"`
 	// StageName is the name of the stage of the task, only for waiting and ended.
 	StageName string `json:"stageName,omitempty"`
@@ -42,7 +49,8 @@ type InboxReason struct {
 	// Comment is the question, the mention or the report, absent if there is none.
 	Comment *collab.Comment `json:"comment,omitempty"`
 	// Unread reports whether it is still in the inbox: the user has neither seen nor dismissed it, and what it asks for is not done.
-	Unread    bool      `json:"unread"`
+	Unread bool `json:"unread"`
+	// CreatedAt records when this reason last occurred.
 	CreatedAt time.Time `json:"createdAt"`
 } // @name InboxReason
 

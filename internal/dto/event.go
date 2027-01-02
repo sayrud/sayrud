@@ -107,7 +107,9 @@ type EventAttention struct {
 
 // EventAction is an action or another value of a field someone asks for, e.g. by moving a card to a column which only the agents write.
 type EventAction struct {
-	FieldUID   string `json:"fieldUID"`
+	// FieldUID identifies the field targeted by the request.
+	FieldUID string `json:"fieldUID"`
+	// FieldLabel is the field's display label at the time of the request.
 	FieldLabel string `json:"fieldLabel"`
 	// ActionUID is the action defined in the metadata of the field, e.g. actStop, actRetry and actReevaluate of the agent tasks. It is absent if a value is asked for.
 	ActionUID string `json:"actionUID,omitempty"`

@@ -124,12 +124,17 @@ type ProjectEvent struct {
 // ProjectEventData is the content of an event: the changes of a record event, the structure of a comment event, or the name of a deleted table.
 type ProjectEventData struct {
 	// Agents are the bots in the agent field of the record, an update counts the ones before and after it.
-	Agents    []int64               `json:"agents,omitempty"`
-	Changes   []*ProjectEventChange `json:"changes,omitempty"`
-	RootID    int64                 `json:"rootId,omitempty"`
-	ReplyToID int64                 `json:"replyToId,omitempty"`
-	Kind      string                `json:"kind,omitempty"`
-	TableName string                `json:"tableName,omitempty"`
+	Agents []int64 `json:"agents,omitempty"`
+	// Changes are the field values affected by a record event.
+	Changes []*ProjectEventChange `json:"changes,omitempty"`
+	// RootID identifies the root of a comment thread, or is zero for a root comment.
+	RootID int64 `json:"rootId,omitempty"`
+	// ReplyToID identifies the comment being replied to, if any.
+	ReplyToID int64 `json:"replyToId,omitempty"`
+	// Kind distinguishes ordinary comments, reports, and questions.
+	Kind string `json:"kind,omitempty"`
+	// TableName preserves the name of a deleted table.
+	TableName string `json:"tableName,omitempty"`
 	// Attention is the end of the question in attention.resolved.
 	Attention *ProjectEventAttention `json:"attention,omitempty"`
 	// Action is what is asked for in record.action.

@@ -359,12 +359,14 @@ func TestRelationOfWritePaths(t *testing.T) {
 
 // recordingWorkflows records the record changes handed to the workflows as "<table> <kind>".
 type recordingWorkflows struct {
+	// changes records each table name and change kind in event order.
 	changes []string
 	// comments is the number of the comments handed to the workflows.
 	comments int
-	// ended is how the questions, the reports and the records which runs may be waiting for have ended, and err fails the runs to resume.
+	// ended records question outcomes, report statuses, and record deletions passed to Resolved.
 	ended []string
-	err   error
+	// err simulates a failure to resume waiting runs.
+	err error
 	// queued is how often the workers are woken.
 	queued int
 }

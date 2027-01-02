@@ -21,15 +21,18 @@ const (
 
 // Digest is what a user is told at once.
 type Digest struct {
+	// User is the recipient of the digest.
 	User *db.User
 	// Locale is in the language of the user.
 	Locale i18n.Locale
-	// SiteName and SiteURL are of the app, SiteURL has no trailing slash.
+	// SiteName is the application name shown in the digest.
 	SiteName string
-	SiteURL  string
-	// Items are the records, the ones needing an action first. More is the number of the others.
+	// SiteURL is the base URL for record links, without a trailing slash.
+	SiteURL string
+	// Items are the records in the digest, with those requiring action first.
 	Items []*Item
-	More  int
+	// More counts additional records omitted from the digest.
+	More int
 }
 
 // Subject tells the reason and the title of a single record, or the number of the records.

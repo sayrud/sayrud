@@ -156,11 +156,11 @@ func TestTaskNotifications(t *testing.T) {
 	assert.Empty(t, f.inbox(f.ann))
 
 	// A question is told to the ones asked, or else like the task, and closed with it.
-	question := f.ask("Which plan?", planInput())
+	f.ask("Which plan?", planInput())
 	assert.Equal(t, []string{"t1 asked"}, f.inbox(f.ann))
 	input := planInput()
 	input.AskedUserIDs = []int64{f.ben.ID}
-	question = f.ask("Which one now?", input)
+	question := f.ask("Which one now?", input)
 	assert.Empty(t, f.inbox(f.ann), "replaced")
 	assert.Equal(t, []string{"t1 asked"}, f.inbox(f.ben))
 	_, err = f.answer(f.ben, question, "", "a")

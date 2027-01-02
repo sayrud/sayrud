@@ -24,6 +24,7 @@ var (
 
 // AttentionResolvedError means the question does not wait for an answer any more.
 type AttentionResolvedError struct {
+	// Status records whether the question was answered, withdrawn, or replaced.
 	Status db.AttentionStatus
 	// By is the name of who answered the question.
 	By string

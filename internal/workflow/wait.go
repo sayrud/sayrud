@@ -26,6 +26,7 @@ var waitUnits = map[string]time.Duration{"minutes": time.Minute, "hours": time.H
 
 // WaitTimeout is the part of the config of the waiting steps about how long they wait at most.
 type WaitTimeout struct {
+	// Timeout is the maximum wait in the specified unit. Omitting both fields defaults to one day.
 	Timeout int `json:"timeout,omitempty"`
 	// Unit is minutes, hours or days.
 	Unit string `json:"unit,omitempty" enums:"minutes,hours,days"`
@@ -42,27 +43,35 @@ func (t WaitTimeout) duration() (time.Duration, bool) {
 
 // AskConfig is the config of an ask step, the question is asked by the workflow and answered by a click.
 type AskConfig struct {
-	TableUID  string `json:"tableUID"`
+	// TableUID identifies the table containing the record to ask about.
+	TableUID string `json:"tableUID"`
+	// RecordUID resolves to the record on which to post the question.
 	RecordUID *Value `json:"recordUID,omitempty"`
-	// Question is the Markdown text, and Options has an answer to choose from on each line, 2 to 5 of them.
+	// Question supplies the Markdown text of the question.
 	Question *Value `json:"question,omitempty"`
-	Options  *Value `json:"options,omitempty"`
+	// Options resolves to two to five possible answers, one per line.
+	Options *Value `json:"options,omitempty"`
 	// Asked are the members who can answer, empty for anyone who can comment.
 	Asked *Value `json:"asked,omitempty"`
-	// Multiple allows more than one option, and AllowText a text besides them.
-	Multiple  bool `json:"multiple,omitempty"`
+	// Multiple allows more than one option to be selected.
+	Multiple bool `json:"multiple,omitempty"`
+	// AllowText permits a free-text answer alongside the options.
 	AllowText bool `json:"allowText,omitempty"`
+	// WaitTimeout limits how long the step waits for an answer.
 	WaitTimeout
 }
 
 // AgentConfig is the config of an agent step, which gives a task to a bot by mentioning it on a record.
 type AgentConfig struct {
-	TableUID  string `json:"tableUID"`
+	// TableUID identifies the table containing the task.
+	TableUID string `json:"tableUID"`
+	// RecordUID resolves to the record on which to mention the bot.
 	RecordUID *Value `json:"recordUID,omitempty"`
 	// BotID is the bot, 0 for the one in the agent field of the record.
 	BotID int64 `json:"botID,omitempty"`
 	// Task is the Markdown text telling what to do.
 	Task *Value `json:"task,omitempty"`
+	// WaitTimeout limits how long the step waits for the bot's report.
 	WaitTimeout
 }
 

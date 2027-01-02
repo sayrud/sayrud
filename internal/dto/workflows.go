@@ -265,20 +265,28 @@ type Credential struct {
 
 // CredentialUse is a request sent with a credential by a bot.
 type CredentialUse struct {
-	ID     int64 `json:"id"`
+	// ID identifies the credential use in the request log.
+	ID int64 `json:"id"`
+	// UserID identifies the bot that made the request.
 	UserID int64 `json:"userId"`
-	// TableUID and RecordUID are the record which the request was for, Title is its title now, empty if it is deleted.
-	TableUID  string `json:"tableUID"`
+	// TableUID identifies the table containing the task.
+	TableUID string `json:"tableUID"`
+	// RecordUID identifies the task the bot was working on.
 	RecordUID string `json:"recordUID"`
-	Title     string `json:"title"`
-	Method    string `json:"method"`
+	// Title is the current record title, or empty if the record was deleted.
+	Title string `json:"title"`
+	// Method is the HTTP method sent to the destination.
+	Method string `json:"method"`
 	// URL is the address without the values of the query.
 	URL string `json:"url"`
-	// Status is the status code, 0 without a response; Error is what went wrong.
-	Status     int       `json:"status"`
-	Error      string    `json:"error"`
-	DurationMs int64     `json:"durationMs"`
-	CreatedAt  time.Time `json:"createdAt"`
+	// Status is the HTTP status code, or zero if no response arrived.
+	Status int `json:"status"`
+	// Error describes any failure while sending the request or reading the response.
+	Error string `json:"error"`
+	// DurationMs is the elapsed request time in milliseconds.
+	DurationMs int64 `json:"durationMs"`
+	// CreatedAt records when the request was logged before sending.
+	CreatedAt time.Time `json:"createdAt"`
 	// FinishedAt is null while the request is under way, or if the server stopped meanwhile.
 	FinishedAt *time.Time `json:"finishedAt" extensions:"x-nullable"`
 } // @name CredentialUse
@@ -292,6 +300,7 @@ func ToCredentialUse(use *db.CredentialUse, title string) *CredentialUse {
 }
 
 type ListCredentialUsesResp struct {
+	// Items are the credential uses on this page, newest first.
 	Items []*CredentialUse `json:"items"`
 	// NextCursor is the cursor of the next page, 0 if there is none.
 	NextCursor int64 `json:"nextCursor"`

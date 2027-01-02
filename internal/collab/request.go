@@ -27,14 +27,18 @@ var (
 
 // RequestInput is what is asked of the writer of a field: an action of the field, or another value.
 type RequestInput struct {
-	FieldUID  string
+	// FieldUID identifies the field whose writer receives the request.
+	FieldUID string
+	// ActionUID selects a configured action, or is empty to request a value.
 	ActionUID string
 	// Value is only used without ActionUID.
 	Value interface{}
 }
 
 type requestChangedData struct {
-	TableUID  string `json:"tableUID"`
+	// TableUID identifies the table containing the request.
+	TableUID string `json:"tableUID"`
+	// RecordUID identifies the record whose pending request changed.
 	RecordUID string `json:"recordUID"`
 	// Request is absent if it is answered.
 	Request *db.RecordRequest `json:"request,omitempty"`

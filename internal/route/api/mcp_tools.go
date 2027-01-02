@@ -802,10 +802,13 @@ func (c *mcpCaller) closeQuestion(in mcpCloseQuestionInput) (mcpWrite, error) {
 
 // mcpCredential is a credential which the bot can use.
 type mcpCredential struct {
-	UID  string `json:"uid"`
+	// UID identifies the credential when sending a request.
+	UID string `json:"uid"`
+	// Name is the display name of the credential.
 	Name string `json:"name"`
 	// Hosts include their subdomains.
-	Hosts   []string `json:"hosts"`
+	Hosts []string `json:"hosts"`
+	// Methods are the HTTP methods permitted for this credential.
 	Methods []string `json:"methods"`
 }
 

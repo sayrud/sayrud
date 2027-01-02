@@ -102,11 +102,16 @@ func NewComment(recordUID string, c *db.SLRecordComment) *Comment {
 }
 
 type commentChangedData struct {
-	TableUID     string   `json:"tableUID"`
-	RecordUID    string   `json:"recordUID"`
-	Action       string   `json:"action"`
-	Comment      *Comment `json:"comment"`
-	CommentCount int64    `json:"commentCount"`
+	// TableUID identifies the table containing the record.
+	TableUID string `json:"tableUID"`
+	// RecordUID identifies the record whose comments changed.
+	RecordUID string `json:"recordUID"`
+	// Action distinguishes comment creation, editing, and deletion.
+	Action string `json:"action"`
+	// Comment is the comment after the change.
+	Comment *Comment `json:"comment"`
+	// CommentCount is the number of comments on the record after the change.
+	CommentCount int64 `json:"commentCount"`
 	// Attention is the pending question of the record after the change, absent if there is none.
 	Attention *db.RecordAttention `json:"attention,omitempty"`
 }
@@ -212,10 +217,12 @@ type CommentOptions struct {
 	Body string
 	// ReplyToID is the live comment of the same record replied to, 0 for a root comment.
 	ReplyToID int64
-	// Report, Attention and Answers make the comment a report, a question or an answer, at most one of them is set.
-	Report    *db.CommentReport
+	// Report supplies a task update. At most one of Report, Attention, and Answers may be set.
+	Report *db.CommentReport
+	// Attention supplies the question and its answer options.
 	Attention *db.CommentAttention
-	Answers   *db.CommentAnswers
+	// Answers holds the reply to a pending question.
+	Answers *db.CommentAnswers
 	// ResumeStage is the stage which the task goes back to after the question.
 	ResumeStage db.TaskStage
 }

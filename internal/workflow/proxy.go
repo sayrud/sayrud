@@ -41,15 +41,21 @@ const (
 
 // HTTPCredential is a decrypted http credential. The agents using it do not see it: it is added to their requests and removed from the responses.
 type HTTPCredential struct {
-	// Auth is bearer with Token, header with Header and Value, or basic with Username and Password.
-	Auth     string `json:"auth"`
-	Token    string `json:"token"`
-	Header   string `json:"header"`
-	Value    string `json:"value"`
+	// Auth selects bearer, custom header, or basic authentication.
+	Auth string `json:"auth"`
+	// Token is the secret sent with bearer authentication.
+	Token string `json:"token"`
+	// Header names the header used for custom authentication.
+	Header string `json:"header"`
+	// Value is the secret sent in the custom header.
+	Value string `json:"value"`
+	// Username is the account name for basic authentication.
 	Username string `json:"username"`
+	// Password is the account password for basic authentication.
 	Password string `json:"password"`
 	// Hosts are the hosts it is sent to including their subdomains, one on each line.
-	Hosts   string   `json:"hosts"`
+	Hosts string `json:"hosts"`
+	// Methods are the HTTP methods permitted for this credential.
 	Methods []string `json:"methods"`
 	// Scheme is https, or any to allow http as well.
 	Scheme string `json:"scheme"`
@@ -97,10 +103,12 @@ type ProxyResponse struct {
 	Status int `json:"status"`
 	// Headers are the headers in lowercase, without the cookies.
 	Headers map[string]string `json:"headers,omitempty"`
-	Body    string            `json:"body,omitempty"`
-	// Truncated reports the body is longer than returned, and Binary that it is not a text and left out.
+	// Body is the text of the response with credential values redacted.
+	Body string `json:"body,omitempty"`
+	// Truncated reports whether only part of the response body was returned.
 	Truncated bool `json:"truncated,omitempty"`
-	Binary    bool `json:"binary,omitempty"`
+	// Binary reports whether a non-text body was omitted.
+	Binary bool `json:"binary,omitempty"`
 	// Error is why there is no response or only a part of it. The server may have carried out the request.
 	Error string `json:"error,omitempty"`
 } // @name CredentialResponse

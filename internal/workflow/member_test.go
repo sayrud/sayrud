@@ -21,25 +21,31 @@ import (
 
 // formulaFixture is shared with the frontend engine tests, so both implementations of the formulas read the values alike.
 type formulaFixture struct {
+	// Users are the users and bots available for name and email lookups.
 	Users []struct {
 		ID       int64  `json:"id"`
 		UserName string `json:"userName"`
 		Email    string `json:"email"`
 		IsBot    bool   `json:"isBot"`
 	} `json:"users"`
-	MemberIDs []int64           `json:"memberIds"`
+	// MemberIDs are the IDs of the users who belong to the project.
+	MemberIDs []int64 `json:"memberIds"`
+	// Workflows maps workflow IDs to the names used for writer fields.
 	Workflows map[string]string `json:"workflows"`
-	Fields    []struct {
+	// Fields define the schema used to interpret the record values.
+	Fields []struct {
 		UID      string                 `json:"uid"`
 		Type     db.SLFieldType         `json:"type"`
 		Metadata map[string]interface{} `json:"metadata"`
 	} `json:"fields"`
+	// Record supplies the field values and writer metadata for the formulas.
 	Record struct {
 		Data      json.RawMessage   `json:"data"`
 		CreatedAt time.Time         `json:"createdAt"`
 		CreatedBy db.SLRecordWriter `json:"createdBy"`
 		UpdatedBy db.SLRecordWriter `json:"updatedBy"`
 	} `json:"record"`
+	// Cases pair expressions with their expected results.
 	Cases []struct {
 		Exp    string      `json:"exp"`
 		Expect interface{} `json:"expect"`

@@ -94,9 +94,12 @@ func (h *Hub) relationTargets(ctx context.Context, projectID int64, operations [
 
 // linkedRecord is a record changed through the relations of a transaction.
 type linkedRecord struct {
-	table  *db.SLTable
+	// table provides the schema for the linked record.
+	table *db.SLTable
+	// record is the stored record being updated.
 	record *db.SLRecord
-	data   map[string]interface{}
+	// data holds the field values as links are added or removed.
+	data map[string]interface{}
 	// before is the data before the changes.
 	before datatypes.JSON
 	// changed are the relation fields changed.
@@ -105,8 +108,11 @@ type linkedRecord struct {
 
 // relationSync updates the other side of the relations after the record changes of a transaction.
 type relationSync struct {
-	ctx       context.Context
-	tx        *gorm.DB
+	// ctx carries cancellation and deadlines for relation updates.
+	ctx context.Context
+	// tx applies linked record changes in the same transaction as the original writes.
+	tx *gorm.DB
+	// relations are the relation fields and their target tables.
 	relations []*db.SLRelation
 	// records are the records read keyed by table ID and UID, nil for the ones which do not exist.
 	records map[int64]map[string]*linkedRecord

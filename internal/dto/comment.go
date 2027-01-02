@@ -152,12 +152,18 @@ func NewChangeTimelineItem(ref string, c *db.SLRecordChange, summary string, tru
 
 // TimelineCommentInfo is the structure of a comment item.
 type TimelineCommentInfo struct {
-	ID        int64               `json:"id"`
-	RootID    int64               `json:"rootId"`
-	ReplyToID int64               `json:"replyToId"`
-	Kind      string              `json:"kind" enums:"comment,report,attention"`
-	Mentions  []db.CommentMention `json:"mentions"`
-	EditedAt  *time.Time          `json:"editedAt" extensions:"x-nullable"`
+	// ID identifies the comment in the timeline.
+	ID int64 `json:"id"`
+	// RootID identifies the thread's root comment, or is zero for a root comment.
+	RootID int64 `json:"rootId"`
+	// ReplyToID identifies the comment being replied to, or is zero for a root comment.
+	ReplyToID int64 `json:"replyToId"`
+	// Kind distinguishes ordinary comments, reports, and requests for attention.
+	Kind string `json:"kind" enums:"comment,report,attention"`
+	// Mentions are the users and bots mentioned in the comment.
+	Mentions []db.CommentMention `json:"mentions"`
+	// EditedAt is the time of the latest edit, or nil for an unedited comment.
+	EditedAt *time.Time `json:"editedAt" extensions:"x-nullable"`
 	// Report is the status of a report, absent for the other kinds.
 	Report *db.CommentReport `json:"report,omitempty"`
 	// Attention is the options and the state of a question, absent for the other kinds.

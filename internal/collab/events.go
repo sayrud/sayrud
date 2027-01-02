@@ -49,27 +49,32 @@ type txEvents struct {
 	// flushed reports whether any events are saved, the waiters are woken after committing.
 	flushed bool
 
-	// project and origin are the project of the tables and the source of the writes, by which the changes of the related tables are announced.
+	// project owns the tables affected by the transaction.
 	project *db.Project
-	origin  Origin
+	// origin identifies the writer to credit for changes to related tables.
+	origin Origin
 	// newFields are the fields added by the transaction, whose values are not restricted to their writers yet.
 	newFields map[string]bool
-	// checked and synced are the numbers of the pending events whose writers are checked, and whose changes the relations have followed.
+	// checked counts pending events already checked for writer permissions.
 	checked int
-	synced  int
+	// synced counts pending events whose changes have propagated through relations.
+	synced int
 	// related are the tables changed through the relations keyed by ID, besides the ones written.
 	related map[int64]*batchTable
-	// changesets are the ones appended to the related tables, and queued reports whether their changes enqueued workflow runs.
+	// changesets are the changes appended to related tables.
 	changesets []*Changeset
-	queued     bool
+	// queued reports whether changes to related tables enqueued workflow runs.
+	queued bool
 
-	// fields are the fields of the tables keyed by ID, and directory the members of the project, read once the writes are done.
-	fields    map[int64]db.SLFieldList
+	// fields maps each table ID to its field definitions after the writes.
+	fields map[int64]db.SLFieldList
+	// directory caches the project members used to resolve the events.
 	directory *routeutil.Directory
 	// requests are the changed requests of the records.
 	requests []requestChange
-	// told are the new notifications of the users whose notifications have changed, in the order of toldOrder.
-	told      map[int64][]*inboxNotice
+	// told maps each user whose inbox changed to any new notifications.
+	told map[int64][]*inboxNotice
+	// toldOrder lists user IDs in the order their inboxes first changed.
 	toldOrder []int64
 }
 

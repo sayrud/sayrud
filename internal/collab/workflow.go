@@ -59,6 +59,7 @@ type WorkflowHooks interface {
 
 // Resolution is what a workflow run may be waiting for: the end of a question, a report of a bot, or the deletion of the record.
 type Resolution struct {
+	// SLRecordID identifies the record a suspended workflow job is waiting on.
 	SLRecordID int64
 	// Comment is the question with how it ended, or the report; nil if the record is deleted.
 	Comment *db.SLRecordComment

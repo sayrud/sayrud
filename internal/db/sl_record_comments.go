@@ -66,9 +66,12 @@ const (
 
 // CommentPayload is the structured content of a comment: a report, a question or the answer to one.
 type CommentPayload struct {
-	Report    *CommentReport    `json:"report,omitempty"`
+	// Report holds the task update attached to a report.
+	Report *CommentReport `json:"report,omitempty"`
+	// Attention holds the question, its choices, and its current state.
 	Attention *CommentAttention `json:"attention,omitempty"`
-	Answers   *CommentAnswers   `json:"answers,omitempty"`
+	// Answers holds the response to a question in a reply.
+	Answers *CommentAnswers `json:"answers,omitempty"`
 	// ResumeStage is the stage which the task of a pending question goes back to, empty if it has none.
 	ResumeStage TaskStage `json:"resumeStage,omitempty"`
 }

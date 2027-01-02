@@ -18,7 +18,9 @@ import (
 
 // OperationError rejects the whole changeset, Key is the message key shown to the user in the language of the connection.
 type OperationError struct {
-	Key  string
+	// Key selects the localized message for the rejected changeset.
+	Key string
+	// Args are the values interpolated into the message.
 	Args []interface{}
 	// cause is the sentinel of the errors which are not only shown to the user.
 	cause error

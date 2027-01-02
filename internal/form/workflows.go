@@ -96,12 +96,14 @@ type TestCredential struct {
 
 // SendCredentialRequest is an HTTP request to send with a credential.
 type SendCredentialRequest struct {
-	// TableUID and RecordUID are the record which the request is for, e.g. a task.
-	TableUID  string `json:"tableUID"`
+	// TableUID identifies the table containing the task.
+	TableUID string `json:"tableUID"`
+	// RecordUID identifies the task for which the bot is making the request.
 	RecordUID string `json:"recordUID"`
 	// Method is GET by default.
 	Method string `json:"method,omitempty"`
-	URL    string `json:"url"`
+	// URL is the full destination address of the request.
+	URL string `json:"url"`
 	// Headers are the headers besides the credential.
 	Headers map[string]string `json:"headers,omitempty"`
 	// Body is the text of the request, at most 1 MiB.

@@ -33,21 +33,30 @@ func NewCredentialUsesStore(db *gorm.DB) CredentialUsesStore {
 
 // CredentialUse is a request sent with a credential by a bot.
 type CredentialUse struct {
-	ID           int64 `gorm:"primarykey;index:idx_credential_uses_credential,priority:2"`
-	ProjectID    int64 `gorm:"not null"`
+	// ID identifies the credential use in the request log.
+	ID int64 `gorm:"primarykey;index:idx_credential_uses_credential,priority:2"`
+	// ProjectID identifies the project that owns the credential.
+	ProjectID int64 `gorm:"not null"`
+	// CredentialID identifies the credential used to authenticate the request.
 	CredentialID int64 `gorm:"not null;index:idx_credential_uses_credential,priority:1"`
-	// UserID is the bot, and TableUID and RecordUID are the task it is for.
-	UserID    int64  `gorm:"not null"`
-	TableUID  string `gorm:"not null"`
+	// UserID identifies the bot that made the request.
+	UserID int64 `gorm:"not null"`
+	// TableUID identifies the table containing the task.
+	TableUID string `gorm:"not null"`
+	// RecordUID identifies the task the bot was working on.
 	RecordUID string `gorm:"not null"`
-	Method    string `gorm:"type:varchar(16);not null"`
+	// Method is the HTTP method sent to the destination.
+	Method string `gorm:"type:varchar(16);not null"`
 	// URL is the address without the values of the query.
 	URL string `gorm:"type:text;not null"`
-	// Status is the status code, 0 without a response; Error is what went wrong.
-	Status     int       `gorm:"not null;default:0"`
-	Error      string    `gorm:"type:text;not null;default:''"`
-	DurationMs int64     `gorm:"not null;default:0"`
-	CreatedAt  time.Time `gorm:"index"`
+	// Status is the HTTP status code, or zero if no response arrived.
+	Status int `gorm:"not null;default:0"`
+	// Error describes any failure while sending the request or reading the response.
+	Error string `gorm:"type:text;not null;default:''"`
+	// DurationMs is the elapsed request time in milliseconds.
+	DurationMs int64 `gorm:"not null;default:0"`
+	// CreatedAt records when the request was logged before sending.
+	CreatedAt time.Time `gorm:"index"`
 	// FinishedAt is NULL while the request is under way, or if the server stopped meanwhile.
 	FinishedAt *time.Time
 }

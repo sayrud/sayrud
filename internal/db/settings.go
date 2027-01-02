@@ -452,8 +452,9 @@ var emailDelays = map[string]time.Duration{EmailSoon: 2 * time.Minute, EmailHour
 
 // NotificationSettings are the notifications of a user, everything is on unless turned off.
 type NotificationSettings struct {
-	// Muted are the types which are not put in the inbox, and NoEmail are the ones which are not emailed.
-	Muted   []NotificationType `json:"muted" swaggertype:"array,string" enums:"asked,waiting,mentioned,assigned,ended"`
+	// Muted lists notification types excluded from the inbox.
+	Muted []NotificationType `json:"muted" swaggertype:"array,string" enums:"asked,waiting,mentioned,assigned,ended"`
+	// NoEmail lists notification types excluded from email delivery.
 	NoEmail []NotificationType `json:"noEmail" swaggertype:"array,string" enums:"asked,waiting,mentioned,assigned,ended"`
 	// EmailFrequency is soon, or a digest every hour or every day, or never.
 	EmailFrequency string `json:"emailFrequency" enums:"soon,hourly,daily,never"`

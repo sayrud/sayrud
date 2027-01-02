@@ -135,12 +135,14 @@ type RecordValidator struct {
 	optionFields []*db.SLField
 	// memberFields are the fields whose user IDs must be checked against project membership.
 	memberFields []*db.SLField
-	// members are the user IDs of the project, loaded by the first member value to check. bots are the ones of the bots, loaded by the first field only for them.
+	// members caches project member IDs when a member value first needs validation.
 	members map[int64]bool
-	bots    map[int64]bool
-	// relationFields are the relation fields, and links whether the records of their values exist, keyed by the table UID and the record UID.
+	// bots caches bot IDs for fields restricted to bots.
+	bots map[int64]bool
+	// relationFields are the fields whose values reference other records.
 	relationFields []*db.SLField
-	links          map[string]map[string]bool
+	// links caches record existence by target table UID and record UID.
+	links map[string]map[string]bool
 }
 
 func NewRecordValidator(fields []*db.SLField) *RecordValidator {

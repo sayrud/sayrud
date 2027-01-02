@@ -100,17 +100,21 @@ type Notification struct {
 	ID int64 `gorm:"primarykey"`
 	// UserID is who is told.
 	UserID int64 `gorm:"not null;uniqueIndex:idx_notifications_user_record_type,priority:1;index:idx_notifications_open,where:done_at IS NULL"`
-	// SLRecordID is the record, SLTableID and ProjectID are its table and project.
-	SLRecordID int64            `gorm:"not null;uniqueIndex:idx_notifications_user_record_type,priority:2;index"`
-	Type       NotificationType `gorm:"type:varchar(16);not null;uniqueIndex:idx_notifications_user_record_type,priority:3"`
-	SLTableID  int64            `gorm:"not null"`
-	ProjectID  int64            `gorm:"not null"`
+	// SLRecordID identifies the record the notification concerns.
+	SLRecordID int64 `gorm:"not null;uniqueIndex:idx_notifications_user_record_type,priority:2;index"`
+	// Type identifies the reason for notifying the user about this record.
+	Type NotificationType `gorm:"type:varchar(16);not null;uniqueIndex:idx_notifications_user_record_type,priority:3"`
+	// SLTableID identifies the table containing the record.
+	SLTableID int64 `gorm:"not null"`
+	// ProjectID identifies the project containing the table.
+	ProjectID int64 `gorm:"not null"`
 	// CommentID is the comment with the mention, the question, or the report changing the stage; 0 if there is none.
 	CommentID int64 `gorm:"not null;default:0"`
 	// Stage is the stage of the task for waiting and ended, an option of the stage field.
 	Stage TaskStage `gorm:"type:varchar(32);not null;default:''"`
-	// ActorUserID and ActorWorkflowID are who caused it, both are 0 if it is the server.
-	ActorUserID     int64 `gorm:"not null;default:0"`
+	// ActorUserID identifies the user or bot that caused the notification, if any.
+	ActorUserID int64 `gorm:"not null;default:0"`
+	// ActorWorkflowID identifies the workflow that caused the notification, if any.
 	ActorWorkflowID int64 `gorm:"not null;default:0"`
 	// CreatedAt is the time of the latest reason.
 	CreatedAt time.Time `gorm:"not null"`
@@ -127,11 +131,16 @@ func (n *Notification) Actor() SLRecordWriter {
 
 // NotifiedRecord is a record with notifications.
 type NotifiedRecord struct {
-	ProjectID  int64
-	SLTableID  int64
+	// ProjectID identifies the project containing the record.
+	ProjectID int64
+	// SLTableID identifies the table containing the record.
+	SLTableID int64
+	// SLRecordID identifies the record whose notifications are grouped together.
 	SLRecordID int64
-	TableUID   string
-	RecordUID  string
+	// TableUID is the public identifier of the table.
+	TableUID string
+	// RecordUID is the public identifier of the record within the table.
+	RecordUID string
 	// NeedsAction reports whether any of the open notifications does.
 	NeedsAction bool
 	// LatestAt is the time of the latest one.
@@ -140,22 +149,30 @@ type NotifiedRecord struct {
 
 // CloseNotificationsOptions are the conditions of the notifications to close, the zero ones match any.
 type CloseNotificationsOptions struct {
-	UserID     int64
+	// UserID restricts the update to a single recipient.
+	UserID int64
+	// SLRecordID restricts the update to notifications about one record.
 	SLRecordID int64
-	CommentID  int64
-	Types      []NotificationType
+	// CommentID restricts the update to notifications caused by one comment.
+	CommentID int64
+	// Types are the notification types to close, empty for all types.
+	Types []NotificationType
 	// Informational only matches the ones which do not need an action.
 	Informational bool
 }
 
 // ListNotifiedRecordsOptions are the options of listing the records with notifications.
 type ListNotifiedRecordsOptions struct {
+	// UserID identifies the recipient whose records to list.
 	UserID int64
 	// RecordIDs restricts the records if not empty.
 	RecordIDs []int64
-	Filter    NotificationFilter
-	Limit     int
-	Offset    int
+	// Filter selects unread notifications, all notifications, or mentions and questions.
+	Filter NotificationFilter
+	// Limit caps the number of records returned.
+	Limit int
+	// Offset is the number of matching records to skip.
+	Offset int
 }
 
 type notifications struct {

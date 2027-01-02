@@ -40,12 +40,17 @@ type inboxData struct {
 
 // inboxNotice is a new notification as the texts to show at once.
 type inboxNotice struct {
-	Type       db.NotificationType `json:"type"`
-	ProjectUID string              `json:"projectUID"`
-	TableUID   string              `json:"tableUID"`
-	RecordUID  string              `json:"recordUID"`
-	// Title is the title of the record, and Actor the name of who caused it, empty for the server.
+	// Type identifies the reason for the notification.
+	Type db.NotificationType `json:"type"`
+	// ProjectUID identifies the project containing the record.
+	ProjectUID string `json:"projectUID"`
+	// TableUID identifies the table containing the record.
+	TableUID string `json:"tableUID"`
+	// RecordUID identifies the record to open from the notification.
+	RecordUID string `json:"recordUID"`
+	// Title is the display title of the record.
 	Title string `json:"title"`
+	// Actor names the user or workflow that caused the notification, or is empty for the server.
 	Actor string `json:"actor"`
 	// Text is the beginning of the comment, empty if there is none.
 	Text string `json:"text,omitempty"`
@@ -66,13 +71,18 @@ type noticeKey struct {
 
 // noticeCollector turns the events of a write transaction into the notifications of the people.
 type noticeCollector struct {
-	ctx    context.Context
-	tx     *gorm.DB
+	// ctx carries cancellation and deadlines for notification queries.
+	ctx context.Context
+	// tx is the transaction that produced the events.
+	tx *gorm.DB
+	// events holds the changes and inbox updates to send after commit.
 	events *txEvents
-	store  db.NotificationsStore
-	// notices are the notifications to open in order, a later one replaces the previous one of the same key.
+	// store opens and closes notifications within the transaction.
+	store db.NotificationsStore
+	// notices maps each recipient, record, and type to the latest pending notification.
 	notices map[noticeKey]*notice
-	keys    []noticeKey
+	// keys records the order in which pending notifications were collected.
+	keys []noticeKey
 }
 
 // notify opens the notifications for the events of the transaction, and closes the ones whose reasons are gone. The people are told after committing.
