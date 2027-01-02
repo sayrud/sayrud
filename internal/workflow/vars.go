@@ -18,7 +18,7 @@ type Scope map[string]interface{}
 
 // Child returns a child scope with the item variable.
 func (s Scope) Child(item interface{}) Scope {
-	child := make(Scope, len(s)+1)
+	child := make(Scope, len(s))
 	for k, v := range s {
 		child[k] = v
 	}
