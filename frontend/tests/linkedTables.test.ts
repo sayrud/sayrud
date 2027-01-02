@@ -68,3 +68,62 @@ test('the tables linked by the current one are kept in sync and released', async
   store.closeProject()
   assert.deepEqual(live(), [])
 })
+
+test('a table which could not be loaded is loaded again when it is opened', async (t) => {
+  const { store, syncs, loads } = newBaseStore(t, {
+    tasks: { fields: [text('fldTask0001'), relation('fldPeople01', 'people')], records: [] },
+    people: { fields: [text('fldName0001')], records: [record('recAnn', { fldName0001: 'Ann' })] },
+  })
+  await store.openProject('project')
+  loads.set('people', Promise.reject(new Error('offline')))
+  await store.openTable('tasks')
+  await settle()
+  assert.deepEqual(syncs.filter((s) => !s.disposed).map((s) => s.tableUID), ['tasks'])
+
+  loads.delete('people')
+  let opened = false
+  void store.openTable('people').then(() => { opened = true })
+  await settle()
+  assert.equal(opened, true)
+  assert.deepEqual(store.records.map((r) => r.uid), ['recAnn'])
+})
+
+test('a copy has all the records, and its views filter by the copied ones', async (t) => {
+  const filter = (operation: string, value: string) => ({ fieldUID: 'fldParent01', operation, value })
+  const config = {
+    filter: [
+      { ...filter('in', JSON.stringify(['recParent00001', 'recGone0000001'])), or: [filter('eq', 'recParent00001')] },
+      { fieldUID: 'fldPeople01', operation: 'eq', value: 'recAnn00000001' },
+    ],
+    fieldWidths: {}, summary: {},
+  }
+  const { store, syncs, loads, submitted } = newBaseStore(t, {
+    other: { fields: [text('fldOther001'), relation('fldTasks001', 'tasks')], records: [] },
+    tasks: {
+      fields: [text('fldTask0001'), relation('fldParent01', 'tasks'), relation('fldPeople01', 'people')],
+      records: [record('recParent00001', { fldTask0001: 'Parent' }), record('recChild000001', { fldParent01: ['recParent00001'], fldPeople01: ['recAnn00000001'] })],
+    },
+  })
+  await store.openProject('project')
+  // The table is still being loaded as it is linked by the one opened.
+  let finish!: () => void
+  loads.set('tasks', new Promise((resolve) => { finish = resolve }))
+  await store.openTable('other')
+  await settle()
+  const source = syncs.findLast((s) => s.tableUID === 'tasks')!
+  source.views.value = [{ uid: 'view', name: 'Children', type: 'grid', config }] as unknown as typeof source.views.value
+  const copying = store.duplicateTable('tasks')
+  await settle()
+  finish()
+  await copying
+
+  const actions = submitted.at(-1)!.actions
+  const [parent, child] = actions.filter((a) => a.action === 'record.add')
+  const field = (label: number) => actions.filter((a) => a.action === 'field.add')[label]!.fieldUID!
+  assert.deepEqual(child!.values![field(1)], [parent!.recordUID])
+  assert.notEqual(parent!.recordUID, 'recParent00001')
+  const copied = (actions.find((a) => a.action === 'view.add')!.view!.config as unknown as { filter: { value: string; or?: { value: string }[] }[] }).filter
+  assert.deepEqual(JSON.parse(copied[0]!.value), [parent!.recordUID, 'recGone0000001'])
+  assert.equal(copied[0]!.or![0]!.value, parent!.recordUID)
+  assert.equal(copied[1]!.value, 'recAnn00000001', 'the records of the other tables are not copied')
+})

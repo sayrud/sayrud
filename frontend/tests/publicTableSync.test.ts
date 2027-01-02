@@ -298,6 +298,19 @@ test('heartbeat detects a missing final notification without a later change or r
   sync.dispose()
 })
 
+test('everyone who starts the sync waits for the same loading', async () => {
+  const source = sourceFixture()
+  const sync = new Sync(socketFixture().socket, 'project', 'table', {}, source.api)
+  await Promise.all([sync.start(), sync.start()])
+  await sync.start()
+  assert.deepEqual(source.calls, ['snapshot'])
+  sync.dispose()
+
+  const failing = new Sync(socketFixture().socket, 'project', 'table', {}, { ...source.api, snapshot: async () => { throw new Error('offline') } })
+  for (const start of [failing.start(), failing.start()]) await assert.rejects(start, /offline/)
+  failing.dispose()
+})
+
 test('waiting for the changes to be saved ends with them, with the table or after a while', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const start = async () => {

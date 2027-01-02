@@ -675,7 +675,7 @@ export const useBaseStore = defineStore('base', () => {
     if (project.value?.uid === projectUID) project.value = { ...project.value, ...appearance }
   }
 
-  /** Returns the sync of the table, creating and loading it if absent. */
+  /** Returns the sync of the table once it is loaded, creating it if absent. It is dropped if that fails, for the next call to try again. */
   async function ensureSync(tableUID: string): Promise<TableSync> {
     let sync = syncs.get(tableUID)
     if (!sync) {
@@ -692,16 +692,15 @@ export const useBaseStore = defineStore('base', () => {
         }),
       }, token ? createSyncApi(token) : undefined)
       syncs.set(tableUID, sync)
+    }
+    try {
       await sync.start()
-    } else if (sync.loading.value) {
-      await new Promise<void>((resolve) => {
-        const stop = watch(sync!.loading, (loading) => {
-          if (!loading) {
-            stop()
-            resolve()
-          }
-        })
-      })
+    } catch (e) {
+      if (syncs.get(tableUID) === sync) {
+        syncs.delete(tableUID)
+        sync.dispose()
+      }
+      throw e
     }
     return sync
   }
@@ -830,12 +829,13 @@ export const useBaseStore = defineStore('base', () => {
     }
   }
 
-  /** Duplicates the fields, records and views of the table, rewriting the field references in formulas and views. */
+  /** Duplicates the fields, records and views of the table, rewriting the references to them in formulas and views. */
   async function duplicateTable(tableUID: string) {
     const src = tableList.value.find((t) => t.uid === tableUID)
     if (!src || !ensureEditable()) return
 
-    const data = syncs.get(tableUID)?.data ?? (await syncApi.snapshot(pid(), tableUID))
+    // A table which is open or linked may still be loading.
+    const data = syncs.has(tableUID) ? (await ensureSync(tableUID)).data : await syncApi.snapshot(pid(), tableUID)
     const table = await tablesApi.create(pid(), t('base.copyName', { name: src.name }))
 
     tableList.value = [...tableList.value.filter((item) => item.uid !== table.uid), table]
@@ -872,7 +872,8 @@ export const useBaseStore = defineStore('base', () => {
       ...shortcutActions,
       ...data.records.map((r): Action => ({ action: 'record.add', recordUID: recordMap.get(r.uid), values: copyData(r) })),
       ...data.views.map((v) => {
-        const config = JSON.parse(remap(JSON.stringify(v.config))) as ViewConfig
+        // The filters of the relations within the table name its records.
+        const config = JSON.parse(remap(JSON.stringify(v.config)).replace(/rec[A-Za-z0-9]{11}/g, (m) => recordMap.get(m) ?? m)) as ViewConfig
         config.fieldWidths = remapKeys(v.config.fieldWidths)
         config.summary = remapKeys(v.config.summary)
         return addViewAction(v.name, v.type, config)

@@ -348,7 +348,7 @@ func (s *relationSync) save(e *txEvents, origin Origin) error {
 		related.dirty.addRecords(updated.UID)
 		related.change.AddRecord(updated.UID, fields)
 		related.change.AddWritten(updated.UID, false, writer)
-		related.events = append(related.events, event)
+		related.events = append(related.events, batchEvent{event, origin})
 		e.records(r.table, origin, []RecordEvent{event})
 	}
 	// The other sides are already updated, and hold the same links as the fields written.
@@ -377,7 +377,7 @@ func (h *Hub) saveRelated(ctx context.Context, tx *gorm.DB, e *txEvents) error {
 	tables := lo.Values(e.related)
 	sort.Slice(tables, func(i, j int) bool { return tables[i].table.ID < tables[j].table.ID })
 	for _, t := range tables {
-		queued, err := h.recordsChanged(ctx, tx, e.project, t.table, e.origin, t.events)
+		queued, err := h.tableChanged(ctx, tx, e.project, t)
 		if err != nil {
 			return err
 		}
@@ -474,6 +474,10 @@ func (a *applier) addPeer(field *db.SLField, target *db.SLTable) error {
 	fields, err := store.ListByTableID(a.ctx, target.ID)
 	if err != nil {
 		return errors.Wrap(err, "list linked fields")
+	}
+	if len(fields) == 0 {
+		// The peer would become the primary field, which can not be a relation.
+		return rejectf("field::linked_table_empty")
 	}
 	label := strings.TrimSpace(a.table.Name)
 	for n := 2; label == "" || lo.ContainsBy(fields, func(f *db.SLField) bool { return f.Label == label }); n++ {

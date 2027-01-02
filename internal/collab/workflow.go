@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cockroachdb/errors"
+	"github.com/samber/lo"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
@@ -117,6 +118,19 @@ func (h *Hub) recordsChanged(ctx context.Context, tx *gorm.DB, project *db.Proje
 	}
 	n, err := h.workflows.RecordsChanged(ctx, tx, project, table, origin, kept)
 	return n > 0, err
+}
+
+// tableChanged is recordsChanged for the changes of a table, which are handed over by who has written them: a workflow is not triggered by its own.
+func (h *Hub) tableChanged(ctx context.Context, tx *gorm.DB, project *db.Project, t *batchTable) (bool, error) {
+	queued := false
+	for _, group := range lo.PartitionBy(t.events, func(ev batchEvent) Origin { return ev.origin }) {
+		q, err := h.recordsChanged(ctx, tx, project, t.table, group[0].origin, lo.Map(group, func(ev batchEvent, _ int) RecordEvent { return ev.RecordEvent }))
+		if err != nil {
+			return false, err
+		}
+		queued = queued || q
+	}
+	return queued, nil
 }
 
 // runsQueued wakes up the workflow workers after committing.

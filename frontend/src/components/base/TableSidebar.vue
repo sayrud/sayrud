@@ -365,6 +365,8 @@ function openActions(e: MouseEvent, uid: string, name: string) {
           const table = await store.duplicateTable(uid)
           if (table) emit('select', table.uid)
           Message.success(t('tableSidebar.duplicated'))
+        } catch (e) {
+          Message.error(e instanceof Error ? e.message : String(e))
         } finally {
           hide.close()
         }

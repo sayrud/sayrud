@@ -90,6 +90,7 @@ export class TableSync {
   readonly refreshing = ref(false)
 
   private rev = 0
+  private started?: Promise<void>
   private loaded = false
   private subscribed = false
   private everSubscribed = false
@@ -119,7 +120,12 @@ export class TableSync {
     private readonly api: SyncReadApi = syncApi,
   ) {}
 
-  async start() {
+  /** Loads the table, all the callers wait for the same loading. */
+  start(): Promise<void> {
+    return (this.started ??= this.load())
+  }
+
+  private async load() {
     this.offs.push(
       this.socket.on<Changeset>('NEW_CHANGES', (cs) => {
         if (cs.tableUID !== this.tableUID || cs.rev <= this.rev) return

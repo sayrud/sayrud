@@ -588,6 +588,32 @@ func TestRelationAddedWhileWaiting(t *testing.T) {
 	assert.Equal(t, map[string]string{"t1": "p2"}, f.links(f.tasks, uid), "the deletion starts over and removes the new link")
 }
 
+// The field linking back would become the primary field, which makes the table read-only.
+func TestTwoWayRelationToEmptyTable(t *testing.T) {
+	f := newRelationFixture(t)
+	empty, err := db.NewSLTablesStore(f.db).Create(f.ctx, f.project.ID, db.CreateSLTableOptions{Name: "Empty"})
+	require.NoError(t, err)
+	fields := func() []*db.SLField {
+		list, err := db.NewSLFieldsStore(f.db).ListByTableID(f.ctx, empty.ID)
+		require.NoError(t, err)
+		return list
+	}
+	const uid = "fldEmpty00"
+	typ, text, label := string(db.RelationFieldType), "text", "Empty"
+	add := func(twoWay bool) Action {
+		return Action{Action: ActionAddField, FieldUID: uid, Field: &FieldAttrs{Label: &label, Type: &typ, Metadata: map[string]interface{}{"tableUID": empty.UID, "twoWay": twoWay}}}
+	}
+	twoWay := Action{Action: ActionSetField, FieldUID: uid, Field: &FieldAttrs{Metadata: map[string]interface{}{"tableUID": empty.UID, "twoWay": true}}}
+	f.rejected(f.try(f.tasks, add(true)), "field::linked_table_empty")
+	f.commit(f.tasks, add(false))
+	f.rejected(f.try(f.tasks, twoWay), "field::linked_table_empty")
+	assert.Empty(t, fields())
+
+	f.commit(empty, Action{Action: ActionAddField, FieldUID: "fldPrimary", Field: &FieldAttrs{Label: lo.ToPtr("Name"), Type: &text}})
+	f.commit(f.tasks, twoWay)
+	assert.Equal(t, []db.SLFieldType{db.TextFieldType, db.RelationFieldType}, lo.Map(fields(), func(field *db.SLField, _ int) db.SLFieldType { return field.Type }))
+}
+
 func TestPeerKeepsOrder(t *testing.T) {
 	f := newRelationFixture(t)
 	uid := "fldPeople0"

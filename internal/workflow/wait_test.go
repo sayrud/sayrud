@@ -251,6 +251,48 @@ func TestAskStepWithoutAnswer(t *testing.T) {
 	}
 }
 
+// Answering puts the task back to the stage which has started the workflow. That is a write of the workflow itself, so it does not ask again.
+func TestAskStepPutsStageBack(t *testing.T) {
+	for _, end := range []string{"answered", "withdrawn"} {
+		f := newWaitFixture(t)
+		options := lo.Map([]db.TaskStage{db.TaskStageWorking, db.TaskStageReview, db.TaskStageAnswer}, func(stage db.TaskStage, _ int) interface{} {
+			return map[string]interface{}{"uid": string(stage), "name": string(stage), "color": 1.0}
+		})
+		stage, err := db.NewSLFieldsStore(f.db).Create(f.ctx, db.CreateSLFieldOptions{
+			SLTableID: f.table.ID, Label: "Stage", Type: db.SingleSelectFieldType, Role: db.FieldRoleStage, Position: 10, Metadata: map[string]interface{}{"options": options},
+		})
+		require.NoError(t, err)
+		inReview := Trigger{Type: TriggerRecordMatched, Record: &RecordTrigger{TableUID: f.table.UID, Filters: []Filter{{FieldUID: stage.UID, Op: "eq", Value: constOf(string(db.TaskStageReview))}}}}
+		asking := f.publish(t, "Approve", &Spec{Trigger: inReview, Steps: []Step{f.askStep("ask", nil, nil)}})
+		other := f.publish(t, "Notice", &Spec{Trigger: inReview, Steps: []Step{f.say("note", "in review")}})
+		uid := f.create(t, map[string]interface{}{f.name.UID: "Acme", stage.UID: string(db.TaskStageReview)})
+		f.work()
+		lead := func() (*db.SLRecord, string) {
+			record, err := db.NewSLRecordsStore(f.db).GetByUID(f.ctx, f.table.ID, uid)
+			require.NoError(t, err)
+			data := map[string]interface{}{}
+			require.NoError(t, json.Unmarshal(record.Data, &data))
+			return record, Text(data[stage.UID])
+		}
+		record, at := lead()
+		require.Equal(t, string(db.TaskStageAnswer), at)
+
+		if end == "answered" {
+			require.NoError(t, f.answer(record, "1", ""))
+		} else {
+			require.NoError(t, f.hub.DeleteComment(f.ctx, f.project, f.table, record, collab.Origin{UserID: f.ann.ID}, f.question(record).ID))
+		}
+		f.work()
+		record, at = lead()
+		assert.Equal(t, string(db.TaskStageReview), at, end)
+		assert.Nil(t, record.Attention, end)
+		if runs := f.runs(t, asking); assert.Len(t, runs, 1, end) {
+			assert.Equal(t, db.WorkflowRunSucceeded, runs[0].Status, end)
+		}
+		assert.Len(t, f.runs(t, other), 2, "the others learn that it is in review again")
+	}
+}
+
 func TestWaitTwice(t *testing.T) {
 	f := newWaitFixture(t)
 	wf, record := f.start(f.askStep("first", nil, []Step{f.askStep("second", []Step{f.say("yes", "{{steps.first.status}} {{steps.second.option}}")}, nil)}))

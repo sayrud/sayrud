@@ -51,13 +51,18 @@ export function newBaseStore(t: TestContext, data: Record<string, { fields: SLFi
     views = ref<Partial<SLView>[]>([{ uid: 'view', config: undefined }])
     fields
     records
+    private started?: Promise<void>
     constructor(_socket: unknown, _projectUID: string, readonly tableUID: string) {
-      this.fields = shallowRef(data[tableUID]!.fields)
-      this.records = shallowRef(data[tableUID]!.records)
+      this.fields = shallowRef<SLField[]>([])
+      this.records = shallowRef<SLRecord[]>([])
       syncs.push(this)
     }
-    async start() {
+    get data() { return { fields: this.fields.value, records: this.records.value, views: this.views.value } }
+    start() { return (this.started ??= this.load()) }
+    private async load() {
       await loads.get(this.tableUID)
+      this.fields.value = data[this.tableUID]!.fields
+      this.records.value = data[this.tableUID]!.records
       this.loading.value = false
     }
     submit(operations: Operation[]) { submitted.push(...operations) }

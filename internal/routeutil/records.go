@@ -149,25 +149,21 @@ func (d *Directory) PreloadLinks(raws map[*db.SLField][]json.RawMessage) error {
 // RecordTitles returns the titles of the records linked by the value of the relation field in order. The records which no longer exist, or can not be read,
 // are titled by their UIDs. A lookup failure only affects the titles.
 func (d *Directory) RecordTitles(field *db.SLField, value interface{}) []string {
+	t := d.linkedTable(field, value)
 	return lo.Map(RecordUIDs(value), func(uid string, _ int) string {
-		if t, record := d.linkedRecord(field, uid, value); record != nil {
-			return d.title(t, record)
+		if t != nil && t.records[uid] != nil {
+			return d.title(t, t.records[uid])
 		}
 		return uid
 	})
 }
 
-// linkedRecord returns the record linked by the value of the relation field and its table, nil if it does not exist or can not be read.
-func (d *Directory) linkedRecord(field *db.SLField, uid string, value interface{}) (*titledTable, *db.SLRecord) {
+// linkedTable returns the table of the relation field with the records linked by the value, nil if they can not be read or the field is not a relation.
+func (d *Directory) linkedTable(field *db.SLField, value interface{}) *titledTable {
 	if d == nil || d.records == nil || d.PreloadRecords(field, value) != nil {
-		return nil, nil
+		return nil
 	}
-	t := d.records.tables[db.RelationOf(field).TableUID]
-	if t == nil {
-		// The field is not a relation.
-		return nil, nil
-	}
-	return t, t.records[uid]
+	return d.records.tables[db.RelationOf(field).TableUID]
 }
 
 // FirstLinked returns the first record linked by the value of the relation field and the fields of its table, nil if there is none.
@@ -176,11 +172,11 @@ func (d *Directory) FirstLinked(field *db.SLField, value interface{}) (*db.SLRec
 	if len(uids) == 0 {
 		return nil, nil
 	}
-	t, record := d.linkedRecord(field, uids[0], value)
-	if record == nil {
+	t := d.linkedTable(field, value)
+	if t == nil || t.records[uids[0]] == nil {
 		return nil, nil
 	}
-	return record, t.fields
+	return t.records[uids[0]], t.fields
 }
 
 // MatchRecords parses the text of a cell as the value of the relation field: the records are matched by their titles or UIDs, first by the whole text and

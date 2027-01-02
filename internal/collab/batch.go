@@ -59,7 +59,13 @@ type batchTable struct {
 	fields []*db.SLField
 	dirty  DirtyScope
 	change Change
-	events []RecordEvent
+	events []batchEvent
+}
+
+// batchEvent is a record change with who it is written by, which may be another one than the origin of the batch, see Batch.as.
+type batchEvent struct {
+	RecordEvent
+	origin Origin
 }
 
 // BatchOptions are the options of Hub.Batch.
@@ -108,7 +114,7 @@ func (h *Hub) Batch(ctx context.Context, project *db.Project, tables []*db.SLTab
 
 		for _, table := range tables {
 			bt := b.tables[table.ID]
-			q, err := h.recordsChanged(ctx, tx, project, table, opts.Origin, bt.events)
+			q, err := h.tableChanged(ctx, tx, project, bt)
 			if err != nil {
 				return err
 			}
@@ -197,8 +203,9 @@ func (b *Batch) CreateRecord(table *db.SLTable, data map[string]interface{}) (*d
 	bt.dirty.addRecords(record.UID)
 	bt.change.AddRecord(record.UID, keysOf(raw))
 	bt.change.AddWritten(record.UID, true, b.writer)
-	bt.events = append(bt.events, RecordEvent{Kind: RecordCreated, Record: record})
-	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
+	event := RecordEvent{Kind: RecordCreated, Record: record}
+	bt.events = append(bt.events, batchEvent{event, b.origin})
+	b.events.records(table, b.origin, []RecordEvent{event})
 	// Fail at the step which may not write the field, and let the following ones read the records linked by this one.
 	return record, b.hub.settle(b.ctx, b.tx, b.events)
 }
@@ -259,8 +266,9 @@ func (b *Batch) UpdateRecord(table *db.SLTable, recordUID string, update func(cu
 	bt.dirty.addRecords(record.UID)
 	bt.change.AddRecord(record.UID, changed)
 	bt.change.AddWritten(record.UID, false, b.writer)
-	bt.events = append(bt.events, RecordEvent{Kind: RecordUpdated, Record: record, Previous: previous, Fields: changed})
-	b.events.records(table, b.origin, bt.events[len(bt.events)-1:])
+	event := RecordEvent{Kind: RecordUpdated, Record: record, Previous: previous, Fields: changed}
+	bt.events = append(bt.events, batchEvent{event, b.origin})
+	b.events.records(table, b.origin, []RecordEvent{event})
 	return record, b.hub.settle(b.ctx, b.tx, b.events)
 }
 
