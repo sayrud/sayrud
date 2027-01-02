@@ -302,13 +302,15 @@ test('waiting for the changes to be saved ends with them, with the table or afte
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const start = async () => {
     const socket = socketFixture()
-    let acknowledge: ((reply: unknown) => void) | undefined
+    let replyCommit: ((reply: unknown) => void) | undefined
     let rev = 1
+    let lastSignature = ''
     const { request } = socket.socket
     Object.assign(socket.socket, {
       request: (type: string, data: { signature: string }) => {
         if (type !== 'USER_CHANGES') return request(type, data)
-        return new Promise((resolve) => { acknowledge = () => resolve({ type: 'ACCEPT_COMMIT', data: { rev: ++rev, signature: data.signature } }) })
+        lastSignature = data.signature
+        return new Promise((resolve) => { replyCommit = resolve })
       },
     })
     const sync = new Sync(socket.socket, 'project', 'table', {}, sourceFixture().api)
@@ -319,7 +321,13 @@ test('waiting for the changes to be saved ends with them, with the table or afte
       return async () => { await settle(); return result }
     }
     const change = (value: number) => sync.submit([{ command: 'SetRecord', actions: [{ action: 'record.set', recordUID: 'record', values: { field: value } }] }])
-    return { sync, save, change, acknowledge: () => acknowledge!(undefined) }
+    return {
+      sync,
+      save,
+      change,
+      acknowledge: () => replyCommit!({ type: 'ACCEPT_COMMIT', data: { rev: ++rev, signature: lastSignature } }),
+      reject: (msg: string) => replyCommit!({ type: 'REJECT_COMMIT', data: { msg } }),
+    }
   }
 
   const first = await start()
@@ -349,6 +357,15 @@ test('waiting for the changes to be saved ends with them, with the table or afte
   const closed = left.save()
   left.sync.dispose()
   assert.equal(await closed(), 'collab.disconnected')
+  // A disposed sync with pending changes rejects at once instead of waiting for the timeout.
+  assert.equal(await left.save()(), 'collab.disconnected')
+
+  // A rejected commit fails saved with the server reason instead of looking saved.
+  const refused = await start()
+  refused.change(1)
+  const rejected = refused.save()
+  refused.reject('field locked')
+  assert.equal(await rejected(), 'field locked')
 })
 
 test('the comment counts are read again after resubscribing without overwriting the counts told meanwhile', async () => {

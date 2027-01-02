@@ -182,13 +182,14 @@ func createRelationFields(ctx context.Context, hub *collab.Hub, project *db.Proj
 // updateRelationField updates a field which is, or becomes, a relation field, in a way which keeps its peer in step.
 func updateRelationField(ctx context.Context, hub *collab.Hub, project *db.Project, table *db.SLTable, field *db.SLField, f form.UpdateField) (*db.SLField, error) {
 	var actions []collab.Action
-	if len(f.Writers) > 0 {
-		actions = append(actions, collab.Action{Action: collab.ActionSetField, FieldUID: field.UID, Field: &collab.FieldAttrs{Writers: f.Writers}})
-	}
 	if f.Type != nil && db.SLFieldType(*f.Type) != field.Type {
 		actions = append(actions, collab.Action{Action: collab.ActionSetFieldType, FieldUID: field.UID, Field: &collab.FieldAttrs{Type: f.Type, Metadata: f.Metadata}})
 	} else if f.Metadata != nil {
 		actions = append(actions, collab.Action{Action: collab.ActionSetField, FieldUID: field.UID, Field: &collab.FieldAttrs{Metadata: f.Metadata}})
+	}
+	// Update writers after the type and relation changes so a detached peer keeps its own and a removed shortcut does not block it.
+	if len(f.Writers) > 0 {
+		actions = append(actions, collab.Action{Action: collab.ActionSetField, FieldUID: field.UID, Field: &collab.FieldAttrs{Writers: f.Writers}})
 	}
 	if f.Label != nil {
 		actions = append(actions, collab.Action{Action: collab.ActionSetField, FieldUID: field.UID, Field: &collab.FieldAttrs{Label: f.Label}})

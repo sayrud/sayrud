@@ -253,6 +253,23 @@ func TestFieldWriters(t *testing.T) {
 	code, body = send(f.token, http.MethodPut, "/fields/"+owner.UID, args{}, &updated)
 	require.Equal(t, http.StatusOK, code, body)
 	assert.Equal(t, "Owners", updated.Label)
+	// Detaching the peer while changing writers leaves the detached peer as it was.
+	code, body = send(f.token, http.MethodPut, "/fields/"+owner.UID, args{"metadata": args{"tableUID": people.UID, "twoWay": false}, "writers": []string{"bot"}}, &updated)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, []db.WriterKind{db.WriterBot}, updated.Writers)
+	assert.Equal(t, db.FieldWriters{db.WriterHuman, db.WriterBot}, writersOf(peer))
+	// Adding a peer while changing writers gives the new peer the same writers.
+	code, body = send(f.token, http.MethodPut, "/fields/"+owner.UID, args{"metadata": args{"tableUID": people.UID, "twoWay": true}, "writers": []string{"human", "bot"}}, &updated)
+	require.Equal(t, http.StatusOK, code, body)
+	peer2, _ := updated.Metadata["peerFieldUID"].(string)
+	require.NotEmpty(t, peer2)
+	assert.Equal(t, db.FieldWriters{db.WriterHuman, db.WriterBot}, writersOf(peer2))
+	// Converting a two-way relation while changing writers leaves the detached peer as it was.
+	code, body = send(f.token, http.MethodPut, "/fields/"+owner.UID, args{"type": "text", "writers": []string{"bot"}}, &updated)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, "text", updated.Type)
+	assert.Equal(t, []db.WriterKind{db.WriterBot}, updated.Writers)
+	assert.Equal(t, db.FieldWriters{db.WriterHuman, db.WriterBot}, writersOf(peer2))
 	code, body = send(f.token, http.MethodDelete, "/fields/"+owner.UID, nil, nil)
 	require.Equal(t, http.StatusNoContent, code, body)
 

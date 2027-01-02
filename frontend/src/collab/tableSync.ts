@@ -109,6 +109,7 @@ export class TableSync {
   private gapTimer?: ReturnType<typeof setTimeout>
   private fetchingGap = false
   private readonly offs: (() => void)[] = []
+  private readonly saveWaiters = new Set<(error?: string) => void>()
 
   constructor(
     private readonly socket: ProjectSocket,
@@ -145,6 +146,8 @@ export class TableSync {
     this.disposed = true
     clearTimeout(this.gapTimer)
     this.offs.forEach((off) => off())
+    // A table which is not shown is disposed as soon as its changes are saved.
+    for (const finish of [...this.saveWaiters]) finish(this.idle ? undefined : t('collab.disconnected'))
     this.socket.send('UNSUBSCRIBE', { tableUID: this.tableUID })
   }
 
@@ -189,8 +192,10 @@ export class TableSync {
   /** Resolves once the local changes are acknowledged by the server. Rejects if that takes too long, e.g. while offline, or if the sync is disposed before. */
   saved(): Promise<void> {
     if (this.idle) return Promise.resolve()
+    if (this.disposed) return Promise.reject(new Error(t('collab.disconnected')))
     return new Promise((resolve, reject) => {
       const finish = (error?: string) => {
+        if (!this.saveWaiters.delete(finish)) return
         stop()
         clearTimeout(timer)
         if (error) reject(new Error(error))
@@ -200,8 +205,7 @@ export class TableSync {
         if (!n) finish()
       })
       const timer = setTimeout(() => finish(t('collab.timeout')), SAVE_WAIT)
-      // A table which is not shown is disposed as soon as its changes are saved.
-      this.offs.push(() => finish(this.idle ? undefined : t('collab.disconnected')))
+      this.saveWaiters.add(finish)
     })
   }
 
@@ -277,6 +281,8 @@ export class TableSync {
   private async reject(message: string) {
     this.inflight = null
     this.queue = []
+    // Tell the callers waiting for the changes why they were rejected before pendingCount reaches 0.
+    for (const finish of [...this.saveWaiters]) finish(message)
     this.updatePending()
     this.hooks.onReject?.(message)
     await this.loadSnapshot()
