@@ -17,15 +17,19 @@ import (
 
 // pendingEvent is an event of a write transaction before it is saved.
 type pendingEvent struct {
-	typ    string
-	table  *db.SLTable
+	// typ identifies the project event to emit for this change.
+	typ string
+	// table is the table affected by the write.
+	table *db.SLTable
+	// origin identifies the actor responsible for the change.
 	origin Origin
 	// record is the record change of a record event.
 	record *RecordEvent
 	// recordUID is the record of a comment event.
 	recordUID string
-	// comment is the comment after the change, previous are its mentions before an update.
-	comment  *db.SLRecordComment
+	// comment is the comment after the change.
+	comment *db.SLRecordComment
+	// previous holds the mentions from before the comment was edited.
 	previous []db.CommentMention
 	// asker is the bot asking the question which the comment answers, or which is closed by another writer.
 	asker int64
@@ -38,8 +42,10 @@ type pendingEvent struct {
 // txEvents collects the events of a write transaction in order. They are saved by flush, which must be the last statement of the
 // transaction: it takes the next sequence numbers of the project and keeps the counter row locked until the transaction ends.
 type txEvents struct {
+	// projectID selects the project stream that assigns sequence numbers.
 	projectID int64
-	pending   []*pendingEvent
+	// pending holds changes in the order they occurred in the transaction.
+	pending []*pendingEvent
 	// flushed reports whether any events are saved, the waiters are woken after committing.
 	flushed bool
 
@@ -388,6 +394,7 @@ func memberIDsOf(data []byte, fieldUID string) []int64 {
 
 // eventWaiters wakes the requests waiting for new events of a project.
 type eventWaiters struct {
+	// mu protects the map of project notification channels.
 	mu sync.Mutex
 	// chans are closed when the project of the key has new events.
 	chans map[int64]chan struct{}

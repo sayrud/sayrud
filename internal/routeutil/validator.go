@@ -129,8 +129,11 @@ func (v *RecordValidator) NormalizeReferencedOptions(ctx context.Context, tx *go
 
 // RecordValidator checks the record data against the fields of a table.
 type RecordValidator struct {
-	fields       map[string]*db.SLField
+	// fields maps field UIDs to their definitions in the table.
+	fields map[string]*db.SLField
+	// optionFields are the fields with referenced options, ordered so dependencies are normalized first.
 	optionFields []*db.SLField
+	// memberFields are the fields whose user IDs must be checked against project membership.
 	memberFields []*db.SLField
 	// members are the user IDs of the project, loaded by the first member value to check. bots are the ones of the bots, loaded by the first field only for them.
 	members map[int64]bool

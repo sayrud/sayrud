@@ -21,11 +21,14 @@ const (
 
 // State is the context of a redirect sign-in, saved once in Redis by the state.
 type State struct {
-	State      string `json:"-"`
-	ProviderID int64  `json:"providerID"`
+	// State is the random token that links the callback to the saved sign-in context.
+	State string `json:"-"`
+	// ProviderID identifies the provider selected when sign-in started.
+	ProviderID int64 `json:"providerID"`
 	// Redirect is the path of this site to go after signing in.
 	Redirect string `json:"redirect"`
-	Mode     string `json:"mode"`
+	// Mode selects sign-in or linking the identity to an existing user.
+	Mode string `json:"mode"`
 	// UserID is the user who binds the account in the link mode.
 	UserID int64 `json:"userID,omitempty"`
 	// Verifier is the PKCE code verifier.

@@ -233,10 +233,13 @@ type mcpOption struct {
 }
 
 type mcpField struct {
-	UID   string `json:"uid"`
+	// UID identifies the field in record values and tool arguments.
+	UID string `json:"uid"`
+	// Label is the column heading shown to collaborators.
 	Label string `json:"label"`
-	Type  string `json:"type"`
-	// ReadOnly marks the fields which can not be written with the token: the formula and system fields, and the ones restricted to other writers.
+	// Type determines how a tool should interpret the field's values.
+	Type string `json:"type"`
+	// ReadOnly marks formula and system fields and fields the token cannot write.
 	ReadOnly bool `json:"readOnly,omitempty"`
 	// Writers are the kinds of the writers a field is restricted to.
 	Writers []db.WriterKind `json:"writers,omitempty"`
@@ -248,11 +251,13 @@ type mcpField struct {
 	Multiple bool `json:"multiple,omitempty"`
 	// BotsOnly only allows the bots in a member field.
 	BotsOnly bool `json:"botsOnly,omitempty"`
-	// LinkedTableUID is the table of the records linked by a relation field, and TwoWay reports whether it has a field linking back.
+	// LinkedTableUID identifies the table linked by a relation field.
 	LinkedTableUID string `json:"linkedTableUID,omitempty"`
-	TwoWay         bool   `json:"twoWay,omitempty"`
+	// TwoWay reports whether the linked table has a field linking back.
+	TwoWay bool `json:"twoWay,omitempty"`
 	// Format is how the web app displays the numbers and the dates.
-	Format  string      `json:"format,omitempty"`
+	Format string `json:"format,omitempty"`
+	// Options are the choices available for a select field.
 	Options []mcpOption `json:"options,omitempty"`
 }
 
@@ -394,8 +399,10 @@ type mcpSort struct {
 }
 
 type mcpRecords struct {
+	// Records are the matching records on the current page.
 	Records []mcpRecord `json:"records"`
-	Total   int64       `json:"total"`
+	// Total counts all matching records before pagination.
+	Total int64 `json:"total"`
 	// NextOffset reads the next page, absent on the last one.
 	NextOffset int `json:"nextOffset,omitempty"`
 }

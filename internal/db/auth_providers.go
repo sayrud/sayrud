@@ -70,20 +70,29 @@ type AuthProvider struct {
 	// Model contains the primary key and the creation, update and deletion times.
 	dbutil.Model
 	// Slug is part of the callback URL and can not be changed after creating.
-	Slug     string           `gorm:"type:varchar(32);not null;uniqueIndex:idx_auth_providers_slug, where:deleted_at IS NULL"`
-	Name     string           `gorm:"type:varchar(32);not null"`
-	Icon     string           `gorm:"type:varchar(32);not null;default:''"`
-	Type     AuthProviderType `gorm:"type:varchar(16);not null"`
-	Enabled  bool             `gorm:"not null;default:false"`
-	Position int              `gorm:"not null;default:0"`
+	Slug string `gorm:"type:varchar(32);not null;uniqueIndex:idx_auth_providers_slug, where:deleted_at IS NULL"`
+	// Name is the provider label shown on the sign-in page.
+	Name string `gorm:"type:varchar(32);not null"`
+	// Icon identifies the icon shown alongside the provider name.
+	Icon string `gorm:"type:varchar(32);not null;default:''"`
+	// Type selects the authentication protocol and its configuration.
+	Type AuthProviderType `gorm:"type:varchar(16);not null"`
+	// Enabled allows users to sign in through this provider.
+	Enabled bool `gorm:"not null;default:false"`
+	// Position determines the provider's order on the sign-in page.
+	Position int `gorm:"not null;default:0"`
 	// Config is the JSON of sso.Config without the secrets.
 	Config datatypes.JSON `gorm:"type:jsonb;not null"`
 	// Secrets is the encrypted JSON of sso.Secrets, empty if there is no secret.
-	Secrets             string                      `gorm:"type:text;not null;default:''"`
-	AutoCreateUser      bool                        `gorm:"not null;default:false"`
-	LinkByEmail         bool                        `gorm:"not null;default:false"`
+	Secrets string `gorm:"type:text;not null;default:''"`
+	// AutoCreateUser allows the first sign-in to create a local account.
+	AutoCreateUser bool `gorm:"not null;default:false"`
+	// LinkByEmail allows a verified email address to link an existing local account.
+	LinkByEmail bool `gorm:"not null;default:false"`
+	// AllowedEmailDomains are the domains permitted to sign in. An empty list allows any email domain.
 	AllowedEmailDomains datatypes.JSONSlice[string] `gorm:"type:jsonb;not null;default:'[]'"`
-	AllowedGroups       datatypes.JSONSlice[string] `gorm:"type:jsonb;not null;default:'[]'"`
+	// AllowedGroups are the groups allowed to sign in. One match suffices, and an empty list allows all groups.
+	AllowedGroups datatypes.JSONSlice[string] `gorm:"type:jsonb;not null;default:'[]'"`
 }
 
 type authProviders struct {

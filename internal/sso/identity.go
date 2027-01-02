@@ -10,11 +10,15 @@ import (
 // Identity is the third-party account converted from any protocol.
 type Identity struct {
 	// Subject is the stable and unique ID of the account in the provider.
-	Subject       string
-	Email         string
+	Subject string
+	// Email is the address supplied by the identity provider.
+	Email string
+	// EmailVerified reports whether the email address is trusted for linking an existing account.
 	EmailVerified bool
-	Name          string
-	Groups        []string
+	// Name is the display name supplied by the provider.
+	Name string
+	// Groups are the provider groups used to check sign-in eligibility.
+	Groups []string
 }
 
 // Error codes of failed sign-ins, returned to the frontend in the sso_error query for redirect sign-ins, or translated as the sso::<code> messages for LDAP.

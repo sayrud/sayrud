@@ -74,10 +74,13 @@ type SLTable struct {
 	Rev int64 `gorm:"not null;default:0"`
 
 	// Sharing settings are managed separately and never included in table responses.
-	ShareToken           string `json:"-" gorm:"not null;default:'';uniqueIndex:idx_sl_table_share_token,where:share_token <> '' AND deleted_at IS NULL"`
-	ShareEnabled         bool   `json:"-" gorm:"not null;default:false"`
-	ShareIncludeChildren bool   `json:"-" gorm:"not null;default:false"`
-	SharePasswordHash    string `json:"-" gorm:"not null;default:''"`
+	ShareToken string `json:"-" gorm:"not null;default:'';uniqueIndex:idx_sl_table_share_token,where:share_token <> '' AND deleted_at IS NULL"`
+	// ShareEnabled allows visitors to open the table through its share link.
+	ShareEnabled bool `json:"-" gorm:"not null;default:false"`
+	// ShareIncludeChildren extends the link to all tables in the project.
+	ShareIncludeChildren bool `json:"-" gorm:"not null;default:false"`
+	// SharePasswordHash verifies the password supplied by a visitor, or is empty for an unprotected link.
+	SharePasswordHash string `json:"-" gorm:"not null;default:''"`
 	// SharePasswordSealed lets managers retrieve the password without storing plaintext.
 	SharePasswordSealed string `json:"-" gorm:"not null;default:''"`
 }
@@ -195,11 +198,16 @@ type UpdateSLTableOptions struct {
 	// Name is the new display name of the table.
 	Name *string
 
-	ShareToken           *string
-	ShareEnabled         *bool
+	// ShareToken replaces the token used in the public share URL.
+	ShareToken *string
+	// ShareEnabled turns access through the share link on or off.
+	ShareEnabled *bool
+	// ShareIncludeChildren controls whether the link also exposes the other tables in the project.
 	ShareIncludeChildren *bool
-	SharePasswordHash    *string
-	SharePasswordSealed  *string
+	// SharePasswordHash replaces the password verifier. An empty string removes password protection.
+	SharePasswordHash *string
+	// SharePasswordSealed replaces the encrypted password available to managers.
+	SharePasswordSealed *string
 }
 
 func (db *slTables) Update(ctx context.Context, tableID int64, options UpdateSLTableOptions) error {

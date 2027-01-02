@@ -194,20 +194,27 @@ func recordTriggerData(info *tableInfo, triggerType string, ev collab.RecordEven
 
 // enqueueOptions are the options for enqueuing background runs.
 type enqueueOptions struct {
-	ProjectID  int64
-	Workflow   *db.Workflow
+	// ProjectID identifies the project in which the queued flows will run.
+	ProjectID int64
+	// Workflow identifies the workflow to invoke for each trigger.
+	Workflow *db.Workflow
+	// RevisionID pins the jobs to the published revision, or is zero when debugging a draft.
 	RevisionID int64
-	Version    int
-	// TriggerType is the workflow's trigger type; Source is the run source and defaults to the trigger type when empty.
+	// Version is the workflow version recorded for each queued run.
+	Version int
+	// TriggerType identifies the event that starts the workflow's main flow.
 	TriggerType string
 	// Timezone is the formula time zone recorded as run.timezone.
 	Timezone string
-	Source   db.WorkflowRunTrigger
-	Depth    int
+	// Source overrides the recorded run source, defaulting to TriggerType.
+	Source db.WorkflowRunTrigger
+	// Depth tracks the nesting level of runs triggered by other workflows.
+	Depth int
 	// Triggers holds the trigger variables of each run.
 	Triggers []map[string]interface{}
 	// Flow is the main flow to run when debugging a draft; when empty, it is read from the revision.
-	Flow   *AsyncFlow
+	Flow *AsyncFlow
+	// UserID identifies the member who started a debug run, or is zero for automatic triggers.
 	UserID int64
 }
 

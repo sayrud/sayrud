@@ -61,7 +61,8 @@ type Envelope struct {
 type Signature struct {
 	// KeyID identifies the public key, see KeyID.
 	KeyID string `json:"keyid"`
-	Sig   []byte `json:"sig"`
+	// Sig holds the raw signature bytes encoded as base64 in the JSON envelope.
+	Sig []byte `json:"sig"`
 }
 
 var (

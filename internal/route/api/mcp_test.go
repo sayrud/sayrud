@@ -22,7 +22,9 @@ import (
 
 // mcpKeysStore records how the claims of the idempotency keys end.
 type mcpKeysStore struct {
+	// IdempotencyKeysStore supplies the store interface for methods the test does not override.
 	db.IdempotencyKeysStore
+	// claimed and hashes pair keys with request hashes. The released and completed slices track each outcome.
 	claimed, hashes, released, completed []string
 	// omitted makes every key completed with a result too large to keep.
 	omitted bool

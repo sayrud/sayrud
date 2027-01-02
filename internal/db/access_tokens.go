@@ -92,22 +92,29 @@ func NewAccessTokensStore(db *gorm.DB) AccessTokensStore {
 
 // AccessToken is a personal access token of a user or a bot, only its hash is stored.
 type AccessToken struct {
-	ID     int64  `gorm:"primarykey"`
-	UserID int64  `gorm:"not null;index"`
-	Name   string `gorm:"type:varchar(64);not null;default:''"`
+	// ID identifies the token in the database.
+	ID int64 `gorm:"primarykey"`
+	// UserID identifies the user or bot that the token acts as.
+	UserID int64 `gorm:"not null;index"`
+	// Name is the label chosen when the token was created.
+	Name string `gorm:"type:varchar(64);not null;default:''"`
 	// Prefix is the leading part used to tell the tokens apart.
 	Prefix string `gorm:"type:varchar(16);not null"`
 	// Hash is the hex-encoded SHA-256 of the token.
-	Hash   string                                `gorm:"type:varchar(64);not null;uniqueIndex:idx_access_tokens_hash"`
+	Hash string `gorm:"type:varchar(64);not null;uniqueIndex:idx_access_tokens_hash"`
+	// Scopes are the permissions granted to the token.
 	Scopes datatypes.JSONSlice[AccessTokenScope] `gorm:"type:jsonb;not null"`
 	// ProjectIDs restricts the token to these projects, empty to follow the memberships of the user.
 	ProjectIDs datatypes.JSONSlice[int64] `gorm:"type:jsonb;not null"`
 	// ExpiresAt is nil if the token never expires.
-	ExpiresAt  *time.Time
+	ExpiresAt *time.Time
+	// LastUsedAt is the time of the token's most recent use, or nil for an unused token.
 	LastUsedAt *time.Time
+	// LastUsedIP is the client IP address recorded on the most recent use.
 	LastUsedIP string `gorm:"type:varchar(64);not null;default:''"`
 	// CreatedBy is the user who created the token, an admin for the tokens of bots.
 	CreatedBy int64 `gorm:"not null;default:0"`
+	// CreatedAt records when the token was issued.
 	CreatedAt time.Time
 }
 

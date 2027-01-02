@@ -44,11 +44,15 @@ type UserIdentity struct {
 	// Model contains the primary key and the creation, update and deletion times.
 	dbutil.Model
 
-	UserID     int64 `gorm:"not null;index;uniqueIndex:idx_user_identities_user_provider, where:deleted_at IS NULL"`
+	// UserID identifies the local account bound to this identity.
+	UserID int64 `gorm:"not null;index;uniqueIndex:idx_user_identities_user_provider, where:deleted_at IS NULL"`
+	// ProviderID identifies the provider that issued Subject.
 	ProviderID int64 `gorm:"not null;uniqueIndex:idx_user_identities_provider_subject, where:deleted_at IS NULL;uniqueIndex:idx_user_identities_user_provider, where:deleted_at IS NULL"`
 	// Subject is the unique ID of the account in the provider.
-	Subject    string `gorm:"type:varchar(255);not null;uniqueIndex:idx_user_identities_provider_subject, where:deleted_at IS NULL"`
-	Email      string `gorm:"type:varchar(254);not null;default:''"`
+	Subject string `gorm:"type:varchar(255);not null;uniqueIndex:idx_user_identities_provider_subject, where:deleted_at IS NULL"`
+	// Email is the email address supplied by the provider.
+	Email string `gorm:"type:varchar(254);not null;default:''"`
+	// LastUsedAt records when the identity was last used to sign in.
 	LastUsedAt *time.Time
 }
 

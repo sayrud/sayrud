@@ -65,19 +65,25 @@ const (
 
 // WorkflowRun is the run of a trigger, including the trigger data, the step trace and the API response.
 type WorkflowRun struct {
+	// ID identifies the run referenced by its background jobs.
 	ID int64 `gorm:"primarykey"`
 	// UID is the run ID, returned in the X-Request-Id response header when triggered by API.
 	UID string `gorm:"type:varchar(24);not null;uniqueIndex:idx_workflow_runs_uid"`
 	// WorkflowID is the workflow the run belongs to.
 	WorkflowID int64 `gorm:"not null;index:idx_workflow_runs_workflow,priority:1"`
-	// RevisionID and Version are the revision that handled the trigger.
+	// RevisionID identifies the revision that handled the trigger.
 	RevisionID int64 `gorm:"not null"`
-	Version    int   `gorm:"not null;default:0"`
+	// Version is the workflow version that handled the trigger.
+	Version int `gorm:"not null;default:0"`
 
-	Trigger    WorkflowRunTrigger `gorm:"type:varchar(32);not null"`
-	Status     WorkflowRunStatus  `gorm:"type:varchar(16);not null"`
-	StatusCode int                `gorm:"not null;default:0"`
-	DurationMs int64              `gorm:"not null;default:0"`
+	// Trigger identifies the source of the run, such as HTTP, debugging, or a schedule.
+	Trigger WorkflowRunTrigger `gorm:"type:varchar(32);not null"`
+	// Status tracks the run's progress and outcome.
+	Status WorkflowRunStatus `gorm:"type:varchar(16);not null"`
+	// StatusCode is the response status code for an API request.
+	StatusCode int `gorm:"not null;default:0"`
+	// DurationMs is the recorded execution time in milliseconds.
+	DurationMs int64 `gorm:"not null;default:0"`
 	// IP is the address of the API caller.
 	IP string `gorm:"not null;default:''"`
 	// UserID is the member who started the debug run, 0 for other sources.
@@ -94,7 +100,9 @@ type WorkflowRun struct {
 	// Error is the reason of the failure or rejection.
 	Error datatypes.JSON `gorm:"type:jsonb;not null"`
 
-	CreatedAt  time.Time `gorm:"index:idx_workflow_runs_workflow,priority:2"`
+	// CreatedAt records when the run was created.
+	CreatedAt time.Time `gorm:"index:idx_workflow_runs_workflow,priority:2"`
+	// FinishedAt is the time the run finished, or nil while it is still in progress.
 	FinishedAt *time.Time
 }
 
@@ -180,12 +188,14 @@ func (db *workflowRuns) GetByUID(ctx context.Context, workflowID int64, runUID s
 type ListWorkflowRunsOptions struct {
 	// Statuses filters by any of the statuses if not empty.
 	Statuses []WorkflowRunStatus
-	// MinDurationMs and MaxDurationMs filter the finished runs by duration in [min, max), 0 means unbounded.
+	// MinDurationMs excludes finished runs below this duration in milliseconds. Zero disables the limit.
 	MinDurationMs int64
+	// MaxDurationMs excludes finished runs at or above this duration in milliseconds. Zero disables the limit.
 	MaxDurationMs int64
-	// CreatedFrom and CreatedTo filter by the creation time in [from, to), the zero value means unbounded.
+	// CreatedFrom is the inclusive lower bound on creation time. A zero value means no lower bound.
 	CreatedFrom time.Time
-	CreatedTo   time.Time
+	// CreatedTo is the exclusive upper bound on creation time. A zero value means no upper bound.
+	CreatedTo time.Time
 	// BeforeID returns the earlier runs, used for pagination.
 	BeforeID int64
 	// Limit defaults to 50.

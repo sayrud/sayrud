@@ -9,6 +9,7 @@ type CreateProject struct {
 } // @name CreateProject
 
 type UpdateProject struct {
+	// Name replaces the project's display name when provided.
 	Name *string `json:"name,omitempty"`
 
 	// Icon is a lowercase kebab-case identifier, an empty string resets the icon.
@@ -18,7 +19,9 @@ type UpdateProject struct {
 } // @name UpdateProject
 
 type MoveProjectNavigation struct {
-	UID       string `json:"uid" maxLength:"64"`
+	// UID identifies the table or workflow to move in the project sidebar.
+	UID string `json:"uid" maxLength:"64"`
+	// TargetUID identifies the item to place the moved entry before or after.
 	TargetUID string `json:"targetUID" maxLength:"64"`
 
 	// After places the item after the target; otherwise it is placed before it.

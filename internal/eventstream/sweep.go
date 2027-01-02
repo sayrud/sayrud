@@ -22,11 +22,15 @@ const (
 
 // Sweeper deletes the events older than the retention.
 type Sweeper struct {
-	Events    db.ProjectEventsStore
+	// Events is the store used to find streams and prune expired events.
+	Events db.ProjectEventsStore
+	// Retention sets how long to keep events.
 	Retention time.Duration
-	Now       func() time.Time
-	// Batch and MaxBatches bound a round, replaced in tests.
-	Batch      int
+	// Now supplies the time used to compute the retention cutoff.
+	Now func() time.Time
+	// Batch limits the number of records deleted in one operation.
+	Batch int
+	// MaxBatches limits how many batches of events a sweep can delete.
 	MaxBatches int
 }
 

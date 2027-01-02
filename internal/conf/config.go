@@ -55,9 +55,11 @@ type StorageConfig struct {
 	// Type is the storage medium, local or s3, it defaults to local.
 	Type string `mapstructure:"type"`
 	// URLExpiry is the lifetime of the S3 presigned URLs, it defaults to 1 hour.
-	URLExpiry time.Duration      `mapstructure:"url_expiry"`
-	Local     LocalStorageConfig `mapstructure:"local"`
-	S3        S3StorageConfig    `mapstructure:"s3"`
+	URLExpiry time.Duration `mapstructure:"url_expiry"`
+	// Local configures file storage on the local filesystem.
+	Local LocalStorageConfig `mapstructure:"local"`
+	// S3 configures storage in an S3-compatible bucket.
+	S3 S3StorageConfig `mapstructure:"s3"`
 }
 
 // LocalStorageConfig is the local disk storage.
@@ -70,12 +72,16 @@ type LocalStorageConfig struct {
 type S3StorageConfig struct {
 	// Endpoint uses the AWS endpoint if empty.
 	Endpoint string `mapstructure:"endpoint"`
-	Region   string `mapstructure:"region"`
-	Bucket   string `mapstructure:"bucket"`
+	// Region is the AWS region used to sign requests.
+	Region string `mapstructure:"region"`
+	// Bucket names the bucket that holds uploaded files.
+	Bucket string `mapstructure:"bucket"`
 	// AccessKeyID uses the AWS default credential chain (environment variables, IAM role, etc.) if empty.
-	AccessKeyID     string `mapstructure:"access_key_id"`
+	AccessKeyID string `mapstructure:"access_key_id"`
+	// SecretAccessKey is the secret paired with AccessKeyID.
 	SecretAccessKey string `mapstructure:"secret_access_key"`
-	UsePathStyle    bool   `mapstructure:"use_path_style"`
+	// UsePathStyle places the bucket name in the URL path instead of the hostname.
+	UsePathStyle bool `mapstructure:"use_path_style"`
 	// BasePath is the common prefix of all the object keys in the bucket.
 	BasePath string `mapstructure:"base_path"`
 	// PublicURL is the CDN or public-read bucket URL, the file URLs are built from it without presigning when set.

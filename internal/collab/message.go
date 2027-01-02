@@ -6,10 +6,12 @@ import (
 
 // Message is the envelope of the WebSocket messages in both directions.
 type Message struct {
+	// Type determines how to decode the message payload.
 	Type string `json:"type"`
 	// ReqID is set by the client to match the reply of its request.
-	ReqID int64           `json:"reqId,omitempty"`
-	Data  json.RawMessage `json:"data,omitempty"`
+	ReqID int64 `json:"reqId,omitempty"`
+	// Data holds the JSON payload for this message type.
+	Data json.RawMessage `json:"data,omitempty"`
 }
 
 // The message types sent by the client.
@@ -47,16 +49,20 @@ type subscribeData struct {
 }
 
 type subscribedData struct {
+	// TableUID identifies the table the client has subscribed to.
 	TableUID string `json:"tableUID"`
 	// Rev is the latest revision of the table when subscribed, the client should fetch the missing changesets up to it.
 	Rev int64 `json:"rev"`
 }
 
 type userChangesData struct {
+	// TableUID identifies the table to which the changes apply.
 	TableUID string `json:"tableUID"`
 	// LocalRev is the latest revision the client has applied, it is informational since the actions are applied by UID.
-	LocalRev   int64       `json:"localRev"`
-	Signature  string      `json:"signature"`
+	LocalRev int64 `json:"localRev"`
+	// Signature identifies a changeset across retries and reconnects.
+	Signature string `json:"signature"`
+	// Operations are the edits to apply in order as one changeset.
 	Operations []Operation `json:"operations"`
 }
 
@@ -74,17 +80,26 @@ type rejectCommitData struct {
 
 // Member is a collaborator online in the project, with the cell it is focusing on.
 type Member struct {
+	// ClientID identifies this WebSocket connection.
 	ClientID string `json:"clientId"`
 	// MemberID identifies the browser, a member may open several connections.
-	MemberID  string `json:"memberId"`
-	Name      string `json:"name"`
-	Color     string `json:"color"`
+	MemberID string `json:"memberId"`
+	// Name is the display name shown to other collaborators.
+	Name string `json:"name"`
+	// Color distinguishes the member's cursor and selection.
+	Color string `json:"color"`
+	// AvatarURL points to the member's profile image.
 	AvatarURL string `json:"avatarUrl"`
-	IsBot     bool   `json:"isBot,omitempty"`
-	TableUID  string `json:"tableUID,omitempty"`
-	ViewUID   string `json:"viewUID,omitempty"`
+	// IsBot reports whether the member is a bot account.
+	IsBot bool `json:"isBot,omitempty"`
+	// TableUID identifies the table the member is viewing.
+	TableUID string `json:"tableUID,omitempty"`
+	// ViewUID identifies the active view within the table.
+	ViewUID string `json:"viewUID,omitempty"`
+	// RecordUID identifies the row of the focused cell.
 	RecordUID string `json:"recordUID,omitempty"`
-	FieldUID  string `json:"fieldUID,omitempty"`
+	// FieldUID identifies the column of the focused cell.
+	FieldUID string `json:"fieldUID,omitempty"`
 }
 
 type presenceData struct {

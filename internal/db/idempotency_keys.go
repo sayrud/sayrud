@@ -53,21 +53,30 @@ func NewIdempotencyKeysStore(db *gorm.DB) IdempotencyKeysStore {
 
 // IdempotencyKey is the request of an Idempotency-Key of a user and its response once completed.
 type IdempotencyKey struct {
-	ID     int64  `gorm:"primarykey"`
-	UserID int64  `gorm:"not null;uniqueIndex:idx_idempotency_keys_user_key"`
-	Key    string `gorm:"type:varchar(255);not null;uniqueIndex:idx_idempotency_keys_user_key"`
+	// ID identifies this idempotency record in the database.
+	ID int64 `gorm:"primarykey"`
+	// UserID scopes the key to the user making the request.
+	UserID int64 `gorm:"not null;uniqueIndex:idx_idempotency_keys_user_key"`
+	// Key is the caller-supplied identifier shared by retries of the same request.
+	Key string `gorm:"type:varchar(255);not null;uniqueIndex:idx_idempotency_keys_user_key"`
 	// RequestHash is the hex-encoded SHA-256 digest of the request.
-	RequestHash         string               `gorm:"type:varchar(64);not null"`
-	Status              IdempotencyKeyStatus `gorm:"type:varchar(16);not null"`
-	ResponseStatus      int                  `gorm:"not null;default:0"`
-	ResponseContentType string               `gorm:"type:varchar(255);not null;default:''"`
-	ResponseBody        []byte
+	RequestHash string `gorm:"type:varchar(64);not null"`
+	// Status indicates whether the request is still processing or has completed.
+	Status IdempotencyKeyStatus `gorm:"type:varchar(16);not null"`
+	// ResponseStatus is the HTTP status code to replay for a completed request.
+	ResponseStatus int `gorm:"not null;default:0"`
+	// ResponseContentType is the Content-Type header to replay with the response.
+	ResponseContentType string `gorm:"type:varchar(255);not null;default:''"`
+	// ResponseBody holds the response bytes for replay unless ResponseOmitted is set.
+	ResponseBody []byte
 	// ResponseOmitted reports that the response body was too large to keep.
 	ResponseOmitted bool `gorm:"not null;default:false"`
 	// LockedUntil is when a processing request is taken as crashed.
 	LockedUntil time.Time `gorm:"not null"`
-	ExpiresAt   time.Time `gorm:"not null;index"`
-	CreatedAt   time.Time
+	// ExpiresAt marks the end of the retention period for this key.
+	ExpiresAt time.Time `gorm:"not null;index"`
+	// CreatedAt records when the key was first claimed.
+	CreatedAt time.Time
 }
 
 // IdempotencyClaim identifies a claim of a key, LockedUntil tells it apart from a later claim taking it over.
@@ -79,9 +88,12 @@ type IdempotencyClaim struct {
 
 // IdempotentResponse is the response saved for replaying.
 type IdempotentResponse struct {
-	Status      int
+	// Status is the HTTP status code of the original response.
+	Status int
+	// ContentType is the Content-Type header of the original response.
 	ContentType string
-	Body        []byte
+	// Body holds the response bytes to return on a retry.
+	Body []byte
 	// Omitted reports that the body is too large to keep, Body is ignored.
 	Omitted bool
 }

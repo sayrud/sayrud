@@ -30,21 +30,25 @@ func NewWorkflowRevisionsStore(db *gorm.DB) WorkflowRevisionsStore {
 
 // WorkflowRevision is an immutable published revision of a workflow, runs and jobs always use the revision at the time of triggering.
 type WorkflowRevision struct {
+	// ID identifies the immutable revision referenced by runs and jobs.
 	ID int64 `gorm:"primarykey"`
 	// WorkflowID is the workflow the revision belongs to.
 	WorkflowID int64 `gorm:"not null;uniqueIndex:idx_workflow_revisions_version"`
 	// Version starts from 1 within each workflow.
 	Version int `gorm:"not null;uniqueIndex:idx_workflow_revisions_version"`
-	// TriggerType is the trigger type of the revision, Method and Path are the entry of the API trigger and are empty for other triggers.
+	// TriggerType identifies the event that starts this revision.
 	TriggerType string `gorm:"type:varchar(32);not null;default:''"`
-	Method      string `gorm:"type:varchar(8);not null"`
-	Path        string `gorm:"not null"`
+	// Method is the HTTP method of the API trigger, empty for other triggers.
+	Method string `gorm:"type:varchar(8);not null"`
+	// Path is the request path of the API trigger, empty for other triggers.
+	Path string `gorm:"not null"`
 	// Spec is the frozen workflow.Spec.
 	Spec datatypes.JSON `gorm:"type:jsonb;not null"`
 	// RestoredFrom is the version this revision republishes on rollback, 0 if published from the draft.
 	RestoredFrom int `gorm:"not null;default:0"`
 	// CreatedBy is the publisher, i.e. the identity the revision runs as.
 	CreatedBy int64 `gorm:"not null;default:0"`
+	// CreatedAt records when the revision was published.
 	CreatedAt time.Time
 }
 

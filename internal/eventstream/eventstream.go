@@ -122,22 +122,28 @@ func matchTypes(pattern string) ([]string, error) {
 // Query is a read of the stream.
 type Query struct {
 	// After is the position to read after, the current position if FromHead.
-	After    int64
+	After int64
+	// FromHead starts at the current end of the stream, ignoring After.
 	FromHead bool
-	Types    []string
+	// Types are the event types to match. An empty list matches all types.
+	Types []string
+	// TableIDs identify the tables to include. An empty list matches all tables.
 	TableIDs []int64
 	// BotID only reads the events addressed to the bot or about its tasks, 0 for all.
 	BotID int64
 	// ExcludeUserID excludes the events written by the user.
 	ExcludeUserID int64
-	Limit         int
+	// Limit caps the number of matching events returned by one read.
+	Limit int
 }
 
 // Page is the result of a read.
 type Page struct {
+	// Events are the matching events in ascending sequence order.
 	Events []*db.ProjectEvent
 	// Next is the position to read from next, past the scanned events that do not match.
-	Next    int64
+	Next int64
+	// HasMore reports whether more of the stream remains to be scanned after Next.
 	HasMore bool
 	// Stream is the counter when read.
 	Stream *db.ProjectEventStream
@@ -211,7 +217,9 @@ func ValueText(field *db.SLField, raw []byte, boolText func(bool) string, direct
 
 // Renderer turns the events of a project into the API objects.
 type Renderer struct {
-	DB      *gorm.DB
+	// DB loads the related records and users needed to render events.
+	DB *gorm.DB
+	// Project provides the project context for the events being rendered.
 	Project *db.Project
 	// Tr translates the summaries.
 	Tr func(key string, args ...interface{}) string

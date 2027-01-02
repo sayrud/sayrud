@@ -21,29 +21,46 @@ func ToSiteAuthProvider(p *db.AuthProvider) *SiteAuthProvider {
 
 // AdminAuthProvider is a sign-in method in the admin console, the secrets are only reported as set or not.
 type AdminAuthProvider struct {
-	ID       int64      `json:"id"`
-	Slug     string     `json:"slug"`
-	Name     string     `json:"name"`
-	Icon     string     `json:"icon"`
-	Type     string     `json:"type" enums:"oauth2,oidc,saml,ldap"`
-	Enabled  bool       `json:"enabled"`
-	Position int        `json:"position"`
-	Config   sso.Config `json:"config"`
-	// HasClientSecret and HasBindPassword report whether the secrets have been saved.
-	HasClientSecret     bool     `json:"hasClientSecret"`
-	HasBindPassword     bool     `json:"hasBindPassword"`
-	AutoCreateUser      bool     `json:"autoCreateUser"`
-	LinkByEmail         bool     `json:"linkByEmail"`
+	// ID identifies the provider in the admin console.
+	ID int64 `json:"id"`
+	// Slug is the stable provider identifier used in sign-in and callback URLs.
+	Slug string `json:"slug"`
+	// Name is the provider label shown on the sign-in page.
+	Name string `json:"name"`
+	// Icon identifies the icon shown alongside the provider name.
+	Icon string `json:"icon"`
+	// Type selects the authentication protocol and its configuration.
+	Type string `json:"type" enums:"oauth2,oidc,saml,ldap"`
+	// Enabled allows users to sign in through this provider.
+	Enabled bool `json:"enabled"`
+	// Position determines the provider's order on the sign-in page.
+	Position int `json:"position"`
+	// Config contains the provider's protocol settings with secret values excluded.
+	Config sso.Config `json:"config"`
+	// HasClientSecret reports whether a client secret is stored.
+	HasClientSecret bool `json:"hasClientSecret"`
+	// HasBindPassword reports whether an LDAP bind password is stored.
+	HasBindPassword bool `json:"hasBindPassword"`
+	// AutoCreateUser allows the first sign-in to create a local account.
+	AutoCreateUser bool `json:"autoCreateUser"`
+	// LinkByEmail allows a verified email address to link an existing local account.
+	LinkByEmail bool `json:"linkByEmail"`
+	// AllowedEmailDomains are the domains permitted to sign in. An empty list allows any email domain.
 	AllowedEmailDomains []string `json:"allowedEmailDomains"`
-	AllowedGroups       []string `json:"allowedGroups"`
+	// AllowedGroups are the groups allowed to sign in. One match suffices, and an empty list allows all groups.
+	AllowedGroups []string `json:"allowedGroups"`
 	// IdentityCount is the number of users bound to the sign-in method.
 	IdentityCount int64 `json:"identityCount"`
-	// CallbackURL, ACSURL and MetadataURL are filled in at the identity provider, empty if the external URL is not set.
-	CallbackURL string    `json:"callbackURL"`
-	ACSURL      string    `json:"acsURL"`
-	MetadataURL string    `json:"metadataURL"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	// CallbackURL is the OAuth2 or OIDC redirect URL, empty if the external URL is not set.
+	CallbackURL string `json:"callbackURL"`
+	// ACSURL is the assertion consumer service URL to register with the SAML identity provider.
+	ACSURL string `json:"acsURL"`
+	// MetadataURL points to the SAML service provider metadata for this sign-in method.
+	MetadataURL string `json:"metadataURL"`
+	// CreatedAt records when the sign-in method was added.
+	CreatedAt time.Time `json:"createdAt"`
+	// UpdatedAt records when the provider settings were last updated.
+	UpdatedAt time.Time `json:"updatedAt"`
 } // @name AdminAuthProvider
 
 // ToAdminAuthProvider converts the provider for the admin console, the secrets are reported as not set if decryption fails.
@@ -88,10 +105,12 @@ func nonNil(s []string) []string {
 }
 
 type ListAdminAuthProvidersResp struct {
+	// Providers are the configured sign-in methods in display order.
 	Providers []*AdminAuthProvider `json:"providers"`
 	// SecretsReady reports whether auth.secret_key is configured.
-	SecretsReady bool   `json:"secretsReady"`
-	ExternalURL  string `json:"externalURL"`
+	SecretsReady bool `json:"secretsReady"`
+	// ExternalURL is the public base URL for callback and metadata endpoints.
+	ExternalURL string `json:"externalURL"`
 } // @name ListAdminAuthProvidersResp
 
 // AuthProviderBrief is a bound sign-in method shown in the member list.

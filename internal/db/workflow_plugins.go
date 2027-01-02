@@ -39,16 +39,19 @@ func NewWorkflowPluginsStore(db *gorm.DB) WorkflowPluginsStore {
 
 // WorkflowPlugin is a workflow node implemented by a JavaScript or TypeScript module, see the workflow/sandbox package.
 type WorkflowPlugin struct {
+	// Model contains the primary key and the creation, update and deletion times.
 	dbutil.Model
 
 	// PluginID is the id of the manifest, the steps refer to the plugin by the type "plugin:<id>".
 	PluginID string `gorm:"type:varchar(64);not null;uniqueIndex:idx_workflow_plugins_plugin_id, where:deleted_at IS NULL"`
 	// Name is the name of the manifest in English, used for searching and sorting.
-	Name    string `gorm:"type:varchar(128);not null"`
+	Name string `gorm:"type:varchar(128);not null"`
+	// Version is the version declared in the installed manifest.
 	Version string `gorm:"type:varchar(32);not null"`
 	// Language is javascript or typescript.
 	Language string `gorm:"type:varchar(16);not null"`
-	Source   string `gorm:"type:text;not null"`
+	// Source contains the original plugin code in the declared language.
+	Source string `gorm:"type:text;not null"`
 	// SourceURL is the address the source was downloaded from, empty if uploaded or written by hand.
 	SourceURL string `gorm:"type:text;not null;default:''"`
 	// Checksum is the hex SHA-256 of the source.

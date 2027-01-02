@@ -22,15 +22,21 @@ import (
 
 // Runtime owns the components which must outlive HTTP requests during draining.
 type Runtime struct {
-	Hub    *collab.Hub
+	// Hub coordinates collaborative edits and client connections.
+	Hub *collab.Hub
+	// Engine executes field shortcuts for the collaboration hub.
 	Engine *shortcut.Engine
 	// Workflow handles the API requests and the record and schedule triggers of workflows, and runs the jobs in the background.
 	Workflow *workflow.Engine
-	db       *gorm.DB
-	redis    *redis.Client
+	// db provides the SQL connection checked by the readiness probe.
+	db *gorm.DB
+	// redis is the client used to check Redis availability.
+	redis *redis.Client
+	// draining makes readiness checks fail once shutdown begins.
 	draining atomic.Bool
-	// stopSweep stops deleting the expired idempotency keys and events and sending the notifications, sweepDone is closed once they stop.
+	// stopSweep cancels cleanup of expired idempotency keys and events and stops notification delivery.
 	stopSweep context.CancelFunc
+	// sweepDone is closed when cleanup and notification delivery have stopped.
 	sweepDone chan struct{}
 }
 

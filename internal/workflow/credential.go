@@ -23,8 +23,11 @@ const defaultCredentialMaxLength = 255
 
 // CredentialInput is a submitted credential: empty Secrets keep the saved values, and the fields in ClearSecrets are cleared.
 type CredentialInput struct {
-	Data         map[string]interface{}
-	Secrets      map[string]string
+	// Data holds the submitted non-secret credential fields.
+	Data map[string]interface{}
+	// Secrets are new secret values keyed by field name. Empty values keep the saved secrets.
+	Secrets map[string]string
+	// ClearSecrets specifies which saved secret fields to remove.
 	ClearSecrets []string
 
 	// CurrentData is the saved public data, used to avoid reusing secrets after changing cloud providers.

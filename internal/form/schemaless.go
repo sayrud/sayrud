@@ -28,8 +28,10 @@ type ResolveFieldOptions struct {
 } // @name ResolveFieldOptions
 
 type CreateField struct {
+	// Label is the column heading shown to users.
 	Label string `json:"label" valid:"required"`
-	Type  string `json:"type" valid:"required" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,relation,attachment,formula,created_by,created_at,updated_by,updated_at"`
+	// Type determines the field's value format and available configuration.
+	Type string `json:"type" valid:"required" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,relation,attachment,formula,created_by,created_at,updated_by,updated_at"`
 	// Metadata is the type-specific configuration, e.g. select options or the formula expression.
 	// A relation field takes `{"tableUID": "...", "multiple": true, "twoWay": false}`, twoWay adds a field linking back to the linked table.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
@@ -42,8 +44,10 @@ type CreateField struct {
 
 // UpdateField only updates the non-null properties.
 type UpdateField struct {
+	// Label replaces the column heading when provided.
 	Label *string `json:"label,omitempty"`
-	Type  *string `json:"type,omitempty" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,relation,attachment,formula,created_by,created_at,updated_by,updated_at"`
+	// Type selects a new field type and requires matching metadata when changed.
+	Type *string `json:"type,omitempty" enums:"text,long_text,single_select,multi_select,datetime,number,checkbox,member,url,relation,attachment,formula,created_by,created_at,updated_by,updated_at"`
 	// Metadata replaces the whole field configuration, it is required when the type changes.
 	Metadata map[string]interface{} `json:"metadata,omitempty"`
 	// Writers replaces the kinds of the writers who can change the values, all the kinds remove the restriction. It needs the manage permission, and bots can not change it.
@@ -81,17 +85,22 @@ type FetchRecords struct {
 
 // QueryRecords filters, groups and sorts the records. Multiple filters are combined with AND, and each with its alternatives with OR.
 type QueryRecords struct {
+	// Filter lists the conditions that each returned record must satisfy.
 	Filter []QueryRecordsFilter `json:"filter,omitempty"`
-	Order  []QueryRecordsSort   `json:"order,omitempty"`
+	// Order lists sort keys in decreasing order of precedence.
+	Order []QueryRecordsSort `json:"order,omitempty"`
 	// Group sorts the records by the field values before Order, so records in the same group are adjacent.
 	Group []QueryRecordsGroup `json:"group,omitempty"`
 	// Limit defaults to 20 when it is not positive.
-	Limit  int `json:"limit,omitempty"`
+	Limit int `json:"limit,omitempty"`
+	// Offset is the number of matching records to skip before returning results.
 	Offset int `json:"offset,omitempty"`
 } // @name QueryRecords
 
 type QueryRecordsFilter struct {
-	FieldUID  string `json:"fieldUID"`
+	// FieldUID identifies the field whose value is tested.
+	FieldUID string `json:"fieldUID"`
+	// Operation selects the comparison to apply to the field and Value.
 	Operation string `json:"operation" enums:"eq,neq,gt,lt,gte,lte,in,nin,like"`
 	// Value is a JSON array (e.g. `["a","b"]`) for in / nin, and a single value for other operations.
 	// The member, created_by and updated_by fields take user IDs, and `@me` stands for the requester. The relation fields take record UIDs.

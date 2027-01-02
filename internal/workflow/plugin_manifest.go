@@ -29,30 +29,46 @@ type LocalText = i18n.LocalText
 
 // PluginManifest is the manifest exported by a plugin module; it describes the node with the same DSL as the built-in modules.
 type PluginManifest struct {
-	ID          string    `json:"id"`
-	Version     string    `json:"version"`
-	Name        LocalText `json:"name"`
+	// ID is the stable manifest identifier used to build the plugin's step type.
+	ID string `json:"id"`
+	// Version identifies this release of the plugin.
+	Version string `json:"version"`
+	// Name is the localized node name displayed in the workflow editor.
+	Name LocalText `json:"name"`
+	// Description explains the plugin's purpose in the user's language.
 	Description LocalText `json:"description"`
-	Author      string    `json:"author"`
-	Homepage    string    `json:"homepage"`
+	// Author credits the creator of the plugin.
+	Author string `json:"author"`
+	// Homepage links to the plugin's project or support page.
+	Homepage string `json:"homepage"`
 	// Icon is a Lucide icon name such as message-square, or a data:image URL.
-	Icon     string   `json:"icon"`
-	Color    string   `json:"color"`
-	Category string   `json:"category"`
-	IDBase   string   `json:"idBase"`
-	Flows    []string `json:"flows"`
+	Icon string `json:"icon"`
+	// Color sets the node's accent color in the editor.
+	Color string `json:"color"`
+	// Category groups the plugin with related modules in the node picker.
+	Category string `json:"category"`
+	// IDBase is the prefix used when generating IDs for new steps of this type.
+	IDBase string `json:"idBase"`
+	// Flows are the kinds of flows in which this node may run.
+	Flows []string `json:"flows"`
 	// Action marks external side effects: only these nodes can fetch, and simulated debugging calls preview instead of execute.
 	Action bool `json:"action"`
 	// Branches selects then or else from a declared boolean output.
 	Branches *PluginBranches `json:"branches,omitempty"`
 	// Timeout is the time limit of a call in seconds.
-	Timeout     int               `json:"timeout"`
+	Timeout int `json:"timeout"`
+	// Permissions specify the hosts the plugin may contact through ctx.fetch.
 	Permissions PluginPermissions `json:"permissions"`
-	Credential  *PluginCredential `json:"credential"`
-	Defaults    json.RawMessage   `json:"defaults"`
-	Outputs     []PluginOutput    `json:"outputs"`
-	Summary     *PluginSummary    `json:"summary"`
-	Sections    []PluginSection   `json:"sections"`
+	// Credential defines the optional credential type supplied by this plugin.
+	Credential *PluginCredential `json:"credential"`
+	// Defaults is the initial JSON configuration for a new plugin step.
+	Defaults json.RawMessage `json:"defaults"`
+	// Outputs describe the values that other steps may read from this node.
+	Outputs []PluginOutput `json:"outputs"`
+	// Summary defines how the editor summarizes the configured step on its node card.
+	Summary *PluginSummary `json:"summary"`
+	// Sections group the plugin's configuration fields for the workflow editor.
+	Sections []PluginSection `json:"sections"`
 }
 
 // PluginPermissions are what the plugin is allowed to reach.

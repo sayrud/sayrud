@@ -59,9 +59,12 @@ type EventActor struct {
 
 // EventChange is a field of a record event, the label and the type are those when written.
 type EventChange struct {
-	FieldUID   string `json:"fieldUID"`
+	// FieldUID identifies the field whose value changed.
+	FieldUID string `json:"fieldUID"`
+	// FieldLabel is the field's display label at the time of the change.
 	FieldLabel string `json:"fieldLabel"`
-	FieldType  string `json:"fieldType"`
+	// FieldType is the field type used to interpret the recorded values.
+	FieldType string `json:"fieldType"`
 	// OldValue is absent if empty or larger than 1 KiB.
 	OldValue historyValue `json:"oldValue,omitempty"`
 	// NewValue is absent if empty or larger than 1 KiB.
@@ -72,17 +75,24 @@ type EventChange struct {
 
 // EventComment is the current structure of the comment of a comment event.
 type EventComment struct {
-	ID        int64      `json:"id"`
-	RootID    int64      `json:"rootId"`
-	ReplyToID int64      `json:"replyToId"`
-	Kind      string     `json:"kind" enums:"comment,report,attention"`
-	Mentions  []Mention  `json:"mentions"`
-	EditedAt  *time.Time `json:"editedAt" extensions:"x-nullable"`
-	// Report is the status of a report, absent for the other kinds and the deleted reports.
+	// ID identifies the comment affected by the event.
+	ID int64 `json:"id"`
+	// RootID identifies the thread's root comment, or is zero for a root comment.
+	RootID int64 `json:"rootId"`
+	// ReplyToID identifies the comment being replied to, or is zero for a root comment.
+	ReplyToID int64 `json:"replyToId"`
+	// Kind distinguishes ordinary comments, reports, and requests for attention.
+	Kind string `json:"kind" enums:"comment,report,attention"`
+	// Mentions are the users and bots mentioned in the comment.
+	Mentions []Mention `json:"mentions"`
+	// EditedAt is the time of the latest edit, or nil for an unedited comment.
+	EditedAt *time.Time `json:"editedAt" extensions:"x-nullable"`
+	// Report holds the task update for a report that has not been deleted.
 	Report *db.CommentReport `json:"report,omitempty"`
-	// Attention is the options and the state of a question, and Answers is the answer of a reply to one.
+	// Attention holds the options and current state of a question.
 	Attention *db.CommentAttention `json:"attention,omitempty"`
-	Answers   *db.CommentAnswers   `json:"answers,omitempty"`
+	// Answers holds the response when this comment answers a question.
+	Answers *db.CommentAnswers `json:"answers,omitempty"`
 	// Deleted reports the comment has been deleted, its body is no longer available.
 	Deleted bool `json:"deleted"`
 } // @name ProjectEventComment
@@ -120,6 +130,7 @@ type EventTable struct {
 
 // EventsResp is a page of the event stream.
 type EventsResp struct {
+	// Events are the matching project events in stream order.
 	Events []*Event `json:"events"`
 	// Next is the cursor to read the following events from, always present.
 	Next string `json:"next"`

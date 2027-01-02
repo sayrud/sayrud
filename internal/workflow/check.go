@@ -96,19 +96,27 @@ const (
 )
 
 type checker struct {
-	ctx     context.Context
-	db      *gorm.DB
+	// ctx carries cancellation through the validation queries.
+	ctx context.Context
+	// db loads the tables and credentials referenced by the workflow.
+	db *gorm.DB
+	// project scopes validation to the project that owns the workflow.
 	project *db.Project
-	spec    *Spec
-	issues  []Issue
-	tables  map[string]*tableInfo
+	// spec is the workflow definition being validated.
+	spec *Spec
+	// issues are the validation failures and their locations in the definition.
+	issues []Issue
+	// tables maps each table UID to its cached metadata, or nil for a missing table.
+	tables map[string]*tableInfo
+	// stepIDs maps IDs to steps across flows to detect duplicates.
 	stepIDs map[string]*Step
 	// inputKeys are the declared parameter names; input.<key> may only reference them.
 	inputKeys map[string]bool
 	// credentials caches whether a credential UID is usable for a type.
 	credentials map[[2]string]bool
 	// lang is the language of the plugin texts in the issue args, English when empty.
-	lang       string
+	lang string
+	// pluginDefs maps plugin step types to their localized module definitions.
 	pluginDefs map[string]*ModuleDef
 }
 
@@ -447,9 +455,12 @@ func (c *checker) checkParams() {
 type flowScope struct {
 	// requestOnly marks the request_received event, which may only reference request and run.
 	requestOnly bool
-	steps       map[string]*Step
-	response    bool
-	item        bool
+	// steps are the earlier steps whose outputs are visible at this point in the flow.
+	steps map[string]*Step
+	// response allows references to the synchronous API response when it is available.
+	response bool
+	// item allows references to the current element inside a mapped body.
+	item bool
 }
 
 func (c *checker) baseScope(requestOnly bool) *flowScope {

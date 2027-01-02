@@ -150,10 +150,13 @@ const (
 )
 
 type formulaNode struct {
-	kind  formulaNodeKind
+	// kind distinguishes literals, references, unary and binary operations, and function calls.
+	kind formulaNodeKind
+	// value holds the number, string, or boolean represented by a literal node.
 	value interface{}
 	// name is the reference path, operator or function name.
 	name string
+	// args are the operands or function arguments in source order.
 	args []*formulaNode
 }
 
@@ -286,6 +289,7 @@ func (p *formulaParser) primary() (*formulaNode, error) {
 
 // Formula is a parsed formula.
 type Formula struct {
+	// root is the expression tree evaluated when the formula runs.
 	root *formulaNode
 	// Refs are the variable paths referenced by the formula.
 	Refs []string

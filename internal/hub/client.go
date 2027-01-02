@@ -134,18 +134,26 @@ func requestError(err error) error {
 
 // Release is an approved release with what is needed to verify and install it.
 type Release struct {
-	Kind     string `json:"kind"`
-	ID       string `json:"id"`
-	Version  string `json:"version"`
+	// Kind distinguishes workflow plugins from field shortcuts.
+	Kind string `json:"kind"`
+	// ID is the plugin or shortcut manifest identifier.
+	ID string `json:"id"`
+	// Version identifies this release within the package.
+	Version string `json:"version"`
+	// Language identifies the source language of the release.
 	Language string `json:"language"`
 	// SourceURL downloads the source, which ends with the extension of the language.
 	SourceURL string `json:"sourceURL"`
 	// Signature is the DSSE envelope of the release statement.
-	Signature     json.RawMessage `json:"signature"`
-	MinAppVersion string          `json:"minAppVersion"`
-	Changelog     string          `json:"changelog"`
-	Official      bool            `json:"official"`
-	PublishedAt   *time.Time      `json:"publishedAt"`
+	Signature json.RawMessage `json:"signature"`
+	// MinAppVersion is the earliest supported Sayrud version, empty if unspecified.
+	MinAppVersion string `json:"minAppVersion"`
+	// Changelog contains the release notes for this version.
+	Changelog string `json:"changelog"`
+	// Official reports whether the Sayrud team publishes the package.
+	Official bool `json:"official"`
+	// PublishedAt records when the release was published on Sayrud Hub.
+	PublishedAt *time.Time `json:"publishedAt"`
 }
 
 // GetRelease returns the release of the package, version is an exact version or LatestVersion.
@@ -163,10 +171,13 @@ func GetRelease(ctx context.Context, kind, id, version, lang string) (*Release, 
 
 // Package is a downloaded release whose signature has been verified against its source.
 type Package struct {
+	// Release contains the approved release metadata received from the Hub.
 	Release *Release
-	Source  string
+	// Source holds the downloaded module code verified against the signed statement.
+	Source string
 	// Signature is the compact JSON of the envelope, to store with the installed package.
 	Signature string
+	// Statement contains the verified assertions about the package and its source.
 	Statement *Statement
 }
 
@@ -235,14 +246,21 @@ type ReleaseBrief struct {
 
 // Update is the state of an installed package on the Hub.
 type Update struct {
-	Kind    string `json:"kind"`
-	ID      string `json:"id"`
+	// Kind distinguishes workflow plugins from field shortcuts.
+	Kind string `json:"kind"`
+	// ID is the plugin or shortcut manifest identifier.
+	ID string `json:"id"`
+	// Version is the currently installed version checked against the catalog.
 	Version string `json:"version"`
 	// Found is false if the package has never been published on the Hub.
-	Found        bool   `json:"found"`
-	Yanked       bool   `json:"yanked"`
-	YankReason   string `json:"yankReason"`
-	Delisted     bool   `json:"delisted"`
+	Found bool `json:"found"`
+	// Yanked reports whether the installed release has been withdrawn.
+	Yanked bool `json:"yanked"`
+	// YankReason explains why the installed release was withdrawn.
+	YankReason string `json:"yankReason"`
+	// Delisted reports whether the package has been removed from the catalog.
+	Delisted bool `json:"delisted"`
+	// DelistReason explains why the package was removed from the catalog.
 	DelistReason string `json:"delistReason"`
 	// Latest is the latest release if it is newer than the installed version and compatible, nil otherwise.
 	Latest *ReleaseBrief `json:"latest"`

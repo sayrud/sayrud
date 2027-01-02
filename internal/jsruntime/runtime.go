@@ -30,6 +30,7 @@ var (
 
 // Error is a syntax error or a value thrown or rejected by JavaScript.
 type Error struct {
+	// Message contains the error text reported by the JavaScript runtime.
 	Message string
 	// I18n is the plugin's error key, translations and parameters, independent of the viewer's language.
 	I18n *i18n.Message

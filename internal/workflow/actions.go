@@ -29,6 +29,7 @@ import (
 
 // ActionError is a failed external action; Message can be shown to the workflow author.
 type ActionError struct {
+	// Message describes the failure in terms suitable for the workflow author.
 	Message string
 	// Transient reports whether the action can be retried, e.g. a connection failure or a server 5xx.
 	Transient bool
@@ -42,9 +43,13 @@ func (e *ActionError) Error() string {
 
 // Mail is an email to be sent.
 type Mail struct {
-	To      []string
-	CC      []string
+	// To lists the primary recipients' email addresses.
+	To []string
+	// CC lists the recipients who receive a copy of the message.
+	CC []string
+	// Subject is the text of the email's Subject header.
 	Subject string
+	// Content is the plain-text message body.
 	Content string
 	// MessageID is derived from the run and step so that recipients can detect duplicate deliveries.
 	MessageID string
@@ -52,10 +57,15 @@ type Mail struct {
 
 // HTTPRequest is an HTTP request to be sent.
 type HTTPRequest struct {
-	Method  string
-	URL     string
+	// Method is the HTTP verb selected by the workflow step.
+	Method string
+	// URL is the resolved destination of the request.
+	URL string
+	// Headers are the request headers after resolving workflow variables.
 	Headers map[string]string
-	Body    interface{}
+	// Body is the value to encode as JSON for a non-GET request, or nil for no body.
+	Body interface{}
+	// Timeout limits the duration of the HTTP request, including reading the response.
 	Timeout time.Duration
 	// IdempotencyKey is derived from the run and step and sent in the Idempotency-Key header.
 	IdempotencyKey string
@@ -247,14 +257,20 @@ const (
 
 // SMTPServer is the sending configuration decrypted from an smtp credential.
 type SMTPServer struct {
+	// Host is the hostname of the outgoing mail server.
 	Host string `json:"host"`
-	Port int    `json:"port"`
+	// Port is the TCP port used to connect to the server.
+	Port int `json:"port"`
 	// Security is tls (implicit TLS, usually port 465), starttls (usually port 587) or none.
-	Security    string `json:"security"`
-	Username    string `json:"username"`
-	Password    string `json:"password"`
+	Security string `json:"security"`
+	// Username is the SMTP login name, empty to skip authentication.
+	Username string `json:"username"`
+	// Password is the credential used to authenticate the SMTP session.
+	Password string `json:"password"`
+	// FromAddress is the envelope sender and the address in the From header.
 	FromAddress string `json:"fromAddress"`
-	FromName    string `json:"fromName"`
+	// FromName is the optional display name in the From header.
+	FromName string `json:"fromName"`
 }
 
 // SendSMTP sends an email; failures before the content is submitted are retryable, while failures while awaiting confirmation after submission have an uncertain outcome.

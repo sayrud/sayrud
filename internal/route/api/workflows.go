@@ -562,6 +562,7 @@ func (workflowRoute) ListRevisions(ctx context.Context, wf *db.Workflow) error {
 
 // ListWorkflowRunsResp is the list of runs.
 type ListWorkflowRunsResp struct {
+	// Runs are the workflow runs on this page, newest first.
 	Runs []*dto.WorkflowRun `json:"runs"`
 	// NextCursor is passed as cursor to get the earlier runs, 0 means there are no more.
 	NextCursor int64 `json:"nextCursor"`

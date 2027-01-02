@@ -1,0 +1,16 @@
+version: "2"
+
+linters:
+  enable:
+    - structdoc
+  settings:
+    custom:
+      structdoc:
+        type: module
+        description: Require comments on all fields of a struct or on none.
+        settings:
+          doc-only: false
+
+issues:
+  # Report every affected struct, including those beyond the default limit of 50.
+  max-issues-per-linter: 0

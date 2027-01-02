@@ -13,49 +13,64 @@ import (
 
 // Config is the non-sensitive config of a provider, each type only uses some of the fields.
 type Config struct {
-	// AuthURL, TokenURL and UserInfoURL are the authorization, token and user info URLs of OAuth 2.0.
-	AuthURL     string `json:"authURL,omitempty"`
-	TokenURL    string `json:"tokenURL,omitempty"`
+	// AuthURL is the OAuth 2.0 endpoint where the user authorizes the application.
+	AuthURL string `json:"authURL,omitempty"`
+	// TokenURL is the OAuth 2.0 endpoint for exchanging an authorization code for tokens.
+	TokenURL string `json:"tokenURL,omitempty"`
+	// UserInfoURL is the OAuth 2.0 endpoint that returns the signed-in user's profile.
 	UserInfoURL string `json:"userInfoURL,omitempty"`
 	// EmailsURL returns [{email, primary, verified}], the primary and verified email in it takes precedence if set (GitHub, Gitea).
 	EmailsURL string `json:"emailsURL,omitempty"`
-	// SubjectPath, EmailPath, NamePath and GroupsPath are the dot paths in the user info JSON, e.g. data.user.email.
+	// SubjectPath selects the stable account identifier in the user info JSON using a dot-separated path.
 	SubjectPath string `json:"subjectPath,omitempty"`
-	EmailPath   string `json:"emailPath,omitempty"`
-	NamePath    string `json:"namePath,omitempty"`
-	GroupsPath  string `json:"groupsPath,omitempty"`
+	// EmailPath selects the email address in the user info JSON using a dot-separated path.
+	EmailPath string `json:"emailPath,omitempty"`
+	// NamePath selects the display name in the user info JSON using a dot-separated path.
+	NamePath string `json:"namePath,omitempty"`
+	// GroupsPath selects group memberships in the user info JSON using a dot-separated path.
+	GroupsPath string `json:"groupsPath,omitempty"`
 
-	// ClientID and Scopes are used by OAuth 2.0 and OIDC.
-	ClientID string   `json:"clientID,omitempty"`
-	Scopes   []string `json:"scopes,omitempty"`
+	// ClientID identifies this application to the OAuth 2.0 or OIDC provider.
+	ClientID string `json:"clientID,omitempty"`
+	// Scopes are the permissions requested from the OAuth 2.0 or OIDC provider.
+	Scopes []string `json:"scopes,omitempty"`
 
 	// Issuer is the OIDC issuer for discovery.
-	Issuer      string `json:"issuer,omitempty"`
-	NameClaim   string `json:"nameClaim,omitempty"`
+	Issuer string `json:"issuer,omitempty"`
+	// NameClaim is the OIDC claim containing the display name, defaulting to "name".
+	NameClaim string `json:"nameClaim,omitempty"`
+	// GroupsClaim is the OIDC claim containing group memberships, defaulting to "groups".
 	GroupsClaim string `json:"groupsClaim,omitempty"`
 
-	// IdPMetadataURL or IdPMetadataXML is the metadata of the SAML IdP, only one of them is set.
-	IdPMetadataURL    string `json:"idpMetadataURL,omitempty"`
-	IdPMetadataXML    string `json:"idpMetadataXML,omitempty"`
-	AllowIdPInitiated bool   `json:"allowIdPInitiated,omitempty"`
+	// IdPMetadataURL points to the SAML identity provider metadata when inline XML is absent.
+	IdPMetadataURL string `json:"idpMetadataURL,omitempty"`
+	// IdPMetadataXML supplies the SAML identity provider metadata inline instead of by URL.
+	IdPMetadataXML string `json:"idpMetadataXML,omitempty"`
+	// AllowIdPInitiated allows SAML sign-in to start at the identity provider.
+	AllowIdPInitiated bool `json:"allowIdPInitiated,omitempty"`
 	// SPCertificate is the generated SP certificate in PEM, the private key is in Secrets.
 	SPCertificate string `json:"spCertificate,omitempty"`
 
-	// EmailAttribute, NameAttribute and GroupsAttribute are the attribute names of SAML or LDAP, the common SAML attributes are detected if empty.
-	EmailAttribute  string `json:"emailAttribute,omitempty"`
-	NameAttribute   string `json:"nameAttribute,omitempty"`
+	// EmailAttribute names the SAML or LDAP email attribute. SAML can detect common attributes when names are omitted.
+	EmailAttribute string `json:"emailAttribute,omitempty"`
+	// NameAttribute names the SAML or LDAP attribute containing the user's display name.
+	NameAttribute string `json:"nameAttribute,omitempty"`
+	// GroupsAttribute names the SAML or LDAP attribute containing group memberships.
 	GroupsAttribute string `json:"groupsAttribute,omitempty"`
 
 	// URL is the LDAP server address, ldap:// or ldaps://.
-	URL      string `json:"url,omitempty"`
-	StartTLS bool   `json:"startTLS,omitempty"`
+	URL string `json:"url,omitempty"`
+	// StartTLS upgrades an ldap:// connection to TLS before binding.
+	StartTLS bool `json:"startTLS,omitempty"`
 	// RootCA is the CA in PEM to verify the LDAP server certificate, the system CAs are used if empty.
 	RootCA string `json:"rootCA,omitempty"`
 	// BindDN is the service account to search the users, it binds anonymously if empty.
 	BindDN string `json:"bindDN,omitempty"`
+	// BaseDN is the root of the LDAP subtree searched for users.
 	BaseDN string `json:"baseDN,omitempty"`
 	// The {username} in UserFilter is replaced with the escaped user name of the sign-in.
-	UserFilter       string `json:"userFilter,omitempty"`
+	UserFilter string `json:"userFilter,omitempty"`
+	// SubjectAttribute names the LDAP attribute used as the stable account identifier, defaulting to "uid".
 	SubjectAttribute string `json:"subjectAttribute,omitempty"`
 
 	// TrustEmail treats the email from the IdP as verified, OIDC uses email_verified instead.

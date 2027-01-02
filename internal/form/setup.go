@@ -11,8 +11,10 @@ type SetupPostgres struct {
 
 type SetupRedis struct {
 	// Address is host:port.
-	Address  string `json:"address" valid:"required;maxlen:261"`
+	Address string `json:"address" valid:"required;maxlen:261"`
+	// Username is the Redis ACL user to authenticate as, empty for the default user.
 	Username string `json:"username" valid:"maxlen:256"`
+	// Password is the password used to authenticate the Redis connection.
 	Password string `json:"password" valid:"maxlen:512"`
 } // @name SetupRedis
 
@@ -22,7 +24,9 @@ type SetupDatabase struct {
 } // @name SetupDatabase
 
 type SetupAdmin struct {
-	Email    string `json:"email" valid:"required;email;maxlen:254"`
+	// Email is the sign-in address of the first administrator.
+	Email string `json:"email" valid:"required;email;maxlen:254"`
+	// UserName is the first administrator's display name.
 	UserName string `json:"userName" valid:"required;maxlen:32"`
 	// Password is limited to 64 characters; the setup handler also enforces bcrypt's 72-byte limit.
 	Password string `json:"password" valid:"required;minlen:8;maxlen:64"`

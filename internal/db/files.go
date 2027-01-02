@@ -39,6 +39,7 @@ type File struct {
 	// Model contains the primary key and the creation, update and deletion times.
 	dbutil.Model
 
+	// UID is the public identifier of the uploaded file.
 	UID string `gorm:"uniqueIndex:idx_files_uid, where:deleted_at IS NULL"`
 	// Category is the business usage such as avatars and attachments, it is also the first directory of the storage path.
 	Category string `gorm:"index"`
@@ -48,10 +49,12 @@ type File struct {
 	Path string
 	// Name is the original file name when uploaded, it is used as the download file name.
 	Name string
+	// Size is the length of the file in bytes.
 	Size int64
 	// ContentType is sniffed from the file content.
 	ContentType string
-	SHA256      string `gorm:"column:sha256"`
+	// SHA256 is the hex-encoded SHA-256 digest of the file contents.
+	SHA256 string `gorm:"column:sha256"`
 	// UserID is the uploader.
 	UserID int64 `gorm:"index"`
 	// ProjectID scopes an attachment to its project; record and table copies may reuse it.

@@ -40,9 +40,13 @@ var errShuttingDown = errors.New("server is shutting down")
 
 // application owns the services started from the loaded configuration, it stays empty until the configuration exists.
 type application struct {
-	mu       sync.Mutex
-	runtime  *route.Runtime
-	router   http.Handler
+	// mu serializes startup, access to the router and runtime, and shutdown.
+	mu sync.Mutex
+	// runtime owns the services started with the application.
+	runtime *route.Runtime
+	// router serves HTTP requests once startup succeeds.
+	router http.Handler
+	// draining prevents the runtime from starting after shutdown has begun.
 	draining bool
 	// closers release the connections in reverse order.
 	closers []func()

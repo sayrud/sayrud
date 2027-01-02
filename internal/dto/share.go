@@ -3,12 +3,16 @@ package dto
 import "github.com/wuhan005/sayrud/internal/db"
 
 type LinkShare struct {
-	Enabled         bool `json:"enabled"`
+	// Enabled reports whether the table is accessible through a share link.
+	Enabled bool `json:"enabled"`
+	// IncludeChildren reports whether the link also grants access to the other tables in the project.
 	IncludeChildren bool `json:"includeChildren"`
+	// PasswordEnabled reports whether visitors must enter a password to open the link.
 	PasswordEnabled bool `json:"passwordEnabled"`
 	// Password is returned only by sharing settings restricted to project managers.
 	Password string `json:"password,omitempty"`
-	URL      string `json:"url"`
+	// URL is the relative path to the shared table, empty when sharing is disabled.
+	URL string `json:"url"`
 } // @name LinkShare
 
 func ToLinkShare(project *db.Project, table *db.SLTable) LinkShare {

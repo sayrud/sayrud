@@ -23,11 +23,14 @@ type CreateWorkflow struct {
 } // @name CreateWorkflow
 
 type SaveWorkflowDraft struct {
-	Name        string `json:"name" valid:"required;maxlen:64"`
+	// Name is the workflow's display name after saving.
+	Name string `json:"name" valid:"required;maxlen:64"`
+	// Description is the optional description to save with the draft.
 	Description string `json:"description" valid:"maxlen:500"`
 	// DraftVersion is the draft version the edit is based on, 409 is returned if someone else has saved it.
-	DraftVersion int64         `json:"draftVersion" valid:"required"`
-	Draft        workflow.Spec `json:"draft"`
+	DraftVersion int64 `json:"draftVersion" valid:"required"`
+	// Draft contains the trigger and flow definitions being edited.
+	Draft workflow.Spec `json:"draft"`
 } // @name SaveWorkflowDraft
 
 type PublishWorkflow struct {
@@ -51,8 +54,9 @@ type DebugWorkflow struct {
 	Mode string `json:"mode" enums:"dry_run,live"`
 	// RecordUID is the record used as the triggering record when debugging the record and date triggers, the latest record is used if empty.
 	RecordUID string `json:"recordUID,omitempty"`
-	// Query, Headers and Body are the request when debugging the API trigger.
-	Query   map[string]string `json:"query,omitempty"`
+	// Query supplies the query parameters for the simulated API request.
+	Query map[string]string `json:"query,omitempty"`
+	// Headers are the HTTP headers supplied to the API trigger during debugging.
 	Headers map[string]string `json:"headers,omitempty"`
 	// Body is the JSON request body, empty means no request body is sent.
 	Body json.RawMessage `json:"body,omitempty" swaggertype:"object"`
@@ -65,21 +69,27 @@ type CreateWorkflowKey struct {
 type SaveCredential struct {
 	// Type is the credential type, only used on creation.
 	Type string `json:"type"`
+	// Name is the label shown when selecting the credential in a workflow.
 	Name string `json:"name" valid:"required;maxlen:64"`
 	// Data holds the non-secret fields of the credential type DSL.
 	Data map[string]interface{} `json:"data"`
-	// Secrets holds the secret fields, empty ones keep the saved values; the fields in ClearSecrets are cleared.
-	Secrets      map[string]string `json:"secrets,omitempty"`
-	ClearSecrets []string          `json:"clearSecrets,omitempty"`
+	// Secrets are replacement secret values. Empty values preserve the saved secrets.
+	Secrets map[string]string `json:"secrets,omitempty"`
+	// ClearSecrets specifies which secret fields to remove from the saved credential.
+	ClearSecrets []string `json:"clearSecrets,omitempty"`
 } // @name SaveCredential
 
 type TestCredential struct {
+	// Type selects the credential schema and the test to run.
 	Type string `json:"type" valid:"required"`
 	// CredentialUID provides the saved secrets for the fields not given.
-	CredentialUID string                 `json:"credentialUID,omitempty"`
-	Data          map[string]interface{} `json:"data"`
-	Secrets       map[string]string      `json:"secrets,omitempty"`
-	ClearSecrets  []string               `json:"clearSecrets,omitempty"`
+	CredentialUID string `json:"credentialUID,omitempty"`
+	// Data supplies the non-secret field values for this test.
+	Data map[string]interface{} `json:"data"`
+	// Secrets are temporary secret values that override saved values for this test.
+	Secrets map[string]string `json:"secrets,omitempty"`
+	// ClearSecrets specifies which saved secrets to omit from this test.
+	ClearSecrets []string `json:"clearSecrets,omitempty"`
 	// Input holds the values of test.fields in the credential type DSL, e.g. the recipient of the test email.
 	Input map[string]string `json:"input"`
 } // @name TestCredential

@@ -65,6 +65,7 @@ func idempotencyTestDB(t *testing.T) *gorm.DB {
 }
 
 type echoForm struct {
+	// Value is the text echoed by the test handler on a successful request.
 	Value string `json:"value"`
 	// Status is the status to respond, 200 with the value if zero.
 	Status int `json:"status"`

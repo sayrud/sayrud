@@ -81,23 +81,32 @@ func ToWorkflowListItem(w *db.Workflow) *WorkflowListItem {
 
 // Workflow is the workflow in the editor.
 type Workflow struct {
+	// WorkflowListItem contains the workflow's identity and publication status.
 	WorkflowListItem
-	Draft        *workflow.Spec `json:"draft"`
-	DraftVersion int64          `json:"draftVersion"`
+	// Draft holds the editable workflow definition.
+	Draft *workflow.Spec `json:"draft"`
+	// DraftVersion identifies the draft revision that the editor must send on save.
+	DraftVersion int64 `json:"draftVersion"`
 	// Issues are the issues in the draft that must be fixed before publishing.
 	Issues []workflow.Issue `json:"issues"`
 } // @name Workflow
 
 // WorkflowRevision is a published revision.
 type WorkflowRevision struct {
-	Version     int    `json:"version"`
+	// Version is the revision number within this workflow, starting at one.
+	Version int `json:"version"`
+	// TriggerType identifies the event that starts this revision.
 	TriggerType string `json:"triggerType"`
-	Method      string `json:"method"`
-	Path        string `json:"path"`
+	// Method is the HTTP method of the API trigger, empty for other triggers.
+	Method string `json:"method"`
+	// Path is the request path of the API trigger, empty for other triggers.
+	Path string `json:"path"`
 	// RestoredFrom is the version this revision rolls back to, 0 if published from the draft.
-	RestoredFrom int        `json:"restoredFrom"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	CreatedBy    *UserBrief `json:"createdBy"`
+	RestoredFrom int `json:"restoredFrom"`
+	// CreatedAt records when the revision was published.
+	CreatedAt time.Time `json:"createdAt"`
+	// CreatedBy identifies the member who published the revision.
+	CreatedBy *UserBrief `json:"createdBy"`
 } // @name WorkflowRevision
 
 // SaveWorkflowDraftResp is the result of saving a draft.
@@ -121,17 +130,26 @@ type DebugWorkflowResp struct {
 
 // WorkflowJob is a background job of a run: an async flow triggered by API, or the main flow of other triggers (flowID is main).
 type WorkflowJob struct {
-	ID     int64  `json:"id"`
+	// ID identifies the job across execution attempts.
+	ID int64 `json:"id"`
+	// FlowID identifies the async flow in the definition, or main for the primary flow.
 	FlowID string `json:"flowID"`
 	// Event is the triggering event of the async flow, request_received or succeeded, or the trigger type for the main flow.
-	Event      string               `json:"event"`
-	Status     string               `json:"status" enums:"pending,running,waiting,succeeded,failed"`
-	Attempts   int                  `json:"attempts"`
-	Error      string               `json:"error"`
-	Uncertain  bool                 `json:"uncertain"`
-	Trace      []workflow.TraceStep `json:"trace"`
-	CreatedAt  time.Time            `json:"createdAt"`
-	FinishedAt *time.Time           `json:"finishedAt"`
+	Event string `json:"event"`
+	// Status tracks the flow's progress through the job queue.
+	Status string `json:"status" enums:"pending,running,waiting,succeeded,failed"`
+	// Attempts is the number of attempts counted toward the retry limit.
+	Attempts int `json:"attempts"`
+	// Error describes the latest failed attempt.
+	Error string `json:"error"`
+	// Uncertain reports whether a failed external action may have taken effect.
+	Uncertain bool `json:"uncertain"`
+	// Trace lists the step results of the latest attempt in run details.
+	Trace []workflow.TraceStep `json:"trace"`
+	// CreatedAt records when the flow was queued.
+	CreatedAt time.Time `json:"createdAt"`
+	// FinishedAt records when the job reached a terminal state.
+	FinishedAt *time.Time `json:"finishedAt"`
 } // @name WorkflowJob
 
 func ToWorkflowJob(job *db.WorkflowJob) *WorkflowJob {
@@ -145,22 +163,34 @@ func ToWorkflowJob(job *db.WorkflowJob) *WorkflowJob {
 
 // WorkflowRun is the run of a trigger.
 type WorkflowRun struct {
-	UID     string `json:"uid"`
-	Version int    `json:"version"`
+	// UID is the public run identifier returned as X-Request-Id for API calls.
+	UID string `json:"uid"`
+	// Version is the workflow version that handled the trigger.
+	Version int `json:"version"`
 	// Trigger is the source of the run: http, debug, or the trigger type of a background trigger.
-	Trigger    string         `json:"trigger"`
-	Status     string         `json:"status" enums:"queued,running,waiting,succeeded,failed,rejected"`
-	StatusCode int            `json:"statusCode"`
-	DurationMs int64          `json:"durationMs"`
-	IP         string         `json:"ip"`
-	CreatedAt  time.Time      `json:"createdAt"`
-	Jobs       []*WorkflowJob `json:"jobs"`
-	// Request, Event, Response, Trace and Error are only returned in the detail, Event is the trigger data of a background trigger.
-	Request  json.RawMessage      `json:"request,omitempty" swaggertype:"object"`
-	Event    json.RawMessage      `json:"event,omitempty" swaggertype:"object"`
-	Response json.RawMessage      `json:"response,omitempty" swaggertype:"object"`
-	Trace    []workflow.TraceStep `json:"trace,omitempty"`
-	Error    json.RawMessage      `json:"error,omitempty" swaggertype:"object"`
+	Trigger string `json:"trigger"`
+	// Status tracks the run's progress and outcome.
+	Status string `json:"status" enums:"queued,running,waiting,succeeded,failed,rejected"`
+	// StatusCode is the response status code for an API request.
+	StatusCode int `json:"statusCode"`
+	// DurationMs is the recorded execution time in milliseconds.
+	DurationMs int64 `json:"durationMs"`
+	// IP is the IP address of the API caller.
+	IP string `json:"ip"`
+	// CreatedAt records when the run was created.
+	CreatedAt time.Time `json:"createdAt"`
+	// Jobs are the background jobs queued for this run.
+	Jobs []*WorkflowJob `json:"jobs"`
+	// Request holds the API request snapshot in the run details.
+	Request json.RawMessage `json:"request,omitempty" swaggertype:"object"`
+	// Event holds the background trigger data in the run details.
+	Event json.RawMessage `json:"event,omitempty" swaggertype:"object"`
+	// Response holds the API response status, headers, and body in the run details.
+	Response json.RawMessage `json:"response,omitempty" swaggertype:"object"`
+	// Trace lists step results in execution order in the run details.
+	Trace []workflow.TraceStep `json:"trace,omitempty"`
+	// Error describes a failure or rejection in the run details.
+	Error json.RawMessage `json:"error,omitempty" swaggertype:"object"`
 } // @name WorkflowRun
 
 func ToWorkflowRun(run *db.WorkflowRun, jobs []*db.WorkflowJob, detail bool) *WorkflowRun {
@@ -207,7 +237,9 @@ type CreateWorkflowKeyResp struct {
 
 // WorkflowModules are the DSL definitions of the step modules and credential types, which the editor renders nodes and forms with.
 type WorkflowModules struct {
-	Modules         []*workflow.ModuleDef         `json:"modules"`
+	// Modules are the step definitions available in the workflow editor.
+	Modules []*workflow.ModuleDef `json:"modules"`
+	// CredentialTypes define the credential forms that workflow steps can reference.
 	CredentialTypes []*workflow.CredentialTypeDef `json:"credentialTypes"`
 	// SecretsReady is false if auth.secret_key is not configured, in which case secret fields can not be saved.
 	SecretsReady bool `json:"secretsReady"`
@@ -215,13 +247,19 @@ type WorkflowModules struct {
 
 // Credential is a project credential without the values of its secret fields.
 type Credential struct {
-	UID  string                 `json:"uid"`
-	Type string                 `json:"type"`
-	Name string                 `json:"name"`
+	// UID is the public identifier used to reference the credential in a step.
+	UID string `json:"uid"`
+	// Type selects the schema for the credential's data and secrets.
+	Type string `json:"type"`
+	// Name is the label shown in the workflow credential picker.
+	Name string `json:"name"`
+	// Data contains the non-secret values of the credential fields.
 	Data map[string]interface{} `json:"data"`
 	// Secrets lists the saved secret fields.
-	Secrets   []string  `json:"secrets"`
+	Secrets []string `json:"secrets"`
+	// CreatedAt records when the credential was created.
 	CreatedAt time.Time `json:"createdAt"`
+	// UpdatedAt records when the credential was last updated.
 	UpdatedAt time.Time `json:"updatedAt"`
 } // @name Credential
 

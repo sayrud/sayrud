@@ -80,9 +80,10 @@ type Workflow struct {
 
 	// TriggerType is the trigger type of the published revision, empty before publishing.
 	TriggerType string `gorm:"type:varchar(32);not null;default:''"`
-	// Method and Path are the entry of the published API trigger, empty for other triggers.
+	// Method is the HTTP method of the published API trigger, empty for other triggers.
 	Method string `gorm:"type:varchar(8);not null;default:'';uniqueIndex:idx_workflows_route, where:deleted_at IS NULL AND path <> ''"`
-	Path   string `gorm:"not null;default:'';uniqueIndex:idx_workflows_route, where:deleted_at IS NULL AND path <> ''"`
+	// Path is the published API trigger's request path, empty for other triggers.
+	Path string `gorm:"not null;default:'';uniqueIndex:idx_workflows_route, where:deleted_at IS NULL AND path <> ''"`
 	// TriggerTableID is the table watched by the published record and date triggers, 0 for other triggers.
 	TriggerTableID int64 `gorm:"not null;default:0;index:idx_workflows_trigger_table, where:deleted_at IS NULL AND trigger_table_id > 0"`
 	// NextRunAt is the next run time of the schedule trigger or the next scan time of the date trigger, empty for other triggers.
@@ -103,9 +104,12 @@ type Workflow struct {
 	PublishedVersion int `gorm:"not null;default:0"`
 	// PublishedDraftVersion is the draft version at publishing, used to tell whether the draft has unpublished changes.
 	PublishedDraftVersion int64 `gorm:"not null;default:0"`
-	PublishedAt           *time.Time
+	// PublishedAt is the publication time of the current revision, or nil for an unpublished workflow.
+	PublishedAt *time.Time
 
+	// CreatedBy identifies the user who created the workflow.
 	CreatedBy int64 `gorm:"not null;default:0"`
+	// UpdatedBy identifies the user who last updated the workflow.
 	UpdatedBy int64 `gorm:"not null;default:0"`
 }
 
@@ -261,18 +265,22 @@ func (db *workflows) SetEnabled(ctx context.Context, workflowID int64, enabled b
 type PublishWorkflowOptions struct {
 	// DraftVersion is the draft version to publish, ErrWorkflowVersionConflict is returned if the draft has changed.
 	DraftVersion int64
-	TriggerType  string
-	// Method and Path are the entry of the API trigger, empty for other triggers.
+	// TriggerType selects the event that will start the published workflow.
+	TriggerType string
+	// Method is the HTTP method of the API trigger, empty for other triggers.
 	Method string
-	Path   string
+	// Path is the request path of the API trigger, empty for other triggers.
+	Path string
 	// TriggerTableID is the table watched by the record and date triggers.
 	TriggerTableID int64
 	// Schedule returns the scheduling state of the schedule and date triggers given the currently published workflow; the zero value means no scheduling.
 	Schedule func(current *Workflow) WorkflowSchedule
-	Spec     []byte
+	// Spec is the serialized workflow definition to freeze in the new revision.
+	Spec []byte
 	// RestoredFrom is the version being rolled back to; when set, the draft is replaced by Spec in the same transaction.
 	RestoredFrom int
-	UserID       int64
+	// UserID identifies the publisher whose permissions the revision runs with.
+	UserID int64
 }
 
 func (db *workflows) Publish(ctx context.Context, workflowID int64, opts PublishWorkflowOptions) (*WorkflowRevision, error) {
