@@ -281,11 +281,24 @@ func (db *settings) SaveSystem(ctx context.Context, s SystemSettings) error {
 	return db.save(ctx, SystemSettingsUserID, s)
 }
 
-// AISettings is the global OpenAI-compatible Chat Completions model configuration, edited in the admin console.
+// AIFormat is the API by which a model is called.
+type AIFormat string
+
+const (
+	AIFormatChatCompletions AIFormat = "openai_chat_completions"
+	AIFormatResponses       AIFormat = "openai_responses"
+	AIFormatMessages        AIFormat = "anthropic_messages"
+)
+
+var aiFormats = []AIFormat{AIFormatChatCompletions, AIFormatResponses, AIFormatMessages}
+
+// AISettings is the global AI model configuration, edited in the admin console.
 type AISettings struct {
 	// Enabled reports whether the global AI model is enabled.
 	Enabled bool `json:"enabled"`
-	// BaseURL is the API root including the version, e.g. https://api.openai.com/v1.
+	// APIFormat is the API the server offers.
+	APIFormat AIFormat `json:"apiFormat"`
+	// BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for AIFormatMessages.
 	BaseURL string `json:"baseURL"`
 	// Model is the name of the model to call.
 	Model string `json:"model"`
@@ -309,7 +322,7 @@ const (
 
 // DefaultAISettings returns the defaults before the AI settings are saved.
 func DefaultAISettings() AISettings {
-	return AISettings{BaseURL: "https://api.openai.com/v1", TimeoutSeconds: 60}
+	return AISettings{APIFormat: AIFormatChatCompletions, BaseURL: "https://api.openai.com/v1", TimeoutSeconds: 60}
 }
 
 // Configured reports whether the AI model is enabled with the API URL and the model filled in.
@@ -343,6 +356,9 @@ func ParseAISettings(raw []byte, defaults AISettings) AISettings {
 		return defaults
 	}
 
+	if !lo.Contains(aiFormats, s.APIFormat) {
+		s.APIFormat = defaults.APIFormat
+	}
 	if u, ok := NormalizeAIBaseURL(s.BaseURL); ok {
 		s.BaseURL = u
 	} else {
@@ -360,6 +376,9 @@ func ParseAISettings(raw []byte, defaults AISettings) AISettings {
 
 // Validate returns the *i18n.Error to be translated.
 func (s AISettings) Validate() error {
+	if !lo.Contains(aiFormats, s.APIFormat) {
+		return i18n.Errorf("ai::invalid_format")
+	}
 	baseURL, ok := NormalizeAIBaseURL(s.BaseURL)
 	if !ok {
 		return i18n.Errorf("ai::invalid_base_url")

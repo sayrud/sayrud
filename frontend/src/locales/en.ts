@@ -751,15 +751,16 @@ const en: typeof zhCN = {
   },
   admin: {
     ai: {
-      description: 'Global AI model configuration, supporting any OpenAI-compatible Chat Completions API',
+      description: 'Global AI model configuration, supporting the APIs OpenAI Chat Completions, OpenAI Responses and Anthropic Messages',
       secretsMissing: 'auth.secret_key is not configured, the API key can not be saved. Set it in the config file and restart the server',
       connection: 'Model API',
       enabled: 'Enabled',
       enabledDescription: 'Enable or disable AI model calls',
       provider: 'Provider',
-      customProvider: 'Custom OpenAI-compatible API',
+      customProvider: 'Custom API',
       providerNames: {
         openai: 'OpenAI',
+        anthropic: 'Anthropic',
         deepseek: 'DeepSeek',
         'tencent-tokenhub': 'Tencent Cloud TokenHub',
         'moonshot-cn': 'Kimi',
@@ -773,6 +774,7 @@ const en: typeof zhCN = {
         ollama: 'Ollama',
         lmstudio: 'LM Studio',
       },
+      apiFormat: 'API format',
       baseURL: 'API URL',
       model: 'Model',
       apiKey: 'API key',

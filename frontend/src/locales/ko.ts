@@ -751,15 +751,16 @@ const ko: typeof zhCN = {
   },
   admin: {
     ai: {
-      description: '전역 AI 모델 설정으로, OpenAI 호환 Chat Completions API를 지원합니다',
+      description: '전역 AI 모델 설정으로, OpenAI Chat Completions, OpenAI Responses, Anthropic Messages API를 지원합니다',
       secretsMissing: 'auth.secret_key가 설정되지 않아 API 키를 저장할 수 없습니다. 설정 파일에서 설정한 뒤 서버를 다시 시작하세요',
       connection: '모델 API',
       enabled: '사용',
       enabledDescription: 'AI 모델 호출을 활성화하거나 비활성화합니다',
       provider: '제공업체',
-      customProvider: '사용자 지정 OpenAI 호환 API',
+      customProvider: '사용자 지정 API',
       providerNames: {
         openai: 'OpenAI',
+        anthropic: 'Anthropic',
         deepseek: 'DeepSeek',
         'tencent-tokenhub': 'Tencent Cloud TokenHub',
         'moonshot-cn': 'Kimi',
@@ -773,6 +774,7 @@ const ko: typeof zhCN = {
         ollama: 'Ollama',
         lmstudio: 'LM Studio',
       },
+      apiFormat: 'API 형식',
       baseURL: 'API URL',
       model: '모델',
       apiKey: 'API 키',

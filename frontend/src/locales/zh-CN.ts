@@ -749,15 +749,16 @@ export default {
   },
   admin: {
     ai: {
-      description: '全局 AI 模型配置，支持任意 OpenAI 兼容的 Chat Completions 接口',
+      description: '全局 AI 模型配置，支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 接口',
       secretsMissing: '未配置 auth.secret_key，无法保存 API Key。请在配置文件中设置后重启服务',
       connection: '模型接口',
       enabled: '启用',
       enabledDescription: '启用或停用 AI 模型调用',
       provider: '供应商',
-      customProvider: '自定义 OpenAI 兼容接口',
+      customProvider: '自定义接口',
       providerNames: {
         openai: 'OpenAI',
+        anthropic: 'Anthropic',
         deepseek: 'DeepSeek',
         'tencent-tokenhub': '腾讯云 TokenHub',
         'moonshot-cn': 'Kimi',
@@ -771,6 +772,7 @@ export default {
         ollama: 'Ollama',
         lmstudio: 'LM Studio',
       },
+      apiFormat: '接口类型',
       baseURL: '接口地址',
       model: '模型',
       apiKey: 'API Key',

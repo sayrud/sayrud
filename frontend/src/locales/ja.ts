@@ -751,15 +751,16 @@ const ja: typeof zhCN = {
   },
   admin: {
     ai: {
-      description: 'グローバル AI モデル設定。OpenAI 互換の Chat Completions API に対応します',
+      description: 'グローバル AI モデル設定。OpenAI Chat Completions、OpenAI Responses、Anthropic Messages の各 API に対応します',
       secretsMissing: 'auth.secret_key が設定されていないため、API キーを保存できません。設定ファイルで設定してからサーバーを再起動してください',
       connection: 'モデル API',
       enabled: '有効',
       enabledDescription: 'AI モデルの呼び出しを有効または無効にします',
       provider: 'プロバイダー',
-      customProvider: 'カスタム OpenAI 互換 API',
+      customProvider: 'カスタム API',
       providerNames: {
         openai: 'OpenAI',
+        anthropic: 'Anthropic',
         deepseek: 'DeepSeek',
         'tencent-tokenhub': 'Tencent Cloud TokenHub',
         'moonshot-cn': 'Kimi',
@@ -773,6 +774,7 @@ const ja: typeof zhCN = {
         ollama: 'Ollama',
         lmstudio: 'LM Studio',
       },
+      apiFormat: 'API 形式',
       baseURL: 'API の URL',
       model: 'モデル',
       apiKey: 'API キー',

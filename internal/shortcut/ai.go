@@ -8,14 +8,13 @@ import (
 	"github.com/cockroachdb/errors"
 
 	"github.com/wuhan005/sayrud/internal/ai"
-	"github.com/wuhan005/sayrud/internal/ai/openai"
 	"github.com/wuhan005/sayrud/internal/db"
 )
 
 // aiCompleter loads the global model on first use, once per script run.
 // The script controls the prompts; the endpoint, model and credentials remain on the server.
 func aiCompleter() func(context.Context, string, string) (string, error) {
-	var client *openai.Client
+	var client *ai.Client
 
 	return func(ctx context.Context, prompt, system string) (string, error) {
 		if client == nil {
@@ -31,16 +30,10 @@ func aiCompleter() func(context.Context, string, string) (string, error) {
 			if err != nil {
 				return "", newError("shortcut::ai_key_unavailable")
 			}
-			client = ai.NewAIClient(settings, key)
+			client = ai.NewClient(settings, key)
 		}
 
-		messages := make([]openai.Message, 0, 2)
-		if system != "" {
-			messages = append(messages, openai.Message{Role: "system", Content: system})
-		}
-		messages = append(messages, openai.Message{Role: "user", Content: prompt})
-
-		reply, err := client.Complete(ctx, messages)
+		reply, err := client.Complete(ctx, system, prompt)
 		if err != nil {
 			return "", modelError(ctx, err)
 		}
@@ -63,7 +56,7 @@ func modelError(ctx context.Context, err error) *Error {
 		return newError("shortcut::canceled").transient()
 	}
 
-	var statusErr *openai.StatusError
+	var statusErr *ai.StatusError
 	if errors.As(err, &statusErr) {
 		if statusErr.Temporary() {
 			return newError("shortcut::model_unavailable").withDetail("HTTP %d", statusErr.StatusCode).transient()

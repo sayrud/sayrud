@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"net/http"
 	"strings"
 	"time"
@@ -10,7 +11,6 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/wuhan005/sayrud/internal/ai"
-	"github.com/wuhan005/sayrud/internal/ai/openai"
 	"github.com/wuhan005/sayrud/internal/context"
 	"github.com/wuhan005/sayrud/internal/db"
 	"github.com/wuhan005/sayrud/internal/dto"
@@ -22,6 +22,7 @@ func toAdminAISettings(s *db.AISettings) *dto.AdminAISettings {
 	apiKey, err := ai.OpenAPIKey(s.SealedAPIKey)
 	return &dto.AdminAISettings{
 		Enabled:        s.Enabled,
+		APIFormat:      string(s.APIFormat),
 		BaseURL:        s.BaseURL,
 		Model:          s.Model,
 		TimeoutSeconds: s.TimeoutSeconds,
@@ -34,6 +35,7 @@ func toAdminAISettings(s *db.AISettings) *dto.AdminAISettings {
 func buildAISettings(f form.UpdateAISettings, requireModel bool) (*db.AISettings, error) {
 	s := &db.AISettings{
 		Enabled:        f.Enabled,
+		APIFormat:      cmp.Or(db.AIFormat(f.APIFormat), db.AIFormatChatCompletions),
 		BaseURL:        f.BaseURL,
 		Model:          strings.TrimSpace(f.Model),
 		TimeoutSeconds: f.TimeoutSeconds,
@@ -150,13 +152,10 @@ func (adminRoute) TestAISettings(ctx context.Context, f form.UpdateAISettings) e
 	}
 
 	start := time.Now()
-	reply, err := ai.NewAIClient(s, formAPIKey(saved, f)).Complete(c, []openai.Message{
-		{Role: "system", Content: "This is a connectivity test. Reply with OK only."},
-		{Role: "user", Content: "ping"},
-	})
+	reply, err := ai.NewClient(s, formAPIKey(saved, f)).Complete(c, "This is a connectivity test. Reply with OK only.", "ping")
 	if err != nil {
 		msg := errors.Cause(err).Error()
-		var statusErr *openai.StatusError
+		var statusErr *ai.StatusError
 		if errors.As(err, &statusErr) {
 			msg = statusErr.Error()
 		}

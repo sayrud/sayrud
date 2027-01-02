@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wuhan005/sayrud/internal/ai"
-	"github.com/wuhan005/sayrud/internal/ai/openai"
 	"github.com/wuhan005/sayrud/internal/conf"
 	"github.com/wuhan005/sayrud/internal/db"
 )
@@ -37,9 +36,10 @@ func TestRunCustomAI(t *testing.T) {
 	sealed, err := ai.SealAPIKey(apiKey)
 	require.NoError(t, err)
 
+	type message struct{ Role, Content string }
 	type request struct {
 		Model    string
-		Messages []openai.Message
+		Messages []message
 		Auth     string
 	}
 	requests := make(chan request, 10)
@@ -84,8 +84,8 @@ func TestRunCustomAI(t *testing.T) {
 	first, second := <-requests, <-requests
 	require.Equal(t, "configured-model", first.Model)
 	require.Equal(t, "Bearer "+apiKey, first.Auth)
-	require.Equal(t, []openai.Message{{Role: "system", Content: "Summarize"}, {Role: "user", Content: "Record text"}}, first.Messages)
-	require.Equal(t, []openai.Message{{Role: "user", Content: "Record text"}}, second.Messages)
+	require.Equal(t, []message{{Role: "system", Content: "Summarize"}, {Role: "user", Content: "Record text"}}, first.Messages)
+	require.Equal(t, []message{{Role: "user", Content: "Record text"}}, second.Messages)
 
 	custom.Code = `async function execute(params, context) { return await context.ai.complete({prompt: params.text}) }`
 	store.settings.BaseURL = server.URL + "/retry"

@@ -123,9 +123,14 @@ export interface AddProjectMember {
 }
 
 export interface AdminAISettings {
+  /** APIFormat is the API the server offers. */
+  apiFormat:
+    | "openai_chat_completions"
+    | "openai_responses"
+    | "anthropic_messages";
   /** APIKeySet reports whether an API key is saved and readable. */
   apiKeySet: boolean;
-  /** BaseURL is the API root including the version, e.g. https://api.openai.com/v1. */
+  /** BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for anthropic_messages. */
   baseURL: string;
   /** Enabled reports whether the global AI model is enabled. */
   enabled: boolean;
@@ -2344,9 +2349,14 @@ export interface UnlockLinkShare {
 }
 
 export interface UpdateAISettings {
+  /** APIFormat is the API the server offers, openai_chat_completions if empty. */
+  apiFormat?:
+    | "openai_chat_completions"
+    | "openai_responses"
+    | "anthropic_messages";
   /** APIKey replaces the saved one, empty keeps the saved one. */
   apiKey?: string;
-  /** BaseURL is the API root including the version, e.g. https://api.openai.com/v1. */
+  /** BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for anthropic_messages. */
   baseURL: string;
   /** ClearAPIKey removes the saved API key, it is ignored if APIKey is given. */
   clearAPIKey?: boolean;

@@ -149,11 +149,19 @@ definitions:
     type: object
   AdminAISettings:
     properties:
+      apiFormat:
+        description: APIFormat is the API the server offers.
+        enum:
+        - openai_chat_completions
+        - openai_responses
+        - anthropic_messages
+        type: string
       apiKeySet:
         description: APIKeySet reports whether an API key is saved and readable.
         type: boolean
       baseURL:
         description: BaseURL is the API root including the version, e.g. https://api.openai.com/v1.
+          The version may be left out for anthropic_messages.
         type: string
       enabled:
         description: Enabled reports whether the global AI model is enabled.
@@ -169,6 +177,7 @@ definitions:
         description: TimeoutSeconds is the timeout of a completion request.
         type: integer
     required:
+    - apiFormat
     - apiKeySet
     - baseURL
     - enabled
@@ -5091,11 +5100,20 @@ definitions:
     type: object
   UpdateAISettings:
     properties:
+      apiFormat:
+        description: APIFormat is the API the server offers, openai_chat_completions
+          if empty.
+        enum:
+        - openai_chat_completions
+        - openai_responses
+        - anthropic_messages
+        type: string
       apiKey:
         description: APIKey replaces the saved one, empty keeps the saved one.
         type: string
       baseURL:
         description: BaseURL is the API root including the version, e.g. https://api.openai.com/v1.
+          The version may be left out for anthropic_messages.
         type: string
       clearAPIKey:
         description: ClearAPIKey removes the saved API key, it is ignored if APIKey

@@ -266,7 +266,7 @@ func TestSettingValues(t *testing.T) {
 func TestAISettingsStore(t *testing.T) {
 	ctx := context.Background()
 	store := NewSettingsStore(newTestDB(t, &Setting{}))
-	want := AISettings{Enabled: true, BaseURL: "https://api.openai.com/v1", Model: "test-model", SealedAPIKey: "sealed-key", TimeoutSeconds: 30}
+	want := AISettings{Enabled: true, APIFormat: AIFormatMessages, BaseURL: "https://api.anthropic.com", Model: "test-model", SealedAPIKey: "sealed-key", TimeoutSeconds: 30}
 	require.NoError(t, store.SaveAI(ctx, want))
 	got, err := store.GetAI(ctx)
 	require.NoError(t, err)
@@ -280,10 +280,12 @@ func TestParseAISettings(t *testing.T) {
 	require.Equal(t, defaults, ParseAISettings([]byte("not json"), defaults))
 
 	got := ParseAISettings([]byte(`{"enabled":true,"baseURL":"http://127.0.0.1:11434/v1/","model":" qwen3 ","sealedAPIKey":"x","timeoutSeconds":90}`), defaults)
-	require.Equal(t, AISettings{Enabled: true, BaseURL: "http://127.0.0.1:11434/v1", Model: "qwen3", SealedAPIKey: "x", TimeoutSeconds: 90}, got)
+	require.Equal(t, AISettings{Enabled: true, APIFormat: AIFormatChatCompletions, BaseURL: "http://127.0.0.1:11434/v1", Model: "qwen3", SealedAPIKey: "x", TimeoutSeconds: 90}, got, "the settings saved before there was a choice")
 	require.True(t, got.Configured())
 
-	got = ParseAISettings([]byte(`{"baseURL":"ftp://example.com","timeoutSeconds":9999}`), defaults)
+	require.Equal(t, AIFormatResponses, ParseAISettings([]byte(`{"apiFormat":"openai_responses"}`), defaults).APIFormat)
+	got = ParseAISettings([]byte(`{"apiFormat":"telepathy","baseURL":"ftp://example.com","timeoutSeconds":9999}`), defaults)
+	require.Equal(t, defaults.APIFormat, got.APIFormat)
 	require.Equal(t, defaults.BaseURL, got.BaseURL)
 	require.Equal(t, defaults.TimeoutSeconds, got.TimeoutSeconds)
 
@@ -294,8 +296,15 @@ func TestParseAISettings(t *testing.T) {
 }
 
 func TestAISettingsValidate(t *testing.T) {
-	require.NoError(t, AISettings{TimeoutSeconds: 60}.Validate())
-	require.NoError(t, AISettings{Enabled: true, BaseURL: "https://api.openai.com/v1", Model: "gpt-4o-mini", TimeoutSeconds: 60}.Validate())
+	require.NoError(t, AISettings{APIFormat: AIFormatChatCompletions, TimeoutSeconds: 60}.Validate())
+	for _, format := range aiFormats {
+		require.NoError(t, AISettings{Enabled: true, APIFormat: format, BaseURL: "https://api.example.com/v1", Model: "model", TimeoutSeconds: 60}.Validate())
+	}
+	for _, format := range []AIFormat{"", "telepathy"} {
+		var e *i18n.Error
+		require.ErrorAs(t, AISettings{APIFormat: format, TimeoutSeconds: 60}.Validate(), &e)
+		assert.Equal(t, "ai::invalid_format", e.Key)
+	}
 
 	for _, tc := range []struct {
 		s   AISettings
@@ -310,6 +319,7 @@ func TestAISettingsValidate(t *testing.T) {
 		{AISettings{TimeoutSeconds: AITimeoutSecondsMax + 1}, "ai::invalid_timeout"},
 	} {
 		var e *i18n.Error
+		tc.s.APIFormat = AIFormatChatCompletions
 		require.ErrorAs(t, tc.s.Validate(), &e, "%+v", tc.s)
 		assert.Equal(t, tc.key, e.Key, "%+v", tc.s)
 	}

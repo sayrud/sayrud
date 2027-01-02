@@ -9,13 +9,14 @@ import PageHeader from '@/components/console/PageHeader.vue'
 import SaveBar from '@/components/console/SaveBar.vue'
 import SettingRow from '@/components/console/SettingRow.vue'
 import SettingsSection from '@/components/console/SettingsSection.vue'
-import { AI_PROVIDERS, findAIProvider, normalizeAIBaseURL } from '@/utils/aiProviders'
+import { AI_FORMATS, AI_PROVIDERS, aiRequestURL, findAIProvider, normalizeAIBaseURL } from '@/utils/aiProviders'
 
 const { t } = useI18n()
 
 const original = ref<AdminAISettings | null>(null)
 const draft = reactive<Required<UpdateAISettings>>({
   enabled: false,
+  apiFormat: 'openai_chat_completions',
   baseURL: '',
   model: '',
   apiKey: '',
@@ -42,6 +43,7 @@ const dirty = computed(() => {
   if (!o) return false
   return (
     draft.enabled !== o.enabled ||
+    draft.apiFormat !== o.apiFormat ||
     draft.baseURL !== o.baseURL ||
     draft.model !== o.model ||
     draft.timeoutSeconds !== o.timeoutSeconds ||
@@ -54,19 +56,17 @@ const apiKeyPlaceholder = computed(() =>
   original.value?.apiKeySet && !clearSavedAPIKey.value ? t('admin.ai.apiKeyKeep') : t('admin.ai.apiKeyOptional'),
 )
 
-// Append /chat/completions to the API base URL after trimming trailing slashes.
-const requestURL = computed(() => {
-  const base = normalizeAIBaseURL(draft.baseURL)
-  return base ? `${base}/chat/completions` : ''
-})
+const requestURL = computed(() => aiRequestURL(draft.baseURL, draft.apiFormat))
 
 function filterProvider(input: string, option: SelectOptionData) {
   return `${option.label ?? ''} ${option.name ?? ''}`.toLowerCase().includes(input.trim().toLowerCase())
 }
 
 function selectProvider(value: unknown) {
-  const baseURL = value === 'custom' ? '' : AI_PROVIDERS.find((provider) => provider.id === value)?.baseURL
-  if (baseURL === undefined) return
+  const provider = AI_PROVIDERS.find((provider) => provider.id === value)
+  if (!provider && value !== 'custom') return
+  const baseURL = provider?.baseURL ?? ''
+  if (provider) draft.apiFormat = provider.format ?? 'openai_chat_completions'
   // A key for the previous endpoint must not be sent to another provider.
   if (normalizeAIBaseURL(draft.baseURL) !== baseURL) {
     draft.apiKey = ''
@@ -80,6 +80,7 @@ function reset() {
   if (!o) return
   Object.assign(draft, {
     enabled: o.enabled,
+    apiFormat: o.apiFormat,
     baseURL: o.baseURL,
     model: o.model,
     timeoutSeconds: o.timeoutSeconds,
@@ -92,6 +93,7 @@ function reset() {
 function body(): UpdateAISettings {
   return {
     enabled: draft.enabled,
+    apiFormat: draft.apiFormat,
     baseURL: draft.baseURL.trim(),
     model: draft.model.trim(),
     timeoutSeconds: draft.timeoutSeconds,
@@ -176,16 +178,18 @@ onMounted(async () => {
             </template>
           </a-select>
         </SettingRow>
-        <SettingRow :label="t('admin.ai.baseURL')" class="url-row">
+        <SettingRow :label="t('admin.ai.apiFormat')">
+          <a-select v-model="draft.apiFormat" :aria-label="t('admin.ai.apiFormat')" :disabled="loading" class="input">
+            <a-option v-for="format in AI_FORMATS" :key="format.id" :value="format.id">{{ format.name }}</a-option>
+          </a-select>
+        </SettingRow>
+        <SettingRow :label="t('admin.ai.baseURL')" class="hint-row">
           <div>
             <a-input v-model="draft.baseURL" class="input" allow-clear />
             <div v-if="requestURL" class="text-desc hint request-url">{{ requestURL }}</div>
           </div>
         </SettingRow>
-        <SettingRow :label="t('admin.ai.model')">
-          <a-input v-model="draft.model" :max-length="128" class="input" />
-        </SettingRow>
-        <SettingRow :label="t('admin.ai.apiKey')">
+        <SettingRow :label="t('admin.ai.apiKey')" class="hint-row">
           <div class="key-row">
             <a-input-password
               v-model="draft.apiKey"
@@ -204,6 +208,9 @@ onMounted(async () => {
             </a-button>
           </div>
           <div v-if="clearSavedAPIKey && !draft.apiKey.trim()" class="text-desc hint">{{ t('admin.ai.apiKeyCleared') }}</div>
+        </SettingRow>
+        <SettingRow :label="t('admin.ai.model')">
+          <a-input v-model="draft.model" :max-length="128" class="input" />
         </SettingRow>
         <SettingRow :label="t('admin.ai.timeout')" :description="t('admin.ai.timeoutDescription')">
           <a-input-number v-model="draft.timeoutSeconds" :min="1" :max="120" :step="1" mode="button" class="num">
@@ -265,11 +272,15 @@ onMounted(async () => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.url-row {
-  align-items: flex-start;
-}
-.url-row :deep(.label-text) {
-  padding-top: 5px;
+/* The label and the input are where the ones of the other rows are, whether or not there is a hint below. */
+@media (min-width: 641px) {
+  .hint-row {
+    align-items: flex-start;
+    padding-top: 15.5px;
+  }
+  .hint-row :deep(.label-text) {
+    padding-top: 5px;
+  }
 }
 .request-url {
   max-width: 520px;

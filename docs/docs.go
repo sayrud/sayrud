@@ -11717,6 +11717,7 @@ const docTemplate = `{
         "AdminAISettings": {
             "type": "object",
             "required": [
+                "apiFormat",
                 "apiKeySet",
                 "baseURL",
                 "enabled",
@@ -11725,12 +11726,21 @@ const docTemplate = `{
                 "timeoutSeconds"
             ],
             "properties": {
+                "apiFormat": {
+                    "description": "APIFormat is the API the server offers.",
+                    "type": "string",
+                    "enum": [
+                        "openai_chat_completions",
+                        "openai_responses",
+                        "anthropic_messages"
+                    ]
+                },
                 "apiKeySet": {
                     "description": "APIKeySet reports whether an API key is saved and readable.",
                     "type": "boolean"
                 },
                 "baseURL": {
-                    "description": "BaseURL is the API root including the version, e.g. https://api.openai.com/v1.",
+                    "description": "BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for anthropic_messages.",
                     "type": "string"
                 },
                 "enabled": {
@@ -18279,12 +18289,21 @@ const docTemplate = `{
                 "timeoutSeconds"
             ],
             "properties": {
+                "apiFormat": {
+                    "description": "APIFormat is the API the server offers, openai_chat_completions if empty.",
+                    "type": "string",
+                    "enum": [
+                        "openai_chat_completions",
+                        "openai_responses",
+                        "anthropic_messages"
+                    ]
+                },
                 "apiKey": {
                     "description": "APIKey replaces the saved one, empty keeps the saved one.",
                     "type": "string"
                 },
                 "baseURL": {
-                    "description": "BaseURL is the API root including the version, e.g. https://api.openai.com/v1.",
+                    "description": "BaseURL is the API root including the version, e.g. https://api.openai.com/v1. The version may be left out for anthropic_messages.",
                     "type": "string"
                 },
                 "clearAPIKey": {

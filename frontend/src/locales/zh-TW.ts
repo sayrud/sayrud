@@ -751,15 +751,16 @@ const zhTW: typeof zhCN = {
   },
   admin: {
     ai: {
-      description: '全域 AI 模型設定，支援任何 OpenAI 相容的 Chat Completions 介面',
+      description: '全域 AI 模型設定，支援 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 介面',
       secretsMissing: '未設定 auth.secret_key，無法儲存 API Key。請在設定檔中設定後重新啟動服務',
       connection: '模型介面',
       enabled: '啟用',
       enabledDescription: '啟用或停用 AI 模型呼叫',
       provider: '供應商',
-      customProvider: '自訂 OpenAI 相容介面',
+      customProvider: '自訂介面',
       providerNames: {
         openai: 'OpenAI',
+        anthropic: 'Anthropic',
         deepseek: 'DeepSeek',
         'tencent-tokenhub': '騰訊雲 TokenHub',
         'moonshot-cn': 'Kimi',
@@ -773,6 +774,7 @@ const zhTW: typeof zhCN = {
         ollama: 'Ollama',
         lmstudio: 'LM Studio',
       },
+      apiFormat: '介面類型',
       baseURL: '介面位址',
       model: '模型',
       apiKey: 'API Key',
