@@ -142,7 +142,7 @@ onMounted(async () => {
         </SettingRow>
       </SettingsSection>
 
-      <SettingsSection>
+      <SettingsSection :title="t('admin.ai.test')">
         <SettingRow :label="t('mailPage.test')" :description="t('mailPage.testDescription', { email: auth.user?.email ?? '' })">
           <template #action>
             <a-button :loading="testing" :disabled="!draft.host.trim() || !draft.fromAddress.trim()" @click="test">{{ t('mailPage.testRun') }}</a-button>
@@ -175,6 +175,6 @@ onMounted(async () => {
   gap: 8px;
 }
 .result {
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 </style>
